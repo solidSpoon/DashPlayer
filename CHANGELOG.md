@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.22.1](https://github.com/solidSpoon/DashPlayer/compare/v6.22.0...v6.22.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **player:** 改用视频帧回调驱动背景环境光，消除画面同步延迟 ([6680bdf](https://github.com/solidSpoon/DashPlayer/commit/6680bdf098e54596e292124811165bd932b82cb8))
+* **player:** 改用视频帧回调驱动背景环境光，消除画面同步延迟 ([bdab371](https://github.com/solidSpoon/DashPlayer/commit/bdab37120886accae732345349bd22816a3345aa))
+
 ## [6.22.0](https://github.com/solidSpoon/DashPlayer/compare/v6.21.0...v6.22.0) (2026-11-28)
 
 
