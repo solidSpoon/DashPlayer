@@ -21,8 +21,10 @@ import { CAPTION_CARD_ANCHOR_CLASS, CAPTION_CARD_CLASS } from '@/fronted/feature
 
 const logger = getRendererLogger('PlaybackLayout');
 
-/** 环境光采样帧率：低频更新光晕色彩即可保证平滑过渡，同时避免高分屏抢占视频解码纹理带宽。 */
-const AMBIENT_FPS = 10;
+/** 环境光采样上限帧率：常见 24/25/30fps 视频逐帧同步，60fps 视频自动降采样避免冗余绘制。 */
+const AMBIENT_MAX_FPS = 30;
+/** 环境光相邻两次采样的最小间隔（毫秒）；预留 4ms 抖动余量，避免 30fps 视频因帧间隔微波动被误跳过。 */
+const AMBIENT_MIN_FRAME_INTERVAL_MS = 1000 / AMBIENT_MAX_FPS - 4;
 /** 环境光画布最大宽度（像素）：在极小离屏分辨率上做模糊，替代全屏大半径 CSS 高斯模糊。 */
 const AMBIENT_MAX_WIDTH = 96;
 /** 在低分辨率画布内部应用的模糊半径（像素），放大铺满窗口后等效大半径柔光。 */
@@ -61,21 +63,83 @@ const PlaybackLayout = () => {
     const ambientCanvasRef = useRef<HTMLCanvasElement>(null);
     const rootContainerRef = useRef<HTMLDivElement>(null);
 
-    // 在根容器底层驱动空间环境光：低分辨率离屏绘制与模糊，缓存几何尺寸避免帧内回流与 4K 全屏合成卡顿
+    // 在根容器底层驱动空间环境光：使用视频帧回调同步采样并在低分辨率离屏画布内做模糊，缓存几何尺寸避免帧内回流
     useEffect(() => {
         if (!videoElement || podcastMode || !hasSource) {
             return undefined;
         }
-        let animationFrameId: number | undefined;
+        let videoFrameCallbackId: number | undefined;
         let cancelled = false;
-        let lastDrawTime = 0;
+        let lastDrawTime = -Infinity;
         let lastCanvasW = 0;
         let lastCanvasH = 0;
-        const drawInterval = 1000 / AMBIENT_FPS;
         let geometry: AmbientGeometry | null = null;
 
         /**
-         * 同步根容器与视频元素的布局矩形，仅在尺寸变化时调用一次测量。
+         * 将当前视频帧采样绘制到低分辨率环境光画布。
+         *
+         * 仅在真正完成一次绘制后才更新节流时间戳，避免跳过帧误消费采样窗口；
+         * 不阻断暂停状态，以便暂停时跳转、首帧就绪、拖拽分栏或恢复可见时立即刷新光晕。
+         *
+         * @param now 当前时间戳（毫秒）。
+         * @param force 为 true 时跳过帧间隔节流，立即补画一帧。
+         */
+        const drawFrame = (now: number, force = false) => {
+            if (cancelled) return;
+            if (!force && now - lastDrawTime < AMBIENT_MIN_FRAME_INTERVAL_MS) {
+                return;
+            }
+            const backgroundCanvas = ambientCanvasRef.current;
+            const learningOpen = useChatPanel.getState().learningVisible;
+            if (
+                document.hidden ||
+                learningOpen ||
+                !geometry ||
+                !backgroundCanvas ||
+                videoElement.readyState < 2 ||
+                videoElement.seeking
+            ) {
+                return;
+            }
+            const ctx = backgroundCanvas.getContext('2d', { alpha: false });
+            if (!ctx) {
+                return;
+            }
+
+            const { rootLeft, rootTop, rootWidth, rootHeight, videoLeft, videoTop, videoWidth, videoHeight } = geometry;
+            const canvasW = AMBIENT_MAX_WIDTH;
+            const canvasH = Math.max(1, Math.round((rootHeight / rootWidth) * canvasW));
+
+            if (canvasW !== lastCanvasW || canvasH !== lastCanvasH) {
+                backgroundCanvas.width = canvasW;
+                backgroundCanvas.height = canvasH;
+                lastCanvasW = canvasW;
+                lastCanvasH = canvasH;
+            }
+
+            // 动态计算视频在根容器中的相对坐标与尺寸（适应分栏拖拽与全屏居中）
+            const relX = (videoLeft - rootLeft) / rootWidth;
+            const relY = (videoTop - rootTop) / rootHeight;
+            const relW = videoWidth / rootWidth;
+            const relH = videoHeight / rootHeight;
+
+            // 柔和向外溢出延伸，让光晕自然蔓延渗透到右侧和下方
+            const expandFactor = 0.25;
+            const drawX = Math.max(0, (relX - relW * expandFactor) * canvasW);
+            const drawY = Math.max(0, (relY - relH * expandFactor) * canvasH);
+            const drawW = Math.min(canvasW, relW * (1 + expandFactor * 2) * canvasW);
+            const drawH = Math.min(canvasH, relH * (1 + expandFactor * 2) * canvasH);
+
+            ctx.filter = 'none';
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvasW, canvasH);
+            ctx.filter = `blur(${AMBIENT_CANVAS_BLUR_PX}px)`;
+            ctx.drawImage(videoElement, drawX, drawY, drawW, drawH);
+            lastDrawTime = now;
+        };
+
+        /**
+         * 同步根容器与视频元素的布局矩形，仅在尺寸变化时调用一次测量并补画一帧。
          */
         const measureGeometry = () => {
             const rootContainer = rootContainerRef.current;
@@ -97,6 +161,7 @@ const PlaybackLayout = () => {
                 videoWidth: videoRect.width,
                 videoHeight: videoRect.height,
             };
+            drawFrame(performance.now(), true);
         };
 
         measureGeometry();
@@ -111,68 +176,57 @@ const PlaybackLayout = () => {
         }
         window.addEventListener('resize', measureGeometry);
 
-        const syncVideos = () => {
-            if (cancelled) return;
-            const now = performance.now();
-            if (now - lastDrawTime >= drawInterval) {
-                const backgroundCanvas = ambientCanvasRef.current;
-                const learningOpen = useChatPanel.getState().learningVisible;
-                if (
-                    !document.hidden &&
-                    !learningOpen &&
-                    geometry &&
-                    backgroundCanvas &&
-                    videoElement.readyState >= 2 &&
-                    !videoElement.seeking &&
-                    !videoElement.paused
-                ) {
-                    const ctx = backgroundCanvas.getContext('2d', { alpha: false });
-                    if (ctx) {
-                        const { rootLeft, rootTop, rootWidth, rootHeight, videoLeft, videoTop, videoWidth, videoHeight } = geometry;
-                        const canvasW = AMBIENT_MAX_WIDTH;
-                        const canvasH = Math.max(1, Math.round((rootHeight / rootWidth) * canvasW));
-
-                        if (canvasW !== lastCanvasW || canvasH !== lastCanvasH) {
-                            backgroundCanvas.width = canvasW;
-                            backgroundCanvas.height = canvasH;
-                            lastCanvasW = canvasW;
-                            lastCanvasH = canvasH;
-                        }
-
-                        // 动态计算视频在根容器中的相对坐标与尺寸（适应分栏拖拽与全屏居中）
-                        const relX = (videoLeft - rootLeft) / rootWidth;
-                        const relY = (videoTop - rootTop) / rootHeight;
-                        const relW = videoWidth / rootWidth;
-                        const relH = videoHeight / rootHeight;
-
-                        // 柔和向外溢出延伸，让光晕自然蔓延渗透到右侧和下方
-                        const expandFactor = 0.25;
-                        const drawX = Math.max(0, (relX - relW * expandFactor) * canvasW);
-                        const drawY = Math.max(0, (relY - relH * expandFactor) * canvasH);
-                        const drawW = Math.min(canvasW, relW * (1 + expandFactor * 2) * canvasW);
-                        const drawH = Math.min(canvasH, relH * (1 + expandFactor * 2) * canvasH);
-
-                        ctx.filter = 'none';
-                        ctx.fillStyle = '#000';
-                        ctx.fillRect(0, 0, canvasW, canvasH);
-                        ctx.filter = `blur(${AMBIENT_CANVAS_BLUR_PX}px)`;
-                        ctx.drawImage(videoElement, drawX, drawY, drawW, drawH);
-                    }
-                }
-                lastDrawTime = now;
-            }
-            if (cancelled) return;
-            animationFrameId = requestAnimationFrame(syncVideos);
+        /**
+         * 在跳转完成、首帧加载等节点立即补画一帧环境光。
+         */
+        const handleImmediateRefresh = () => {
+            drawFrame(performance.now(), true);
         };
 
-        animationFrameId = requestAnimationFrame(syncVideos);
+        /**
+         * 窗口重新可见时立即补画当前视频帧的环境光。
+         */
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                drawFrame(performance.now(), true);
+            }
+        };
+
+        videoElement.addEventListener('seeked', handleImmediateRefresh);
+        videoElement.addEventListener('loadeddata', handleImmediateRefresh);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        const unsubscribeLearning = useChatPanel.subscribe((state, prevState) => {
+            if (prevState.learningVisible && !state.learningVisible) {
+                drawFrame(performance.now(), true);
+            }
+        });
+
+        const onVideoFrame: VideoFrameRequestCallback = (now) => {
+            if (cancelled) return;
+            drawFrame(now);
+            if (!cancelled) {
+                videoFrameCallbackId = videoElement.requestVideoFrameCallback(onVideoFrame);
+            }
+        };
+        if (typeof videoElement.requestVideoFrameCallback === 'function') {
+            videoFrameCallbackId = videoElement.requestVideoFrameCallback(onVideoFrame);
+        }
+
         return () => {
             cancelled = true;
+            if (
+                videoFrameCallbackId !== undefined &&
+                typeof videoElement.cancelVideoFrameCallback === 'function'
+            ) {
+                videoElement.cancelVideoFrameCallback(videoFrameCallbackId);
+            }
+            unsubscribeLearning();
             resizeObserver?.disconnect();
             window.removeEventListener('resize', measureGeometry);
-            if (animationFrameId) {
-                cancelAnimationFrame(animationFrameId);
-            }
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            videoElement.removeEventListener('seeked', handleImmediateRefresh);
+            videoElement.removeEventListener('loadeddata', handleImmediateRefresh);
         };
     }, [videoElement, podcastMode, hasSource]);
 
