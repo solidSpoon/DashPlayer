@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.23.0](https://github.com/solidSpoon/DashPlayer/compare/v6.22.1...v6.23.0) (2026-11-29)
+
+
+### Features
+
+* replace legacy sentence chat with Pi learning workspace ([5093efe](https://github.com/solidSpoon/DashPlayer/commit/5093efe0c7ac2e13423f06a1bb6e5dbe4e97aa6b))
+* replace legacy sentence chat with Pi learning workspace ([742af3c](https://github.com/solidSpoon/DashPlayer/commit/742af3c4d188fb72b63819e97590cdaf034f1219))
+
 ## [6.22.1](https://github.com/solidSpoon/DashPlayer/compare/v6.22.0...v6.22.1) (2026-11-28)
 
 
