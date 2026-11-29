@@ -1,8 +1,8 @@
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import '@/fronted/i18n';
+import { applyLanguageSetting } from '@/fronted/i18n';
 import AboutSetting from '../AboutSetting';
 import { settingsApi } from '../settingsApi';
 
@@ -20,16 +20,25 @@ vi.mock('../settingsApi', () => ({
     },
 }));
 
+/** 使用隔离 SWR 缓存渲染组件，避免跨用例复用旧请求结果。 */
 const renderWithFreshSWR = (ui: React.ReactElement) => {
     return render(
         <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
             {ui}
-        </SWRConfig>
+        </SWRConfig>,
     );
 };
 
-describe('AboutSetting', () => {
-    it('renders app title and checks for updates in up-to-date state', async () => {
+describe('关于与更新设置页', () => {
+    beforeAll(async () => {
+        await applyLanguageSetting('zh-CN');
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('无新版本时展示应用名称、最新版本提示与检查更新按钮', async () => {
         vi.mocked(settingsApi.getAppVersion).mockResolvedValue('0.15.2');
         vi.mocked(settingsApi.checkUpdate).mockResolvedValue({
             status: 'ok',
@@ -38,12 +47,12 @@ describe('AboutSetting', () => {
 
         renderWithFreshSWR(<AboutSetting />);
 
-        expect(screen.getByText('DashPlayer')).toBeDefined();
-        expect(await screen.findByText("You're up to date")).toBeDefined();
-        expect(screen.getByRole('button', { name: /Check for Updates/ })).toBeDefined();
+        expect(screen.getByText('DashPlayer')).toBeInTheDocument();
+        expect(await screen.findByText('当前已是最新版本')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /检查更新/ })).toBeInTheDocument();
     });
 
-    it('renders release changelog when a newer version is available', async () => {
+    it('检测到新版本时展示下载按钮与更新日志', async () => {
         vi.mocked(settingsApi.getAppVersion).mockResolvedValue('0.15.2');
         vi.mocked(settingsApi.checkUpdate).mockResolvedValue({
             status: 'ok',
@@ -58,7 +67,8 @@ describe('AboutSetting', () => {
 
         renderWithFreshSWR(<AboutSetting />);
 
-        expect(await screen.findByText('Download New Release')).toBeDefined();
-        expect(screen.getAllByText(/v0.16.0/).length).toBeGreaterThan(0);
+        expect(await screen.findByText('前往下载新版本')).toBeInTheDocument();
+        expect(screen.getAllByText(/v0\.16\.0/).length).toBeGreaterThan(0);
+        expect(screen.getByText('Added new features and bug fixes')).toBeInTheDocument();
     });
 });
