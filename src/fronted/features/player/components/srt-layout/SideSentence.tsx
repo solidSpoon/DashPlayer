@@ -79,6 +79,18 @@ const PausedIcon = () => (
 );
 
 /**
+ * 侧边字幕卡片各状态共享的视觉 token，确保选区卡片本体与连接桥始终同色同框。
+ * 选区背景与边框均使用不透明实色，避免连接桥重叠覆盖斜角与亚像素缝隙时产生色差。
+ */
+const SIDE_CARD_THEME = {
+    selectedBg: 'bg-stone-200 dark:bg-neutral-800',
+    selectedBorder: 'border-stone-400 dark:border-neutral-600',
+    selectedText: 'text-stone-900 dark:text-neutral-100',
+    current: 'bg-stone-200/90 dark:bg-neutral-800/85 border-stone-400/60 dark:border-neutral-600/70 shadow-xs text-stone-900 dark:text-neutral-100',
+    idle: 'bg-stone-200/70 dark:bg-neutral-800/60 border-stone-300/60 dark:border-neutral-700/50 shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:bg-stone-200/90 dark:hover:bg-neutral-800/80 hover:border-stone-400/50 dark:hover:border-neutral-600 text-stone-700 dark:text-neutral-300',
+} as const;
+
+/**
  * 渲染侧边字幕条目（实体卡片流设计：实色卡片、清晰层次与高亮聚焦）。
  */
 const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
@@ -160,9 +172,10 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 return '';
             }
             const classes: string[] = [
-                'bg-stone-200/90 dark:bg-neutral-800/90',
-                'border-stone-400/70 dark:border-neutral-600/80',
-                'shadow-xs text-stone-900 dark:text-neutral-100',
+                SIDE_CARD_THEME.selectedBg,
+                SIDE_CARD_THEME.selectedBorder,
+                SIDE_CARD_THEME.selectedText,
+                'shadow-xs',
             ];
 
             if (selectionState.isGroupStart && selectionState.isGroupEnd) {
@@ -186,12 +199,10 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
             <div
                 className={cn(
                     // 外边距与内边距保持绝对恒定，四个方向 1px 边框始终存在，高度与定位 100% 绝对静止
-                    'group relative my-1.5 ml-1.5 mr-0 pl-3.5 pr-2.5 py-3 rounded-xl flex items-start gap-2.5 cursor-pointer select-none border transition-colors duration-150',
+                    'group relative ml-1.5 mr-0 pl-3.5 pr-2.5 py-3 rounded-xl flex items-start gap-2.5 cursor-pointer select-none border transition-colors duration-150',
                     // 卡片色调（激活与常规卡片底色非常接近、仅微调边框和文字，保持整体质感平滑统一）：
                     !selectionState?.isMember && (
-                        isCurrent
-                            ? 'bg-stone-200/90 dark:bg-neutral-800/85 border-stone-400/60 dark:border-neutral-600/70 shadow-xs text-stone-900 dark:text-neutral-100'
-                            : 'bg-stone-200/70 dark:bg-neutral-800/60 border-stone-300/60 dark:border-neutral-700/50 shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:bg-stone-200/90 dark:hover:bg-neutral-800/80 hover:border-stone-400/50 dark:hover:border-neutral-600 text-stone-700 dark:text-neutral-300'
+                        isCurrent ? SIDE_CARD_THEME.current : SIDE_CARD_THEME.idle
                     ),
                     selectionClass
                 )}
@@ -206,19 +217,26 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 }}
                 ref={ref}
             >
-                {/* 选区卡片之间的向下无缝连接桥（my-1.5 为 6px，上下两张卡片间距刚好是 12px，高度填满 14px 覆盖上下接缝） */}
-                {selectionState?.isMember && !selectionState.isGroupEnd && (
+                {/* 选区卡片上下连接桥：外层容器 py-[3px] 各自贡献 3px 空隙；向卡内延伸 1px 盖住透明上下边框造成的 45° 斜角缺口，
+                    向接缝中线外延 0.5px 避免高分屏亚像素舍入留缝（实色背景与边框重叠无色差） */}
+                {selectionState?.isMember && !selectionState.isGroupStart && (
                     <div
                         aria-hidden="true"
-                        className="absolute -bottom-[13px] -left-[1px] -right-[1px] h-[14px] bg-stone-200/90 dark:bg-neutral-800/90 border-l border-r border-stone-400/70 dark:border-neutral-600/80 z-0 pointer-events-none"
+                        className={cn(
+                            'absolute -top-[4.5px] -left-[1px] -right-[1px] h-[5.5px] border-l border-r z-0 pointer-events-none',
+                            SIDE_CARD_THEME.selectedBg,
+                            SIDE_CARD_THEME.selectedBorder
+                        )}
                     />
                 )}
-
-                {/* 选区内句间分割线 */}
                 {selectionState?.isMember && !selectionState.isGroupEnd && (
                     <div
                         aria-hidden="true"
-                        className="absolute -bottom-[6px] left-4 right-4 h-[1px] bg-stone-300/80 dark:bg-neutral-600/80 z-[1] pointer-events-none"
+                        className={cn(
+                            'absolute -bottom-[4.5px] -left-[1px] -right-[1px] h-[5.5px] border-l border-r z-0 pointer-events-none',
+                            SIDE_CARD_THEME.selectedBg,
+                            SIDE_CARD_THEME.selectedBorder
+                        )}
                     />
                 )}
 
