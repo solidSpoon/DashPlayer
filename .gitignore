@@ -109,8 +109,3 @@ playwright-report/
 .local/
 worktrees/
 .claude/
-
-# iOS 客户端
-ios/build/
-ios/build-sim/
-ios/DashPlayerMobile.xcodeproj/
