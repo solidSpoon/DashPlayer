@@ -16,8 +16,6 @@ import { usePlayerState } from '@/fronted/features/player/playerState';
 import PlaybackEmptyState from './EmptyState';
 import LearningPage from '@/fronted/features/chat/LearningPage';
 import useChatPanel from '@/fronted/features/chat/chatStore';
-import LearningModeButton from './LearningModeButton';
-import { CAPTION_CARD_ANCHOR_CLASS, CAPTION_CARD_CLASS } from '@/fronted/features/player/components/captionCardShell';
 
 const logger = getRendererLogger('PlaybackLayout');
 
@@ -46,10 +44,7 @@ const PlaybackLayout = () => {
     const fullScreen = useLayout((s) => s.fullScreen);
     const podcastMode = useLayout(s => s.podcastMode);
     const hasSource = usePlayerState((s) => !!s.src);
-    const hasLearningContext = useChatPanel((s) => s.hasLearningContext);
     const learningVisible = useChatPanel((s) => s.learningVisible);
-    // 有会话时保持挂载，切回播放画面只做隐藏，避免回来时对话与滚动状态丢失
-    const learningMounted = learningVisible || hasLearningContext;
     const [sizeOa, setSizeOa] = useLocalStorage<number>('split-size-oa', 75);
     const [sizeOb, setSizeOb] = useLocalStorage<number>('split-size-ob', 25);
     const [sizeIa, setSizeIa] = useLocalStorage<number>('split-size-ia', 80);
@@ -217,7 +212,8 @@ const PlaybackLayout = () => {
 
             <ResizablePanelGroup
                 className={cn(
-                    'relative z-10 bg-transparent'
+                    'relative z-10 bg-transparent',
+                    learningVisible && 'invisible'
                 )}
                 direction={'horizontal'}>
                 <ResizablePanel
@@ -231,10 +227,10 @@ const PlaybackLayout = () => {
                     }}
                 >
                     <div className="relative w-full h-full overflow-hidden">
-                        {/* 视频与主字幕：学习页打开时只隐藏不卸载，切回播放时视频元素、播放进度与滚动位置全部保留 */}
+                        {/* 视频与主字幕：学习页全屏覆盖时仅隐藏不卸载，切回播放时视频元素、播放进度与滚动位置全部保留 */}
                         <ResizablePanelGroup
                             direction={'vertical'}
-                            className={cn('relative z-10', learningVisible && 'invisible')}
+                            className="relative z-10"
                         >
                             <ResizablePanel
                                 minSize={10}
@@ -286,20 +282,6 @@ const PlaybackLayout = () => {
                         {podcastMode && (
                             <PodcastViewer className="absolute inset-0 z-30" />
                         )}
-
-                        {/* 整句学习页：占据视频与主字幕的位置，与播放器同一套外壳 */}
-                        {learningMounted && (
-                            <div className={cn('absolute inset-0 z-20', !learningVisible && 'invisible')}>
-                                <LearningPage/>
-                            </div>
-                        )}
-
-                        {/* 学习界面右下角的学习开关：外壳与播放画面胶囊同款、锚点相同，按钮落点因此不变 */}
-                        {learningVisible && (
-                            <div className={cn(CAPTION_CARD_ANCHOR_CLASS, 'z-30 pointer-events-auto', CAPTION_CARD_CLASS)}>
-                                <LearningModeButton/>
-                            </div>
-                        )}
                     </div>
                 </ResizablePanel>
 
@@ -317,11 +299,7 @@ const PlaybackLayout = () => {
                         <ResizablePanel
                             className={cn(
                                 'relative overflow-hidden shadow-[inset_1px_1px_6px_rgba(0,0,0,0.06)] dark:shadow-[inset_1px_1px_8px_rgba(0,0,0,0.4)]',
-                                // 学习页打开时把字幕列表提亮到与学习区面板一致的浅色系，关闭时平滑恢复
-                                'transition-colors duration-300',
-                                learningVisible
-                                    ? 'bg-stone-100/85 dark:bg-neutral-800/85'
-                                    : 'bg-stone-300/60 dark:bg-neutral-950/70'
+                                'bg-stone-300/60 dark:bg-neutral-950/70'
                             )}
                             defaultSize={sizeOb}
                             onResize={(e) => {
@@ -335,6 +313,13 @@ const PlaybackLayout = () => {
                         </ResizablePanel>
                     </>)}
             </ResizablePanelGroup>
+
+            {/* 全屏视频学习工作台：覆盖整个播放页，保留底层播放器与字幕进度 */}
+            {learningVisible && (
+                <div className="absolute inset-0 z-30">
+                    <LearningPage />
+                </div>
+            )}
         </div>
     )
 }

@@ -22,6 +22,7 @@ const PI_LATEST_RELEASE_API = 'https://api.github.com/repos/earendil-works/pi/re
 const DOWNLOAD_WORK_DIR_NAME = '.pi-download';
 const INSTALL_DIR_NAME = 'pi';
 const AGENT_CONFIG_DIR_NAME = 'pi-agent';
+const LEARNING_AGENT_CONFIG_DIR_NAME = 'pi-agent-learning';
 const INSTALL_META_FILE = '.dashplayer-pi-meta.json';
 
 interface GitHubReleaseAsset {
@@ -92,7 +93,7 @@ export default interface PiRuntimeService {
     /** 获取受管 Pi 可执行文件绝对路径；未安装时直接抛错。 */
     requireExecutablePath(): Promise<string>;
     /** 获取隔离的 Pi Agent 配置目录（PI_CODING_AGENT_DIR）。 */
-    getIsolatedAgentDir(): Promise<string>;
+    getIsolatedAgentDir(profile?: 'download' | 'learning'): Promise<string>;
 }
 
 /**
@@ -228,10 +229,14 @@ export class PiRuntimeServiceImpl implements PiRuntimeService {
 
     /**
      * 获取并确保隔离的 Pi 配置目录存在（用于 PI_CODING_AGENT_DIR）。
+     *
+     * @param profile Agent 用途档位：download（下载）或 learning（视频学习），各自隔离扩展与模型配置。
+     * @returns 对应档位的受管配置目录绝对路径。
      */
-    public async getIsolatedAgentDir(): Promise<string> {
+    public async getIsolatedAgentDir(profile: 'download' | 'learning' = 'download'): Promise<string> {
         const runtimesDir = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.RUNTIMES);
-        const agentDir = path.join(runtimesDir, AGENT_CONFIG_DIR_NAME);
+        const dirName = profile === 'learning' ? LEARNING_AGENT_CONFIG_DIR_NAME : AGENT_CONFIG_DIR_NAME;
+        const agentDir = path.join(runtimesDir, dirName);
         await fsp.mkdir(agentDir, { recursive: true });
         return agentDir;
     }

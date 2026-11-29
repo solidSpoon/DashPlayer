@@ -161,8 +161,8 @@ export const PiRuntimeCard: React.FC = () => {
                             </div>
                             <p className="text-xs text-muted-foreground">
                                 {status.installed
-                                    ? '可正常使用视频下载等自动化任务'
-                                    : '需先下载该运行环境后才能使用视频下载等功能'}
+                                    ? '可正常使用视频学习、视频下载等 Agent 功能'
+                                    : '需先下载该运行环境后才能使用视频学习、视频下载等功能'}
                             </p>
                             {status.message && (
                                 <p className="text-xs text-destructive">{status.message}</p>

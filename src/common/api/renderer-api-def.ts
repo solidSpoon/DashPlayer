@@ -1,13 +1,12 @@
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import type { RendererTranslationItem } from '@/common/types/TranslationResult';
-import type { ChatStreamEvent } from '@/common/types/chat';
-import type { AnalysisStreamEvent } from '@/common/types/analysis';
 import type { TranscriptTaskUpdate } from '@/common/contracts/transcript/transcript-task';
 import type { Sentence } from '@/common/types/SentenceC';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
 import type { DubbingExportStatus } from '@/common/contracts/dubbing';
 import type { PiRuntimeDownloadProgress } from '@/common/contracts/pi-runtime';
 import type { PiDownloadStreamEvent } from '@/common/contracts/pi-download';
+import type { PiLearningStreamEvent } from '@/common/contracts/pi-learning';
 
 /**
  * 前端API定义文件 - 定义后端可以调用的前端方法
@@ -99,18 +98,14 @@ interface DubbingRendererDef {
     'dubbing/export-status-update': { params: DubbingExportStatus, return: void };
 }
 
-// 聊天流式事件相关的前端API定义
-interface ChatRendererDef {
-    'chat/stream': { params: ChatStreamEvent, return: void };
-}
-
-interface AnalysisRendererDef {
-    'chat/analysis/stream': { params: AnalysisStreamEvent, return: void };
-}
-
 /** Pi 下载 Agent 实时事件推送定义。 */
 interface PiDownloadRendererDef {
     'download/pi-event': { params: PiDownloadStreamEvent, return: void };
+}
+
+/** Pi 视频学习 Agent 实时事件推送定义。 */
+interface PiLearningRendererDef {
+    'learning/pi-event': { params: PiLearningStreamEvent, return: void };
 }
 
 
@@ -122,9 +117,8 @@ export type RendererApiDefinitions = RendererApiDefinition
     & TranscriptRendererDef
     & VideoLearningRendererDef
     & DubbingRendererDef
-    & ChatRendererDef
-    & AnalysisRendererDef
-    & PiDownloadRendererDef;
+    & PiDownloadRendererDef
+    & PiLearningRendererDef;
 
 // 定义前端API函数类型
 type RendererApiFunction<P, R> = (params: P) => R | Promise<R>;

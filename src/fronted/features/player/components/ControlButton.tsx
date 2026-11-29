@@ -7,6 +7,7 @@ import { useSubtitleScrollState } from '@/fronted/features/player/hooks/useSubti
 import { swrApiMutate } from '@/fronted/lib/swr-util';
 import { useHotkeys } from 'react-hotkeys-hook';
 import useSetting from '@/fronted/features/settings/settingsStore';
+import useChatPanel from '@/fronted/features/chat/chatStore';
 import { LayoutGrid, LocateFixed } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 
@@ -32,18 +33,19 @@ export default function ControlButton() {
     const scrollState = useSubtitleScrollState((state) => state.scrollState);
     const onUserFinishScrolling = useSubtitleScrollState((state) => state.onUserFinishScrolling);
     const fullScreen = useLayout((s) => s.fullScreen);
+    const learningVisible = useChatPanel((s) => s.learningVisible);
     const openControlPanelShortcut = useSetting((s) => s.values.get('shortcut.openControlPanel') ?? '');
 
     const isBrowsing = !showSideBar && scrollState === 'USER_BROWSING';
 
     useHotkeys(process(openControlPanelShortcut), () => {
         changeSideBar(!showSideBar);
-    }, [changeSideBar, showSideBar]);
+    }, { enabled: !learningVisible }, [changeSideBar, showSideBar]);
 
     return (
         <TooltipProvider delayDuration={300}>
             <AnimatePresence>
-                {!fullScreen && (
+                {!fullScreen && !learningVisible && (
                     <div className="fixed bottom-8 right-8 z-[99] pointer-events-none flex flex-col items-center justify-end select-none w-12 h-28">
                         {/* 2. 定位到当前行按钮（位于 z-10，在主按钮之后） */}
                         <AnimatePresence>

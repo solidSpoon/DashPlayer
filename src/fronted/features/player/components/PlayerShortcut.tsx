@@ -207,6 +207,9 @@ export default function PlayerShortCut() {
             toast.error(error instanceof Error ? error.message : String(error));
         });
     }, []);
+    useHotkeys('escape', () => {
+        useChatPanel.getState().hideLearning();
+    }, { enabled: learningVisible, enableOnFormTags: true });
 
     useHotkeys(process(shortcuts.addClip), async () => {
         useFavouriteClip.getState().changeCurrentLineClip();

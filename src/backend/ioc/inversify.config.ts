@@ -23,7 +23,6 @@ import {
 } from '@/backend/services/SubtitleVocabularyAnalysisService';
 import SrtTimeAdjustController from '@/backend/controllers/SrtTimeAdjustController';
 import AiFuncController from '@/backend/controllers/AiFuncController';
-import ChatStreamController from '@/backend/controllers/ChatStreamController';
 import AiTransController from '@/backend/controllers/AiTransController';
 import PlaybackRepairController from '@/backend/controllers/PlaybackRepairController';
 import DpTaskController from '@/backend/controllers/DpTaskController';
@@ -57,18 +56,14 @@ import { DubbingServiceImpl } from '@/backend/services/DubbingService';
 import DubbingController from '@/backend/controllers/DubbingController';
 import PiRuntimeController from '@/backend/controllers/PiRuntimeController';
 import PiDownloadController from '@/backend/controllers/PiDownloadController';
+import PiLearningController from '@/backend/controllers/PiLearningController';
 import PiRuntimeService, { PiRuntimeServiceImpl } from '@/backend/services/PiRuntimeService';
 import PiDownloadService, { PiDownloadServiceImpl } from '@/backend/services/PiDownloadService';
+import PiLearningService, { PiLearningServiceImpl } from '@/backend/services/PiLearningService';
 import type DpTaskService from '@/backend/services/DpTaskService';
 import { DpTaskServiceImpl } from '@/backend/services/DpTaskService';
 import type ChatService from '@/backend/services/ChatService';
 import { ChatServiceImpl } from '@/backend/services/ChatService';
-import type ChatSessionService from '@/backend/services/ChatSessionService';
-import { ChatSessionServiceImpl } from '@/backend/services/ChatSessionService';
-import type SentenceLearningService from '@/backend/services/SentenceLearningService';
-import { SentenceLearningServiceImpl } from '@/backend/services/SentenceLearningService';
-import type ChatSessionStore from '@/backend/services/chat/ChatSessionStore';
-import { InMemoryChatSessionStore } from '@/backend/services/chat/ChatSessionStore';
 import type AiProviderService from '@/backend/services/AiProviderService';
 import { AiProviderServiceImpl } from '@/backend/services/AiProviderService';
 import type ModelRoutingService from '@/backend/services/ModelRoutingService';
@@ -123,8 +118,6 @@ import { type WordMatchService, WordMatchServiceImpl } from '@/backend/services/
 import VocabularyController from '@/backend/controllers/VocabularyController';
 import type VocabularyService from '@/backend/services/VocabularyService';
 import { VocabularyServiceImpl } from '@/backend/services/VocabularyService';
-import type SentenceVocabularyService from '@/backend/services/SentenceVocabularyService';
-import { SentenceVocabularyServiceImpl } from '@/backend/services/SentenceVocabularyService';
 import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
 import RendererGatewayImpl from '@/backend/infrastructure/renderer/RendererGatewayImpl';
 import type RendererEvents from '@/backend/services/gateways/renderer/RendererEvents';
@@ -200,7 +193,6 @@ container.bind<Controller>(TYPES.Controller).to(FavoriteClipsController).inSingl
 container.bind<Controller>(TYPES.Controller).to(TagController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(SrtTimeAdjustController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(AiFuncController).inSingletonScope();
-container.bind<Controller>(TYPES.Controller).to(ChatStreamController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(AiTransController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(PlaybackRepairController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(DpTaskController).inSingletonScope();
@@ -218,6 +210,7 @@ container.bind<Controller>(TYPES.Controller).to(LocalMtController).inSingletonSc
 container.bind<LocalMtService>(TYPES.LocalMtService).to(LocalMtRuntime).inSingletonScope();
 container.bind<PiRuntimeService>(TYPES.PiRuntimeService).to(PiRuntimeServiceImpl).inSingletonScope();
 container.bind<PiDownloadService>(TYPES.PiDownloadService).to(PiDownloadServiceImpl).inSingletonScope();
+container.bind<PiLearningService>(TYPES.PiLearningService).to(PiLearningServiceImpl).inSingletonScope();
 container.bind<ResourceFallbackService>(TYPES.ResourceFallbackService).to(ResourceFallbackServiceImpl).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(SherpaTtsModelController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(VocabularyController).inSingletonScope();
@@ -225,6 +218,7 @@ container.bind<Controller>(TYPES.Controller).to(VideoLearningApiController).inSi
 container.bind<Controller>(TYPES.Controller).to(DubbingController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(PiRuntimeController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(PiDownloadController).inSingletonScope();
+container.bind<Controller>(TYPES.Controller).to(PiLearningController).inSingletonScope();
 // 恢复路由控制器：不绑定到 TYPES.Controller（恢复模式下不解析业务控制器），单独绑定。
 container.bind<MigrationFailureController>(TYPES.MigrationFailureController).to(MigrationFailureController).inSingletonScope();
 // Services
@@ -279,9 +273,6 @@ container.bind<FfmpegGateway>(TYPES.FfmpegGateway).to(FfmpegGatewayImpl).inSingl
 container.bind<FfmpegService>(TYPES.FfmpegService).to(FfmpegServiceImpl).inSingletonScope();
 container.bind<DpTaskService>(TYPES.DpTaskService).to(DpTaskServiceImpl).inSingletonScope();
 container.bind<ChatService>(TYPES.ChatService).to(ChatServiceImpl).inSingletonScope();
-container.bind<ChatSessionStore>(TYPES.ChatSessionStore).to(InMemoryChatSessionStore).inSingletonScope();
-container.bind<ChatSessionService>(TYPES.ChatSessionService).to(ChatSessionServiceImpl).inSingletonScope();
-container.bind<SentenceLearningService>(TYPES.SentenceLearningService).to(SentenceLearningServiceImpl).inSingletonScope();
 container.bind<PlaybackRepairService>(TYPES.PlaybackRepairService).to(PlaybackRepairServiceImpl).inSingletonScope();
 container.bind<PlaybackCapabilityService>(TYPES.PlaybackCapabilityService).to(PlaybackCapabilityServiceImpl).inSingletonScope();
 container.bind<MediaService>(TYPES.MediaService).to(MediaServiceImpl).inSingletonScope();
@@ -294,5 +285,4 @@ container.bind<MobileAccessService>(TYPES.MobileAccessService).to(MobileAccessSe
 container.bind<TranscriptionService>(TYPES.LocalTranscriptionService).to(LocalTranscriptionServiceImpl).inSingletonScope();
 container.bind<WordMatchService>(TYPES.WordMatchService).to(WordMatchServiceImpl).inSingletonScope();
 container.bind<VocabularyService>(TYPES.VocabularyService).to(VocabularyServiceImpl).inSingletonScope();
-container.bind<SentenceVocabularyService>(TYPES.SentenceVocabularyService).to(SentenceVocabularyServiceImpl).inSingletonScope();
 export default container;

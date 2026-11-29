@@ -1,700 +1,621 @@
 /**
- * 管理播放器整句学习面板的会话与上下文操作。
+ * 管理全屏 Pi 视频学习工作台的会话列表、实时消息流与上下文锚点。
  */
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
-import { engEqual, p } from '@/common/utils/Util';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import useFile from '@/fronted/features/file-browser/fileStore';
-import { getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
-import StrUtil from '@/common/utils/str-util';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
-import { TypeGuards } from '@/common/utils/TypeGuards';
-import { chatApi } from '@/fronted/features/chat/chatApi';
-import type { AnalysisStreamEvent, DeepPartial } from '@/common/types/analysis';
-import type { AiUnifiedAnalysisRes } from '@/common/types/aiRes/AiUnifiedAnalysisRes';
+import useTranslation from '@/fronted/features/player/translationStore';
+import { learningApi } from '@/fronted/features/chat/learningApi';
+import MediaUtil from '@/common/utils/MediaUtil';
 import type { Sentence } from '@/common/types/SentenceC';
+import type {
+    PiLearningAnchor,
+    PiLearningContextVO,
+    PiLearningSendMessageRequest,
+    PiLearningSessionDetailVO,
+    PiLearningSessionStatus,
+    PiLearningSessionVO,
+    PiLearningStreamEvent,
+    PiLearningTimelineItem,
+} from '@/common/contracts/pi-learning';
+import { getRendererLogger } from '@/fronted/log/simple-logger';
 
-/** 整句学习面板中需要跨组件共享的状态。 */
+const logger = getRendererLogger('LearningStore');
+
+/** 左侧会话栏筛选模式。 */
+export type LearningSessionFilter = 'current' | 'all';
+
+/** 视频学习工作台状态。 */
 export type ChatPanelState = {
-    /** 仅供右键菜单在短时间内读取的内部上下文。 */
-    internal: {
-        /** 最近一次被业务组件标记的文本及标记时间。 */
-        context: {
-            /** 被标记的原始文本。 */
-            value: string | null;
-            /** 标记时间，Unix 毫秒。 */
-            time: number;
-        }
-    }
-    /** 后端整句学习会话 ID；空字符串表示当前没有会话。 */
-    chatSessionId: string;
-    /** 创建会话时冻结的主题原文。 */
-    topicText: string;
-    /** 学习句的中文译文，展示在句子下方；未走云端整句补全时为空。 */
-    topicTranslation: string;
-    /** 由上下文菜单排队、等待聊天组件发送的追问。 */
-    queuedMessage: { id: number; content: string } | null;
-    /**
-     * 是否已有学习上下文；含会话尚未建好的乐观阶段。
-     *
-     * 说明：学习页隐藏后靠它保持挂载，回来时对话与解析都还在。
-     */
-    hasLearningContext: boolean;
-    /** 学习页是否显示；为 false 时只隐藏，不卸载。 */
+    /** 学习页是否处于可见状态（为 false 时保持播放器完整可见）。 */
     learningVisible: boolean;
-    /** 整句补全失败信息；由 LearningPage 提示用户，新一轮补全开始时清空。 */
-    sentenceResolveError: string | null;
-    /**
-     * 云端整句讲解当前是否可用；不可用时解析与对话入口置灰。
-     *
-     * 说明：取的是进学习页那一刻的实测结果，页面不为此再查一次后端。
-     */
-    cloudAvailable: boolean;
-    /** 创建会话时冻结的学习句字幕索引，用于避免重复创建会话。 */
-    anchorIndex: number | null;
-    /**
-     * 对话清空信号：同一句重新进入时自增一次。
-     *
-     * 说明：重新进入不再重建会话（重建会掐断后台还在跑的解析），
-     * 改由聊天组件看到这个信号后把屏幕上的消息清空，回到初始的空白页。
-     */
-    conversationEpoch: number;
-    /**
-     * 这次会话的判重依据，用于识别「又进了同一句」。
-     *
-     * 说明：主题文本会被云端整句补全改写，拿它判重会认不出是同一句；
-     * 因此从当前字幕行建的会话记下当时那行原文，从选区建的会话记下选区原文。
-     */
-    topicKey: string | null;
-    /** 结构化分析结果；懒加载，null 表示尚未生成。 */
-    analysis: Partial<AiUnifiedAnalysisRes> | null;
-    /** 当前分析消息 ID；用于丢弃旧分析流的迟到片段。 */
-    analysisMessageId: string | null;
-    /** 分析生命周期：idle 未开始 / streaming 生成中 / done 完成 / error 失败。 */
-    analysisStatus: 'idle' | 'streaming' | 'done' | 'error';
-    /** 分析失败信息；status 为 error 时由页面提示用户。 */
-    analysisError: string | null;
-    /** 右键菜单打开时冻结的操作上下文。 */
-    context: string | null;
-    /** 受控聊天输入框文本。 */
+    /** 全部历史与活跃会话摘要列表（按最近更新时间倒序）。 */
+    sessions: PiLearningSessionVO[];
+    /** 当前选中的会话 ID；为 null 表示处于新建对话草稿态。 */
+    activeSessionId: string | null;
+    /** 当前选中会话摘要。 */
+    activeSession: PiLearningSessionVO | null;
+    /** 当前选中会话的时间线条目。 */
+    items: PiLearningTimelineItem[];
+    /** 当前选中会话最近一次错误。 */
+    error: string | null;
+    /** Pi 运行环境与云端模型就绪上下文。 */
+    context: PiLearningContextVO | null;
+    /** 左侧会话栏过滤模式：仅看当前视频或查看全部视频。 */
+    sessionFilter: LearningSessionFilter;
+    /** 附着在输入框上方的当前位置/台词上下文胶囊（可手动移除）。 */
+    attachedAnchor: PiLearningAnchor | null;
+    /** 受控输入框文本。 */
     input: string;
+    /** 是否正在刷新会话列表。 */
+    loadingSessions: boolean;
+    /** 是否正在加载某条会话详情。 */
+    loadingDetail: boolean;
+    /** 当前是否正在提交发送请求。 */
+    sending: boolean;
 };
 
-/** 整句学习面板对外暴露的状态操作。 */
+/** 视频学习工作台动作集合。 */
 export type ChatPanelActions = {
-    createFromSelect: (text?: string) => Promise<void>;
-    createFromCurrent: () => Promise<void>;
-    /** 切换学习页：已打开则返回播放画面，未打开则进入当前句的学习页。 */
+    /** 打开学习页，暂停主播放器，刷新环境与历史列表并附带当前位置锚点。 */
+    openLearning: () => Promise<void>;
+    /** 切换学习页显隐：已打开时返回播放画面，未打开时进入学习页。 */
     toggleLearning: () => Promise<void>;
-    /** 返回播放画面，只隐藏学习页，不销毁会话。 */
+    /** 隐藏学习页返回播放画面（不销毁会话，后台继续运行）。 */
     hideLearning: () => void;
-    clear: () => void;
-    sent: (msg: string) => void;
-    /** 接收后端推来的分析流事件，更新解析面板状态。 */
-    receiveAnalysisStream: (event: AnalysisStreamEvent) => void;
-    /** 启动当前学习句的结构化分析（懒加载，点击左栏入口时触发）。 */
-    startAnalysis: () => Promise<void>;
-    updateInternalContext: (value: string) => void;
-    ctxMenuOpened: () => void;
-    ctxMenuExplain: () => void;
-    ctxMenuPlayAudio: () => void;
-    ctxMenuPolish: () => void;
-    ctxMenuQuote: () => void;
-    ctxMenuCopy: () => void;
+    /** 切换播放视频时重置当前草稿选中状态并退出学习页（保留持久化历史）。 */
+    onVideoChanged: () => void;
+    /** 刷新 Pi 运行环境与模型配置状态。 */
+    refreshContext: () => Promise<void>;
+    /** 刷新会话列表；必要时自动选中当前视频最近一条会话。 */
+    refreshSessions: (options?: { autoSelectLatestForCurrentVideo?: boolean }) => Promise<void>;
+    /** 选中并加载某条历史会话详情。 */
+    selectSession: (sessionId: string) => Promise<void>;
+    /** 切回新建对话空白屏（自动挂上当前播放句子作为上下文胶囊）。 */
+    startNewSession: () => void;
+    /** 删除指定历史会话。 */
+    deleteSession: (sessionId: string) => Promise<void>;
+    /** 切换左侧过滤模式（当前视频 / 全部）。 */
+    setSessionFilter: (filter: LearningSessionFilter) => void;
+    /** 用单条字幕句构建或更新输入框上下文胶囊。 */
+    setAnchorFromSentence: (sentence: Sentence) => void;
+    /** 清空输入框上方的上下文胶囊。 */
+    clearAttachedAnchor: () => void;
+    /** 重新把当前播放位置挂回上下文胶囊。 */
+    reattachCurrentSentence: () => void;
+    /** 更新输入框文本。 */
     setInput: (input: string) => void;
-    consumeQueuedMessage: (id: number) => void;
+    /** 发送提问或交互选择回复到后端 Pi Agent。 */
+    sendMessage: (
+        text: string,
+        choiceReply?: PiLearningSendMessageRequest['choiceReply'],
+    ) => Promise<void>;
+    /** 中止当前活跃会话的 Agent 生成。 */
+    abortActiveSession: () => Promise<void>;
+    /** 处理来自主进程推送的 `learning/pi-event` 流式事件。 */
+    applyStreamEvent: (event: PiLearningStreamEvent) => void;
+};
+
+let localItemSeq = 0;
+const nextLocalItemId = (): string => {
+    localItemSeq += 1;
+    return `lr-item-${localItemSeq}`;
 };
 
 /**
- * 创建没有活动会话的初始面板状态。
- * @returns 全字段显式初始化的空状态。
+ * 把字幕句转换为学习工作台上下文锚点（优先携带内置中文或当前翻译库译文）。
  */
-const empty = (): ChatPanelState => {
+export function buildAnchorFromSentence(sentence: Sentence): PiLearningAnchor {
+    const translated = useTranslation.getState().translations.get(sentence.translationKey || '');
+    const translation = (sentence.textZH || translated || '').trim() || undefined;
     return {
-        internal: {
-            context: {
-                value: null,
-                time: 0
-            },
-        },
-        chatSessionId: '',
-        topicText: '',
-        topicTranslation: '',
-        queuedMessage: null,
-        hasLearningContext: false,
-        learningVisible: false,
-        sentenceResolveError: null,
-        cloudAvailable: false,
-        anchorIndex: null,
-        conversationEpoch: 0,
-        topicKey: null,
-        analysis: null,
-        analysisMessageId: null,
-        analysisStatus: 'idle',
-        analysisError: null,
-        context: null,
-        input: ''
+        startIndex: sentence.index,
+        endIndex: sentence.index,
+        startTime: sentence.start,
+        endTime: sentence.end,
+        text: sentence.text,
+        translation,
     };
-};
+}
 
-const chatLogger = getRendererLogger('useChatPanel');
-
-/**
- * 进入学习页：暂停当前播放并显示学习页。
- *
- * 说明：学习页不承载播放控制，进来就应该停下来，用户看完点「返回播放画面」再继续。
- */
-const enterLearning = () => {
-    learningCloseRequested = false;
-    usePlayer.getState().pause();
-    useChatPanel.setState({ learningVisible: true });
-};
-
-/**
- * 乐观进入学习页：先把当前字幕行摆上主舞台，不等云端补全与建会话返回。
- *
- * 说明：整句补全要等模型、建会话要等后端，页面不该等它们返回才显示；
- * 这里顺手清掉上一轮会话的解析与对话痕迹并关掉旧会话，避免新句子短暂挂在旧解析上。
- * 生词与悬停取词来自本地词典，此刻就已经可用。
- *
- * @param sentence 当前字幕句，作为新主题的占位原文。
- */
-const enterLearningOptimistically = (sentence: Sentence): void => {
-    const previousSessionId = useChatPanel.getState().chatSessionId;
-    if (previousSessionId) {
-        chatApi.closeSession(previousSessionId).catch((error) => {
-            chatLogger.error('failed to close previous chat session', { error });
-        });
+const deriveCurrentVideoTitle = (): string => {
+    const videoPath = useFile.getState().videoPath;
+    if (!videoPath) {
+        return '当前视频';
     }
-    useChatPanel.setState({
-        ...empty(),
-        topicText: sentence.text,
-        anchorIndex: sentence.index,
-        hasLearningContext: true,
-    });
-    enterLearning();
+    return MediaUtil.fileName(videoPath) || videoPath;
 };
 
-/**
- * 判断当前存活的会话是否就是这次要学的那一句。
- *
- * 说明：用户会在播放画面与学习页之间反复切换，命中的同一句不该重建会话：
- * 重建会掐断后台还在跑的解析，也不该再消耗一次云端整句补全；
- * 主题文本会被补全改写，只有记下来的那行原文/选区原文才认得出同一句。
- *
- * @param text 本次学习内容的判重依据：从当前字幕行进来的传那行原文，从选区进来的传选区原文。
- * @param anchorIndex 主题所在字幕索引。
- * @returns 当前会话就是这一句时为 true。
- */
-const isSameLiveTopic = (text: string, anchorIndex: number | null): boolean => {
-    const state = useChatPanel.getState();
-    return !!state.chatSessionId && state.anchorIndex === anchorIndex && state.topicKey === text;
-};
-
-/**
- * 重新打开同一句的学习页：沿用现有会话，只把屏幕上的对话清回初始页。
- *
- * 说明：会话不重建，后台还在跑的解析因此不会被掐断——用户生成一半离开、回来能接着看；
- * 主题、译文与已生成的解析都在状态里原样留着，一个字都不用重问模型；
- * 屏幕上的对话记录靠 conversationEpoch 自增通知聊天组件清空，回到初始的空白页。
- */
-const reopenLearning = (): void => {
-    enterLearning();
-    useChatPanel.setState({
-        // 上一轮的补全失败提示属于上一轮，重进时一并清掉
-        sentenceResolveError: null,
-        input: '',
-        conversationEpoch: useChatPanel.getState().conversationEpoch + 1,
-    });
-};
-
-/**
- * 读取整句讲解当前是否可用，决定是否发起整句补全、入口是否置灰。
- *
- * 说明：补全、解析与对话都要用云端模型，因此进页时统一问一次可用性——
- * 不可用就整块按住并提示去设置里开启，比让三处各自失败更省事；
- * 读取失败按不可用处理并显式记录，不阻塞学习页进入（句子与本地生词照常展示）。
- *
- * @returns 云端模型可用时为 true。
- */
-const isCloudLearningAvailable = async (): Promise<boolean> => {
-    try {
-        return await chatApi.learningAvailable();
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        chatLogger.error('读取整句讲解可用性失败，本次按不可用处理', { error: message });
-        useChatPanel.setState({ sentenceResolveError: message });
-        return false;
-    }
-};
-
-// 防止快捷键重复触发时并发创建多个整句学习会话。
-let sessionCreationInFlight = false;
-// 分析流 chunk 计数：仅用于日志采样，展示合并不依赖它。
-let analysisStreamChunkCount = 0;
-// 防止快捷键重复触发时并发进入整句学习（含整句补全等待期）。
-let learningEntryInFlight = false;
-// 进入流程（整句补全+建会话）尚未结束时用户关闭了学习页：
-// 记下意图，流程收尾时保持关闭，不把页面弹回来。
-let learningCloseRequested = false;
-
-/**
- * 新建一次整句学习会话。
- *
- * 行为说明：
- * - 只在换一句学习内容时调用：内部会关闭上一个会话，上一句未跑完的生成随之取消；
- *   同一句重进不走这里（见 reopenLearning），后台生成不会被打断；
- * - 会话 ID 一变，聊天记录即归零，页面回到初始空白页；
- * - 主题文本、周边字幕与字幕锚点在后端会话中冻结，后续对话只追加用户追问；
- * - 会话就绪前页面上的对话与解析入口不可用（见 LearningWorkspace 的 sessionReady）；
- * - 结构化分析不由这里发起，由用户在学习页点入口时按需触发。
- *
- * @param text 本次学习的主题原文。
- * @param anchor 主题所在字幕句，用于定位字幕缓存与周边段落。
- * @param topicKey 本次学习内容的判重依据；下次再进同一句时凭它认出「还是这一句」。
- * @param translation 学习句的中文译文；没走整句补全时传空字符串。
- * @param cloudAvailable 本次进入时云端整句讲解是否可用；决定解析与对话入口是否置灰。
- * @throws 缺少视频 ID 或字幕锚点时抛出，避免创建无法使用字幕工具的残废会话。
- */
-const startSessionForTopic = async (
-    text: string,
-    anchor: Sentence,
-    topicKey: string,
-    translation: string,
-    cloudAvailable: boolean
-): Promise<void> => {
-    const videoId = useFile.getState().videoId;
-    if (!videoId) {
-        throw new Error('当前视频 ID 不存在，无法创建整句学习会话');
-    }
-    if (sessionCreationInFlight) {
-        chatLogger.warn('忽略重复的整句学习会话创建请求');
-        return;
-    }
-
-    const sentences = usePlayer.getState().sentences;
-    const anchorPosition = sentences.findIndex(
-        (sentence) => sentence.index === anchor.index && sentence.fileHash === anchor.fileHash
-    );
-    const paragraphLines = sentences
-        .slice(Math.max(0, anchorPosition - 5), Math.min(sentences.length, anchorPosition + 6))
-        .filter(TypeGuards.isNotNull)
-        .map((sentence) => sentence.text ?? '');
-
-    sessionCreationInFlight = true;
-    const previousSessionId = useChatPanel.getState().chatSessionId;
-    if (previousSessionId) {
-        chatApi.closeSession(previousSessionId).catch((error) => {
-            chatLogger.error('failed to close previous chat session', { error });
-        });
-    }
-
-    // 冻结内容先摆上页面：整句补全与译文此刻已经确定，等建会话返回再显示只会白等一次 IPC。
-    // 这里会清掉上一句的解析与对话：换句子就是换一份学习内容，上一句的解析不再适用；
-    // 同一句重进不走这条路径（见 reopenLearning），解析与后台生成都不会被打断。
-    useChatPanel.setState({
-        ...empty(),
-        topicText: text,
-        topicTranslation: translation,
-        topicKey,
-        hasLearningContext: true,
-        learningVisible: true,
-        cloudAvailable,
-        anchorIndex: anchor.index,
-    });
-
-    let sessionId: string;
-    try {
-        ({ sessionId } = await chatApi.createSession({
-            videoId,
-            originalTopic: text,
-            paragraphLines,
-            subtitleFileHash: anchor.fileHash,
-            anchorSentenceIndex: anchor.index,
-        }));
-    } catch (error) {
-        sessionCreationInFlight = false;
-        throw error;
-    }
-    chatLogger.info('sentence learning session created', {
-        sessionId,
-        topicLength: text.length,
-        paragraphLineCount: paragraphLines.length,
-        anchorSentenceIndex: anchor.index,
-    });
-
-    useChatPanel.setState({ chatSessionId: sessionId });
-    // 进入学习页即暂停：学习界面不播放，也不承载播放控制
-    usePlayer.getState().pause();
-    sessionCreationInFlight = false;
-};
+const initialState = (): ChatPanelState => ({
+    learningVisible: false,
+    sessions: [],
+    activeSessionId: null,
+    activeSession: null,
+    items: [],
+    error: null,
+    context: null,
+    sessionFilter: 'current',
+    attachedAnchor: null,
+    input: '',
+    loadingSessions: false,
+    loadingDetail: false,
+    sending: false,
+});
 
 const useChatPanel = create(
     subscribeWithSelector<ChatPanelState & ChatPanelActions>((set, get) => ({
-        ...empty(),
-        createFromSelect: async (str?: string) => {
-            let text = str;
-            if (StrUtil.isBlank(text)) {
-                text = p(window.getSelection()?.toString());
-                // 去除换行符
-                text = text?.replace(/\n/g, '');
-                if (StrUtil.isBlank(text)) {
-                    text = get().context ?? '';
-                }
-                if (StrUtil.isBlank(text)) {
-                    return;
-                }
-            }
+        ...initialState(),
+
+        openLearning: async () => {
+            usePlayer.getState().pause();
             const currentSentence = usePlayer.getState().currentSentence;
-            if (!currentSentence) {
-                throw new Error('当前字幕句不存在，无法创建带上下文工具的整句学习会话');
-            }
-            // 同一段选区：会话不重建，只把屏幕清回初始页，后台生成不打断
-            if (isSameLiveTopic(text, currentSentence.index)) {
-                reopenLearning();
-                return;
-            }
-            await startSessionForTopic(text, currentSentence, text, '', await isCloudLearningAvailable());
+            const currentVideoId = useFile.getState().videoId;
+            const currentAnchor = currentSentence ? buildAnchorFromSentence(currentSentence) : null;
+
+            set((state) => ({
+                learningVisible: true,
+                // 每次打开学习页默认挂上当前看到的这一句，方便立即发问
+                attachedAnchor: currentAnchor ?? state.attachedAnchor,
+            }));
+
+            const shouldAutoSelect =
+                !get().activeSessionId
+                || (currentVideoId !== null && get().activeSession?.videoId !== currentVideoId);
+
+            await Promise.allSettled([
+                get().refreshContext(),
+                get().refreshSessions({ autoSelectLatestForCurrentVideo: shouldAutoSelect }),
+            ]);
         },
-        createFromCurrent: async () => {
-            const currentSentence = usePlayer.getState().currentSentence;
-            if (!currentSentence) {
-                return;
-            }
-            // 同一句：会话不重建，只把屏幕清回初始页——后台还在跑的解析因此不会被打断
-            if (isSameLiveTopic(currentSentence.text, currentSentence.index)) {
-                reopenLearning();
-                return;
-            }
-            if (learningEntryInFlight) {
-                // 进入流程还在跑（整句补全/建会话）：相当于重新打开页面等结果，不重复发起
-                enterLearning();
-                return;
-            }
-            learningEntryInFlight = true;
-            // 当前行先上主舞台：整句补全与会话创建都要等后端返回，等它们回来再显示页面会长时间空白
-            enterLearningOptimistically(currentSentence);
-            try {
-                // 云端整句讲解可用时，先把可能被换行截断的字幕补成完整句，再创建会话
-                let topicText = currentSentence.text;
-                let translation = '';
-                const cloudAvailable = await isCloudLearningAvailable();
-                // 立刻落状态：整句补全可能跑几秒，等它结束再落会让入口在这期间显示成「云端不可用」
-                useChatPanel.setState({ cloudAvailable });
-                if (cloudAvailable) {
-                    try {
-                        const sentences = usePlayer.getState().sentences;
-                        const position = sentences.findIndex(
-                            (sentence) => sentence.index === currentSentence.index && sentence.fileHash === currentSentence.fileHash
-                        );
-                        const precedingLines = position >= 0
-                            ? sentences.slice(Math.max(0, position - 5), position).map((sentence) => sentence.text ?? '')
-                            : [];
-                        const followingLines = position >= 0
-                            ? sentences.slice(position + 1, position + 6).map((sentence) => sentence.text ?? '')
-                            : [];
-                        const result = await chatApi.completeSentence({
-                            text: topicText,
-                            precedingLines,
-                            followingLines,
-                        });
-                        // 译文与补全同批返回，先落状态：句子没被改写时也要有中文
-                        translation = result.translation.trim();
-                        if (translation) {
-                            useChatPanel.setState({ topicTranslation: translation });
-                        }
-                        if (StrUtil.isNotBlank(result.sentence) && result.sentence !== topicText) {
-                            topicText = result.sentence;
-                            // 补全结果不等建会话就换上：生词与位置标签随新原句立即重算
-                            useChatPanel.setState({ topicText });
-                        }
-                    } catch (error) {
-                        const message = error instanceof Error ? error.message : String(error);
-                        chatLogger.error('整句补全失败，使用当前字幕行创建会话', { error: message });
-                        useChatPanel.setState({ sentenceResolveError: message });
-                    }
-                }
-                // 判重依据是这行原文而非补全后的主题：下次再进同一句要能认出会话
-                await startSessionForTopic(
-                    topicText,
-                    currentSentence,
-                    currentSentence.text,
-                    translation,
-                    cloudAvailable
-                );
-            } finally {
-                learningEntryInFlight = false;
-                if (!useChatPanel.getState().chatSessionId) {
-                    // 会话没建起来：页面上的对话与解析都无从发起，退回播放画面，错误由调用方提示
-                    set(empty());
-                } else if (learningCloseRequested) {
-                    // 用户在进入流程进行中关闭了学习页：收尾保持关闭，不把页面弹回来
-                    learningCloseRequested = false;
-                    set({ learningVisible: false });
-                }
-            }
-        },
+
         toggleLearning: async () => {
-            // 同一个快捷键开关学习页：已打开就返回播放画面（只隐藏，不销毁会话）
             if (get().learningVisible) {
                 get().hideLearning();
                 return;
             }
-            await get().createFromCurrent();
+            await get().openLearning();
         },
+
         hideLearning: () => {
-            if (learningEntryInFlight) {
-                // 进入流程尚未结束：记录关闭意图，流程收尾时保持关闭
-                learningCloseRequested = true;
-            }
             set({ learningVisible: false });
         },
-        clear: () => {
-            const sessionId = get().chatSessionId;
-            if (sessionId) {
-                chatApi.closeSession(sessionId).catch((error) => {
-                    chatLogger.error('failed to close chat session', { error });
-                });
-            }
-            set(empty());
-        },
-        sent: async (msg: string) => {
-            if (StrUtil.isBlank(msg)) return;
+
+        onVideoChanged: () => {
             set({
-                queuedMessage: {
-                    id: Date.now(),
-                    content: msg,
-                },
+                learningVisible: false,
+                activeSessionId: null,
+                activeSession: null,
+                items: [],
+                error: null,
+                attachedAnchor: null,
+                input: '',
+                sessionFilter: 'current',
             });
         },
-        receiveAnalysisStream: (event: AnalysisStreamEvent) => {
-            if (event.sessionId !== get().chatSessionId) {
-                return;
-            }
-            if (event.chunk.type === 'start') {
-                analysisStreamChunkCount = 0;
-                chatLogger.info('analysis stream started in renderer', {
-                    sessionId: event.sessionId,
-                    messageId: event.chunk.messageId ?? event.messageId,
-                });
-                set({
-                    analysis: {},
-                    analysisMessageId: event.chunk.messageId ?? event.messageId,
-                    analysisStatus: 'streaming',
-                    analysisError: null,
-                });
-                return;
-            }
 
-            if (event.messageId !== get().analysisMessageId) {
-                return;
-            }
-
-            if (event.chunk.type === 'data-analysis') {
-                const partial = event.chunk.data as DeepPartial<AiUnifiedAnalysisRes>;
-                analysisStreamChunkCount += 1;
-                // chunk 频率极高，仅首 chunk 与每 20 个采样一次。
-                if (analysisStreamChunkCount === 1 || analysisStreamChunkCount % 20 === 0) {
-                    chatLogger.debug('analysis chunk', {
-                        chunkCount: analysisStreamChunkCount,
-                        keys: Object.keys(partial ?? {}),
-                    });
-                }
-                set({
-                    analysis: mergeAnalysisPartial(get().analysis ?? {}, partial),
-                    analysisStatus: 'streaming',
-                });
-                return;
-            }
-            if (event.chunk.type === 'finish') {
-                chatLogger.info('analysis stream finished in renderer', {
-                    sessionId: event.sessionId,
-                    messageId: event.messageId,
-                    chunkCount: analysisStreamChunkCount,
-                });
-                set({
-                    analysisStatus: 'done',
-                });
-                return;
-            }
-            if (event.chunk.type === 'error') {
-                chatLogger.error('analysis stream failed in renderer', {
-                    sessionId: event.sessionId,
-                    messageId: event.messageId,
-                    errorText: event.chunk.errorText,
-                });
-                set({
-                    analysisStatus: 'error',
-                    analysisError: event.chunk.errorText,
-                });
-                return;
-            }
-            if (event.chunk.type === 'abort') {
-                set({
-                    analysisStatus: 'idle',
-                    analysisMessageId: null,
+        refreshContext: async () => {
+            try {
+                const context = await learningApi.getContext();
+                set({ context });
+            } catch (error) {
+                logger.warn('failed to fetch pi learning context', {
+                    error: error instanceof Error ? error.message : String(error),
                 });
             }
         },
-        /**
-         * 按需生成结构化解析。
-         *
-         * 说明：解析用会话冻结的主题，没有会话就没有可解析的内容；
-         * 失败落到分析错误态（面板上有重试入口），不让调用方拿到未处理的 Promise 拒绝。
-         */
-        startAnalysis: async () => {
-            const sessionId = get().chatSessionId;
-            if (!sessionId) {
-                return;
-            }
+
+        refreshSessions: async (options) => {
+            set({ loadingSessions: true });
             try {
-                const { messageId } = await chatApi.startAnalysis({ sessionId });
-                set({
-                    analysis: {},
-                    analysisMessageId: messageId,
-                    analysisStatus: 'streaming',
-                    analysisError: null,
+                const sessions = await learningApi.listSessions();
+                set({ sessions, loadingSessions: false });
+
+                if (options?.autoSelectLatestForCurrentVideo) {
+                    const videoId = useFile.getState().videoId;
+                    const latestForCurrent = videoId
+                        ? sessions.find((item) => item.videoId === videoId)
+                        : undefined;
+                    if (latestForCurrent) {
+                        await get().selectSession(latestForCurrent.sessionId);
+                    }
+                }
+            } catch (error) {
+                logger.warn('failed to list pi learning sessions', {
+                    error: error instanceof Error ? error.message : String(error),
+                });
+                set({ loadingSessions: false });
+            }
+        },
+
+        selectSession: async (sessionId: string) => {
+            set({ loadingDetail: true, error: null });
+            try {
+                const detail = await learningApi.getSession(sessionId);
+                if (!detail) {
+                    set({ loadingDetail: false });
+                    return;
+                }
+                set((state) => {
+                    const exists = state.sessions.some((item) => item.sessionId === detail.session.sessionId);
+                    const nextSessions = exists
+                        ? state.sessions.map((item) => (
+                            item.sessionId === detail.session.sessionId ? detail.session : item
+                        ))
+                        : [detail.session, ...state.sessions];
+                    return {
+                        sessions: nextSessions,
+                        activeSessionId: detail.session.sessionId,
+                        activeSession: detail.session,
+                        items: detail.items,
+                        error: detail.error,
+                        loadingDetail: false,
+                    };
                 });
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
-                chatLogger.error('failed to start analysis', { sessionId, error: message });
-                set({
-                    analysis: {},
-                    analysisMessageId: null,
-                    analysisStatus: 'error',
-                    analysisError: message,
-                });
+                logger.error('failed to load learning session detail', { sessionId, error: message });
+                set({ loadingDetail: false, error: message });
             }
         },
-        updateInternalContext: (value: string) => {
-            get().internal.context.value = value;
-            get().internal.context.time = Date.now();
-        },
-        ctxMenuOpened: () => {
-            const internalContext = getInternalContext();
-            chatLogger.debug('context menu opened', { context: internalContext });
+
+        startNewSession: () => {
+            const currentSentence = usePlayer.getState().currentSentence;
             set({
-                context: internalContext
+                activeSessionId: null,
+                activeSession: null,
+                items: [],
+                error: null,
+                attachedAnchor: currentSentence ? buildAnchorFromSentence(currentSentence) : null,
             });
         },
-        ctxMenuExplain: async () => {
-            const userSelect = window.getSelection()?.toString() ?? '';
-            if (StrUtil.isBlank(userSelect)) return;
-            const context = get().context;
-            if (StrUtil.isBlank(context) || engEqual(context, userSelect)) {
-                await get().sent(`这个词/短语 "${userSelect}" 是什么意思？`);
-            } else {
-                await get().sent([
-                    `这句话里的 "${userSelect}" 是什么意思？`,
-                    '"""',
-                    context,
-                    '"""'
-                ].join('\n'));
-            }
-        },
-        ctxMenuPlayAudio: async () => {
-            let text: string | null = window.getSelection()?.toString() ?? '';
-            if (StrUtil.isBlank(text)) {
-                text = get().context;
-            }
-            if (StrUtil.isBlank(text)) return;
-            const ttsUrl = await getTtsUrl(text);
-            await playAudioUrl(ttsUrl);
-        },
-        ctxMenuPolish: async () => {
-            let text = window.getSelection()?.toString() ?? '';
-            if (StrUtil.isBlank(text)) {
-                text = get().context ?? '';
-            }
-            if (StrUtil.isBlank(text)) return;
-            await get().sent(`帮我把这句话改写得更地道一些：\n"""\n${text}\n"""`);
-        },
-        ctxMenuQuote: () => {
-            let text: string | null = window.getSelection()?.toString() ?? '';
-            if (StrUtil.isBlank(text)) {
-                text = get().context;
-            }
-            if (StrUtil.isBlank(text)) return;
-            text = '<context>\n' + text.trim() + '\n</context>\n\n';
-            if (StrUtil.isNotBlank(get().input)) {
-                text = get().input + '\n' + text;
-            }
-            set({
-                input: text
+
+        deleteSession: async (sessionId: string) => {
+            await learningApi.deleteSession(sessionId);
+            set((state) => {
+                const nextSessions = state.sessions.filter((item) => item.sessionId !== sessionId);
+                if (state.activeSessionId === sessionId) {
+                    return {
+                        sessions: nextSessions,
+                        activeSessionId: null,
+                        activeSession: null,
+                        items: [],
+                        error: null,
+                    };
+                }
+                return { sessions: nextSessions };
             });
         },
-        ctxMenuCopy: async () => {
-            let text: string | null = window.getSelection()?.toString() ?? '';
-            if (StrUtil.isBlank(text)) {
-                text = get().context;
-            }
-            if (StrUtil.isBlank(text)) return;
-            await navigator.clipboard.writeText(text);
+
+        setSessionFilter: (sessionFilter: LearningSessionFilter) => {
+            set({ sessionFilter });
         },
+
+        setAnchorFromSentence: (sentence: Sentence) => {
+            set({ attachedAnchor: buildAnchorFromSentence(sentence) });
+        },
+
+        clearAttachedAnchor: () => {
+            set({ attachedAnchor: null });
+        },
+
+        reattachCurrentSentence: () => {
+            const currentSentence = usePlayer.getState().currentSentence;
+            if (currentSentence) {
+                set({ attachedAnchor: buildAnchorFromSentence(currentSentence) });
+            }
+        },
+
         setInput: (input: string) => {
-            set({
-                input
+            set({ input });
+        },
+
+        sendMessage: async (text: string, choiceReply) => {
+            const trimmed = text.trim();
+            if (!trimmed || get().sending) {
+                return;
+            }
+            const fileState = useFile.getState();
+            const videoId = fileState.videoId;
+            if (!videoId) {
+                throw new Error('当前没有打开的视频，无法发送学习消息');
+            }
+            const playerState = usePlayer.getState();
+            const activeSessionId = get().activeSessionId ?? undefined;
+            const anchor = choiceReply ? undefined : (get().attachedAnchor ?? undefined);
+
+            set({ sending: true, error: null });
+            if (!choiceReply) {
+                set({ input: '' });
+            }
+
+            try {
+                const response = await learningApi.sendMessage({
+                    sessionId: activeSessionId,
+                    videoId,
+                    videoTitle: deriveCurrentVideoTitle(),
+                    videoPath: fileState.videoPath ?? undefined,
+                    subtitleHash: fileState.srtHash ?? undefined,
+                    message: trimmed,
+                    anchor,
+                    playbackProgress: {
+                        currentSentenceIndex: playerState.currentSentence?.index,
+                        totalSentences: playerState.sentences.length,
+                        currentTime: playerState.getExactPlayTime(),
+                    },
+                    choiceReply,
+                });
+
+                applyDetailIfNewer(set, response.detail);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                set({ error: message });
+                throw error;
+            } finally {
+                set({ sending: false });
+            }
+        },
+
+        abortActiveSession: async () => {
+            const sessionId = get().activeSessionId;
+            if (!sessionId) {
+                return;
+            }
+            await learningApi.abort(sessionId);
+        },
+
+        applyStreamEvent: (event: PiLearningStreamEvent) => {
+            set((state) => {
+                const nextSessions = state.sessions.map((item) => {
+                    if (item.sessionId !== event.sessionId) {
+                        return item;
+                    }
+                    if (event.kind === 'status') {
+                        return { ...item, status: event.status, updatedAt: Date.now() };
+                    }
+                    return { ...item, updatedAt: Date.now() };
+                });
+
+                if (state.activeSessionId !== event.sessionId || !state.activeSession) {
+                    return { sessions: nextSessions };
+                }
+
+                if (event.kind === 'status') {
+                    const nextStatus: PiLearningSessionStatus = event.status;
+                    const isTerminated = nextStatus !== 'running' && nextStatus !== 'starting';
+                    const nextItems = isTerminated
+                        ? state.items.map((item) => (
+                            item.kind === 'assistant' && item.streaming
+                                ? { ...item, streaming: false }
+                                : item
+                        ))
+                        : state.items;
+                    return {
+                        sessions: nextSessions,
+                        activeSession: { ...state.activeSession, status: nextStatus, updatedAt: Date.now() },
+                        items: nextItems,
+                        error: event.error ?? (nextStatus === 'running' ? null : state.error),
+                    };
+                }
+
+                if (event.kind === 'user_message') {
+                    // 避免与 sendMessage 返回 detail 后的初始化条目重复追加
+                    const lastItem = state.items[state.items.length - 1];
+                    if (
+                        lastItem?.kind === 'user'
+                        && lastItem.text === event.text
+                        && Math.abs(lastItem.timestamp - event.timestamp) < 2000
+                    ) {
+                        return { sessions: nextSessions };
+                    }
+                    return {
+                        sessions: nextSessions,
+                        items: [
+                            ...state.items,
+                            {
+                                id: nextLocalItemId(),
+                                kind: 'user',
+                                text: event.text,
+                                anchor: event.anchor,
+                                timestamp: event.timestamp,
+                            },
+                        ],
+                    };
+                }
+
+                if (event.kind === 'assistant_start') {
+                    return {
+                        sessions: nextSessions,
+                        items: [
+                            ...state.items,
+                            {
+                                id: nextLocalItemId(),
+                                kind: 'assistant',
+                                text: '',
+                                thinking: '',
+                                streaming: true,
+                            },
+                        ],
+                    };
+                }
+
+                if (event.kind === 'assistant_text_delta' || event.kind === 'assistant_thinking_delta') {
+                    const nextItems = [...state.items];
+                    let targetIndex = -1;
+                    for (let i = nextItems.length - 1; i >= 0; i -= 1) {
+                        if (nextItems[i].kind === 'assistant') {
+                            targetIndex = i;
+                            break;
+                        }
+                    }
+                    if (targetIndex === -1) {
+                        nextItems.push({
+                            id: nextLocalItemId(),
+                            kind: 'assistant',
+                            text: event.kind === 'assistant_text_delta' ? event.delta : '',
+                            thinking: event.kind === 'assistant_thinking_delta' ? event.delta : '',
+                            streaming: true,
+                        });
+                        return { sessions: nextSessions, items: nextItems };
+                    }
+                    const target = nextItems[targetIndex];
+                    if (target.kind === 'assistant') {
+                        nextItems[targetIndex] = {
+                            ...target,
+                            text: event.kind === 'assistant_text_delta' ? target.text + event.delta : target.text,
+                            thinking: event.kind === 'assistant_thinking_delta' ? target.thinking + event.delta : target.thinking,
+                        };
+                    }
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'assistant_end') {
+                    const nextItems = [...state.items];
+                    for (let i = nextItems.length - 1; i >= 0; i -= 1) {
+                        const item = nextItems[i];
+                        if (item.kind === 'assistant' && item.streaming) {
+                            nextItems[i] = { ...item, streaming: false };
+                            break;
+                        }
+                    }
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'tool_start') {
+                    return {
+                        sessions: nextSessions,
+                        items: [
+                            ...state.items,
+                            {
+                                id: nextLocalItemId(),
+                                kind: 'tool',
+                                toolCallId: event.toolCallId,
+                                toolName: event.toolName,
+                                args: event.args,
+                                output: '',
+                                status: 'running',
+                            },
+                        ],
+                    };
+                }
+
+                if (event.kind === 'tool_update') {
+                    const nextItems = state.items.map((item) => {
+                        if (item.kind === 'tool' && item.toolCallId === event.toolCallId) {
+                            return { ...item, output: event.output };
+                        }
+                        return item;
+                    });
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'tool_end') {
+                    const nextItems = state.items.map((item) => {
+                        if (item.kind === 'tool' && item.toolCallId === event.toolCallId) {
+                            return {
+                                ...item,
+                                output: event.output || item.output,
+                                status: event.isError ? ('error' as const) : ('success' as const),
+                            };
+                        }
+                        return item;
+                    });
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'citation_card') {
+                    const nextItems = [...state.items];
+                    const existingIndex = nextItems.findIndex(
+                        (item) => item.kind === 'citation_card' && item.card.citationId === event.card.citationId,
+                    );
+                    if (existingIndex !== -1) {
+                        nextItems[existingIndex] = {
+                            ...nextItems[existingIndex],
+                            kind: 'citation_card',
+                            card: event.card,
+                        };
+                    } else {
+                        nextItems.push({
+                            id: nextLocalItemId(),
+                            kind: 'citation_card',
+                            card: event.card,
+                        });
+                    }
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'choice_card') {
+                    const nextItems = [...state.items];
+                    const existingIndex = nextItems.findIndex(
+                        (item) => item.kind === 'choice_card' && item.card.choiceId === event.card.choiceId,
+                    );
+                    if (existingIndex !== -1) {
+                        nextItems[existingIndex] = {
+                            ...nextItems[existingIndex],
+                            kind: 'choice_card',
+                            card: event.card,
+                        };
+                    } else {
+                        nextItems.push({
+                            id: nextLocalItemId(),
+                            kind: 'choice_card',
+                            card: event.card,
+                        });
+                    }
+                    return { sessions: nextSessions, items: nextItems };
+                }
+
+                if (event.kind === 'stderr') {
+                    const last = state.items[state.items.length - 1];
+                    if (last && last.kind === 'stderr') {
+                        const nextItems = [...state.items];
+                        nextItems[nextItems.length - 1] = {
+                            ...last,
+                            text: last.text + event.text,
+                        };
+                        return { sessions: nextSessions, items: nextItems };
+                    }
+                    return {
+                        sessions: nextSessions,
+                        items: [
+                            ...state.items,
+                            {
+                                id: nextLocalItemId(),
+                                kind: 'stderr',
+                                text: event.text,
+                            },
+                        ],
+                    };
+                }
+
+                return { sessions: nextSessions };
             });
         },
-        consumeQueuedMessage: (id: number) => {
-            if (get().queuedMessage?.id === id) {
-                set({ queuedMessage: null });
-            }
-        }
-    }))
+    })),
 );
 
-export function getInternalContext(): string | null {
-    const context = useChatPanel.getState().internal.context;
-    if (!context) return null;
-    // 0.5s
-    if (Math.abs(Date.now() - context.time) > 500) {
-        return null;
-    }
-    return context.value;
+function applyDetailIfNewer(
+    set: (fn: (state: ChatPanelState) => Partial<ChatPanelState>) => void,
+    detail: PiLearningSessionDetailVO,
+): void {
+    set((state) => {
+        const exists = state.sessions.some((item) => item.sessionId === detail.session.sessionId);
+        const nextSessions = exists
+            ? state.sessions.map((item) => (item.sessionId === detail.session.sessionId ? detail.session : item))
+            : [detail.session, ...state.sessions];
+        // 若流式事件已先写入更长的时间线，保留当前更长条目并只补齐会话头部与 ID
+        const shouldKeepCurrentItems =
+            state.activeSessionId === detail.session.sessionId
+            && state.items.length > detail.items.length;
+
+        return {
+            sessions: nextSessions.sort((a, b) => b.updatedAt - a.updatedAt),
+            activeSessionId: detail.session.sessionId,
+            activeSession: detail.session,
+            items: shouldKeepCurrentItems ? state.items : detail.items,
+            error: detail.error,
+        };
+    });
 }
-
-/**
- * 深度合并分析流分片：数组按位合并、对象递归合并，undefined 分片不覆盖已有值。
- *
- * 说明：模型按字段顺序流式输出（structure → phrases），
- * 后到的分片只含部分字段，直接浅合并会丢掉先到的字段，这里按结构逐层归并。
- *
- * @param current 已合并的分析结果。
- * @param partial 新到的分片。
- * @returns 合并后的完整分析结果。
- */
-const mergeAnalysisPartial = (
-    current: Partial<AiUnifiedAnalysisRes>,
-    partial: DeepPartial<AiUnifiedAnalysisRes>
-): Partial<AiUnifiedAnalysisRes> => {
-    const mergeValue = (base: unknown, update: unknown): unknown => {
-        if (Array.isArray(base) || Array.isArray(update)) {
-            const baseArr = Array.isArray(base) ? base : [];
-            const updateArr = Array.isArray(update) ? update : [];
-            const length = Math.max(baseArr.length, updateArr.length);
-            return Array.from({ length }).map((_, index) => {
-                if (index in updateArr) {
-                    return mergeValue(baseArr[index], updateArr[index]);
-                }
-                return baseArr[index];
-            });
-        }
-        if (base && typeof base === 'object' && update && typeof update === 'object') {
-            const result: Record<string, unknown> = { ...(base as Record<string, unknown>) };
-            Object.entries(update as Record<string, unknown>).forEach(([key, value]) => {
-                result[key] = mergeValue(result[key], value);
-            });
-            return result;
-        }
-        if (update !== undefined) {
-            return update;
-        }
-        return base;
-    };
-
-    return mergeValue(current, partial) as Partial<AiUnifiedAnalysisRes>;
-};
 
 export default useChatPanel;

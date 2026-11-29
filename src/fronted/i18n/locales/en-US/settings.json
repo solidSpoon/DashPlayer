@@ -360,7 +360,7 @@
             "addButton": "Add",
             "usedByHint": "Models currently in use by features cannot be deleted.",
             "duplicateModel": "Model already exists: {{model}}",
-            "usageSentenceLearning": "Sentence explanation",
+            "usageSentenceLearning": "Video study",
             "usageSubtitleTranslation": "Subtitle translation",
             "usageDictionary": "Dictionary",
             "usageDownloadAgent": "Video download"
@@ -477,8 +477,8 @@
             "stylePlaceholder": "Leave empty to use the default style…",
             "localMtZhOnlyHint": "Lightweight translation only supports translating into Chinese.",
             "notReadyHint": "The selected resource is not downloaded yet. Download the local base resource pack above first.",
-            "sentenceLabel": "Sentence explanation",
-            "sentenceDesc": "Press the shortcut to open an explanation panel for the current sentence, covering grammar and usage.",
+            "sentenceLabel": "Video study",
+            "sentenceDesc": "Press the shortcut to open the video study workspace and chat with AI about the video and subtitles.",
             "downloadAgentLabel": "Video download agent",
             "downloadAgentDesc": "AI assistant for the video download workspace, handling link analysis, tool execution, and interactive prompts.",
             "engineDisabled": "Disabled",
@@ -506,7 +506,7 @@
         "capability": {
             "translation": "Translation",
             "dictionary": "Dictionary",
-            "sentence": "Sentence explanation",
+            "sentence": "Video study",
             "transcription": "Subtitle recognition",
             "tts": "Pronunciation",
             "configurableHint": "{{name}} — change it in “{{card}}” below",

@@ -15,6 +15,10 @@ export interface PiRpcClientOptions {
     modelId: string;
     /** 附加系统提示词文本或文件路径（传给 --append-system-prompt）。 */
     appendSystemPrompt?: string;
+    /** Pi 原生会话目录；提供后启用持久化会话（不传则使用 --no-session）。 */
+    sessionDir?: string;
+    /** 配合 sessionDir 使用：为 true 时传 --continue 续接目录内最近会话。 */
+    continueSession?: boolean;
     /** 附加环境变量（如 PI_CODING_AGENT_DIR、代理等）。 */
     env?: NodeJS.ProcessEnv;
     /** 收到一条完整的 RPC JSON 记录时的回调。 */
@@ -50,10 +54,17 @@ export class PiRpcClient {
         });
         const args = [
             '--mode', 'rpc',
-            '--no-session',
             '--provider', options.provider,
             '--model', options.modelId,
         ];
+        if (options.sessionDir) {
+            args.push('--session-dir', options.sessionDir);
+            if (options.continueSession) {
+                args.push('--continue');
+            }
+        } else {
+            args.push('--no-session');
+        }
         if (options.appendSystemPrompt) {
             args.push('--append-system-prompt', options.appendSystemPrompt);
         }
