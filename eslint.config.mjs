@@ -7,7 +7,7 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
-// ESLint 10 只支持 flat config（.eslintrc.json 已被移除），本文件是原配置的原样迁移。
+// ESLint 9+ 使用 flat config（原 .eslintrc.json 已迁移到本文件）。
 
 /** 参与 lint 的文件类型：flat config 不再用 --ext，靠 files 决定范围。 */
 const LINTED_FILES = ['**/*.{js,mjs,cjs,jsx,ts,tsx}'];
@@ -25,7 +25,6 @@ export default [
         ignores: [
             // shadcn 生成的第三方组件代码，按仓库约定不参与 lint
             'src/fronted/components/ui/**',
-            'my-new-app/**',
             'node_modules/**',
             '.vite/**',
             'out/**',

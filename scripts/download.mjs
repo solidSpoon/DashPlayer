@@ -9,8 +9,7 @@ import path from 'path';
 import {pipeline} from 'stream/promises';
 import * as tarFs from 'tar-fs';
 import unbzip2Stream from 'unbzip2-stream';
-import chalk from 'chalk';
-import { $ } from 'zx';
+import { $, chalk } from 'zx';
 import { withNetworkRetry } from './network-retry.mjs';
 import {
     WHISPER_CPP_REF,
@@ -138,87 +137,42 @@ const findFirstFile = (dir, predicate, maxDepth = 6, depth = 0) => {
     return null;
 };
 
-const downloadAndExtractBinaryFromZip = async ({url, outputPath, binaryNameCandidates}) => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dashplayer-download-'));
-    const archivePath = path.join(tmpRoot, 'asset.zip');
-    await download({url, dir: tmpRoot, file: 'asset.zip'});
-
-    const extractDir = path.join(tmpRoot, 'extract');
-    await extractZip(archivePath, extractDir);
-
-    const found = findFirstFile(
-        extractDir,
-        (p) => binaryNameCandidates.includes(path.basename(p)),
-        10
-    );
-    if (!found) {
-        throw new Error(`Cannot find binary in archive from ${url}`);
-    }
-
-    fs.copyFileSync(found, outputPath);
-    fs.chmodSync(outputPath, 0o755);
-};
-
-const getLatestReleaseAssetUrl = async ({owner, repo, nameRegex}) => {
-    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
-    const res = await withNetworkRetry(() => axios.get(apiUrl, {
-        headers: {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': 'DashPlayer-downloader',
-            ...getGithubAuthHeaders(apiUrl),
-        }
-    }), {label: `查询 ${owner}/${repo} 最新发布`});
-    const assets = res.data?.assets ?? [];
-    const match = assets.find((a) => nameRegex.test(a?.name || ''));
-    return match?.browser_download_url || null;
-};
-
-const getLatestReleaseAssetUrlIncludingPrerelease = async ({owner, repo, nameRegex}) => {
-    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/releases?per_page=10`;
-    const res = await withNetworkRetry(() => axios.get(apiUrl, {
-        headers: {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': 'DashPlayer-downloader',
-            ...getGithubAuthHeaders(apiUrl),
-        }
-    }), {label: `查询 ${owner}/${repo} 发布列表`});
-    const releases = res.data ?? [];
-    for (const release of releases) {
-        const assets = release?.assets ?? [];
-        const match = assets.find((a) => nameRegex.test(a?.name || ''));
-        if (match?.browser_download_url) return match.browser_download_url;
-    }
-    return null;
-};
-
 /**
- * 把归档里的运行时二进制安装到目标路径（下载得到的归档与本地已有归档共用）。
+ * 从已下载的归档中提取一个或多个目标二进制及附加动态库到指定路径。
  *
- * @param {{ archivePath: string, outputPath: string, binaryNameCandidates: string[], extraCopyPatterns?: RegExp[] }} param
- *   archivePath 归档文件路径（.tar.gz / .zip / .tar.bz2）；outputPath 二进制目标路径；
- *   binaryNameCandidates 归档里可接受的二进制文件名；extraCopyPatterns 需要一并拷到目标目录的附加文件。
- * @returns {Promise<void>}
+ * @param {{
+ *   archivePath: string,
+ *   targets: Array<{ outputPath: string, binaryNameCandidates: string[] }>,
+ *   extraCopyPatterns?: RegExp[],
+ * }} param
+ *   archivePath 归档文件路径（.tar.gz / .zip / .tar.bz2）；
+ *   targets 待提取的目标列表，每项指定输出路径与可接受文件名；
+ *   extraCopyPatterns 需要一并拷到目标目录的附加文件正则列表。
+ * @returns {Promise<void>} 提取并写入完毕后结束；缺少目标二进制时抛错。
  */
-const installBinaryFromArchive = async ({archivePath, outputPath, binaryNameCandidates, extraCopyPatterns = []}) => {
+const installBinariesFromArchive = async ({archivePath, targets, extraCopyPatterns = []}) => {
     const tmpRoot = path.dirname(archivePath);
     const extractDir = path.join(tmpRoot, `extract-${path.basename(archivePath)}`);
     await extractArchive(archivePath, extractDir);
 
-    const found = findFirstFile(
-        extractDir,
-        (p) => binaryNameCandidates.includes(path.basename(p)),
-        12
-    );
-    if (!found) {
-        throw new Error(`Cannot find binary in archive ${archivePath}`);
+    for (const target of targets) {
+        const found = findFirstFile(
+            extractDir,
+            (p) => target.binaryNameCandidates.includes(path.basename(p)),
+            12
+        );
+        if (!found) {
+            throw new Error(`Cannot find binary (${target.binaryNameCandidates.join(', ')}) in archive ${archivePath}`);
+        }
+
+        mkdirp(path.dirname(target.outputPath));
+        fs.copyFileSync(found, target.outputPath);
+        fs.chmodSync(target.outputPath, 0o755);
+        console.info(chalk.green(`✅ runtime binary: ${found} -> ${target.outputPath}`));
     }
 
-    mkdirp(path.dirname(outputPath));
-    fs.copyFileSync(found, outputPath);
-    fs.chmodSync(outputPath, 0o755);
-    console.info(chalk.green(`✅ runtime binary: ${found} -> ${outputPath}`));
-
-    if (extraCopyPatterns.length > 0) {
+    if (extraCopyPatterns.length > 0 && targets.length > 0) {
+        const destDirs = [...new Set(targets.map((target) => path.dirname(target.outputPath)))];
         for (const pattern of extraCopyPatterns) {
             const matches = [];
             const collect = (dir, maxDepth = 10, depth = 0) => {
@@ -237,34 +191,43 @@ const installBinaryFromArchive = async ({archivePath, outputPath, binaryNameCand
             };
             collect(extractDir);
             for (const src of matches) {
-                const dest = path.join(path.dirname(outputPath), path.basename(src));
-                fs.copyFileSync(src, dest);
-                fs.chmodSync(dest, 0o755);
-                console.info(chalk.green(`✅ runtime extra: ${src} -> ${dest}`));
+                for (const destDir of destDirs) {
+                    const dest = path.join(destDir, path.basename(src));
+                    fs.copyFileSync(src, dest);
+                    fs.chmodSync(dest, 0o755);
+                    console.info(chalk.green(`✅ runtime extra: ${src} -> ${dest}`));
+                }
             }
         }
     }
 };
 
 /**
- * 从 URL 下载归档并安装运行时二进制。
+ * 从 URL 下载归档一次并提取一个或多个目标二进制，完成后清理临时目录。
  *
- * @param {{ url: string, outputPath: string, binaryNameCandidates: string[], extraCopyPatterns?: RegExp[] }} param
- *   url 归档地址；其余参数同 installBinaryFromArchive。
+ * @param {{
+ *   url: string,
+ *   targets: Array<{ outputPath: string, binaryNameCandidates: string[] }>,
+ *   extraCopyPatterns?: RegExp[],
+ * }} param
+ *   url 归档地址；其余参数同 installBinariesFromArchive。
  * @returns {Promise<void>}
  */
-const downloadAndExtractBinaryFromArchive = async ({
+const downloadAndExtractBinariesFromArchive = async ({
     url,
-    outputPath,
-    binaryNameCandidates,
+    targets,
     extraCopyPatterns = [],
 }) => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dashplayer-download-'));
-    const nameFromUrl = String(url).split('/').pop() || 'asset';
-    const archivePath = path.join(tmpRoot, nameFromUrl);
-    console.info(chalk.blue(`=> runtime archive: ${url}`));
-    await download({url, dir: tmpRoot, file: nameFromUrl});
-    await installBinaryFromArchive({archivePath, outputPath, binaryNameCandidates, extraCopyPatterns});
+    try {
+        const nameFromUrl = String(url).split('/').pop() || 'asset';
+        const archivePath = path.join(tmpRoot, nameFromUrl);
+        console.info(chalk.blue(`=> runtime archive: ${url}`));
+        await download({url, dir: tmpRoot, file: nameFromUrl});
+        await installBinariesFromArchive({archivePath, targets, extraCopyPatterns});
+    } finally {
+        fs.rmSync(tmpRoot, {recursive: true, force: true});
+    }
 };
 
 /**
@@ -315,8 +278,6 @@ const ffmpegUrls = {
 ////////////////////
 setProxy();
 const dir = path.join(process.cwd(), 'lib');
-// 当前源码版本号：whisper.cpp 运行时资产按发版 tag 发布，与该版本一一对应
-const packageJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
 mkdirp(dir);
 
 const platform = process.env.npm_config_platform || os.platform()
@@ -331,95 +292,77 @@ const llamaDependencyPrefixesFor = (platform) => platform === 'win32'
     : ['libmtmd', 'libllama-common', 'libllama-server-impl'];
 
 {
-    // ffmpeg
-    const file = platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
-    const res = await verifyExistence({
-        dir,
-        file,
-    });
-    if (res === 'need_download') {
-        const downloadUrl = ffmpegUrls.ffmpeg?.[platform]?.[arch];
+    // ffmpeg / ffprobe：Windows 共享同一份 zip 包，按下载地址分组避免重复下载与解压
+    const binaries = ['ffmpeg', 'ffprobe'];
+    const targetsByUrl = new Map();
+    for (const tool of binaries) {
+        const file = platform === 'win32' ? `${tool}.exe` : tool;
+        const res = await verifyExistence({ dir, file });
+        if (res !== 'need_download') continue;
+
+        const downloadUrl = ffmpegUrls[tool]?.[platform]?.[arch];
         if (!downloadUrl) {
-            throw new Error(`Unsupported platform/arch for ffmpeg: ${platform}/${arch}`);
+            throw new Error(`Unsupported platform/arch for ${tool}: ${platform}/${arch}`);
         }
-        await downloadAndExtractBinaryFromZip({
-            url: downloadUrl,
+        const targets = targetsByUrl.get(downloadUrl) ?? [];
+        targets.push({
             outputPath: path.join(dir, file),
-            binaryNameCandidates: platform === 'win32' ? ['ffmpeg.exe'] : ['ffmpeg'],
+            binaryNameCandidates: [file],
         });
+        targetsByUrl.set(downloadUrl, targets);
+    }
+
+    for (const [url, targets] of targetsByUrl) {
+        await downloadAndExtractBinariesFromArchive({ url, targets });
     }
 }
 
 {
-    // ffprobe
-    const file = platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
-    const res = await verifyExistence({
-        dir,
-        file,
-    });
-    if (res === 'need_download') {
-        const downloadUrl = ffmpegUrls.ffprobe?.[platform]?.[arch];
-        if (!downloadUrl) {
-            throw new Error(`Unsupported platform/arch for ffprobe: ${platform}/${arch}`);
-        }
-        await downloadAndExtractBinaryFromZip({
-            url: downloadUrl,
-            outputPath: path.join(dir, file),
-            binaryNameCandidates: platform === 'win32' ? ['ffprobe.exe'] : ['ffprobe'],
-        });
-    }
-}
-
-{
-    // sherpa-onnx 离线识别 CLI
+    // sherpa-onnx 离线识别与 TTS CLI：同源压缩包一次下载解压
     const platformDir = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux';
     const archDir = arch === 'arm64' ? 'arm64' : 'x64';
     const basePath = path.join(dir, 'sherpa-onnx', archDir, platformDir);
     mkdirp(basePath);
 
     const exeName = platform === 'win32' ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline';
-    const exePath = path.join(basePath, exeName);
-    const res = await verifyExistence({ dir: basePath, file: exeName });
-
-    const version = '1.13.4';
-    const releaseBase = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version}`;
-    const assetNames = {
-        darwin: {
-            arm64: `sherpa-onnx-v${version}-osx-arm64-static.tar.bz2`,
-            x64: `sherpa-onnx-v${version}-osx-x64-static.tar.bz2`,
-        },
-        linux: {
-            arm64: `sherpa-onnx-v${version}-linux-aarch64-static.tar.bz2`,
-            x64: `sherpa-onnx-v${version}-linux-x64-static.tar.bz2`,
-        },
-        win32: {
-            arm64: `sherpa-onnx-v${version}-win-arm64-static-MT-Release.tar.bz2`,
-            x64: `sherpa-onnx-v${version}-win-x64-static-MT-Release.tar.bz2`,
-        },
-    };
-    const assetName = assetNames[platform]?.[arch];
-    const assetUrl = assetName ? `${releaseBase}/${assetName}` : null;
-    if (!assetUrl) {
-        throw new Error(`Unsupported sherpa-onnx platform/arch: ${platform}/${arch}`);
-    }
-
-    if (res === 'need_download') {
-        console.info(chalk.blue(`=> sherpa-onnx target: ${exePath}`));
-        await downloadAndExtractBinaryFromArchive({
-            url: assetUrl,
-            outputPath: exePath,
-            binaryNameCandidates: [exeName],
-        });
-    }
-
     const ttsExeName = platform === 'win32' ? 'sherpa-onnx-offline-tts.exe' : 'sherpa-onnx-offline-tts';
-    const ttsExePath = path.join(basePath, ttsExeName);
-    const ttsRes = await verifyExistence({ dir: basePath, file: ttsExeName });
-    if (ttsRes === 'need_download') {
-        await downloadAndExtractBinaryFromArchive({
+    const missingTargets = [];
+    for (const name of [exeName, ttsExeName]) {
+        const res = await verifyExistence({ dir: basePath, file: name });
+        if (res === 'need_download') {
+            missingTargets.push({
+                outputPath: path.join(basePath, name),
+                binaryNameCandidates: [name],
+            });
+        }
+    }
+
+    if (missingTargets.length > 0) {
+        const version = '1.13.4';
+        const releaseBase = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version}`;
+        const assetNames = {
+            darwin: {
+                arm64: `sherpa-onnx-v${version}-osx-arm64-static.tar.bz2`,
+                x64: `sherpa-onnx-v${version}-osx-x64-static.tar.bz2`,
+            },
+            linux: {
+                arm64: `sherpa-onnx-v${version}-linux-aarch64-static.tar.bz2`,
+                x64: `sherpa-onnx-v${version}-linux-x64-static.tar.bz2`,
+            },
+            win32: {
+                arm64: `sherpa-onnx-v${version}-win-arm64-static-MT-Release.tar.bz2`,
+                x64: `sherpa-onnx-v${version}-win-x64-static-MT-Release.tar.bz2`,
+            },
+        };
+        const assetName = assetNames[platform]?.[arch];
+        const assetUrl = assetName ? `${releaseBase}/${assetName}` : null;
+        if (!assetUrl) {
+            throw new Error(`Unsupported sherpa-onnx platform/arch: ${platform}/${arch}`);
+        }
+        console.info(chalk.blue(`=> sherpa-onnx target: ${basePath}`));
+        await downloadAndExtractBinariesFromArchive({
             url: assetUrl,
-            outputPath: ttsExePath,
-            binaryNameCandidates: [ttsExeName],
+            targets: missingTargets,
         });
     }
 }
@@ -446,10 +389,9 @@ const llamaDependencyPrefixesFor = (platform) => platform === 'win32'
     const extraCopyPatterns = platform === 'win32' ? [/\.dll$/] : [/\.dylib$/, /\.metal$/, /\.so(\.|$)/];
     const exePath = path.join(llamaDir, exeName);
     if (!isLlamaRuntimeReady(llamaDir, exeName, dependencyPrefixes)) {
-        await downloadAndExtractBinaryFromArchive({
+        await downloadAndExtractBinariesFromArchive({
             url: `https://github.com/ggml-org/llama.cpp/releases/download/${llamaVersion}/${assetName}`,
-            outputPath: exePath,
-            binaryNameCandidates: [exeName],
+            targets: [{ outputPath: exePath, binaryNameCandidates: [exeName] }],
             extraCopyPatterns,
         });
         if (!dependencyPrefixes.every((prefix) => fs.readdirSync(llamaDir).some((entry) => entry.startsWith(prefix)))) {
@@ -463,30 +405,29 @@ const llamaDependencyPrefixesFor = (platform) => platform === 'win32'
 
 /**
  * 校验文件是否存在以及可选的 SHA1 摘要。
- * @param dir {string} 文件目录。
- * @param file {string} 文件名。
- * @param sha {string | undefined} 可选 SHA1 摘要。
+ * 未传 `sha` 时只检查文件存在，跳过无意义的磁盘全量哈希。
+ *
+ * @param {{ dir: string, file: string, sha?: string }} param 文件目录、文件名与可选 SHA1 摘要。
  * @returns {Promise<'need_download' | 'pass'>} 是否需要下载。
  */
-async function verifyExistence({
-                                   dir,
-                                   file,
-                                   sha,
-                               }) {
+async function verifyExistence({ dir, file, sha }) {
+    const filePath = path.join(dir, file);
     try {
-        if (fs.statSync(path.join(dir, file)).isFile()) {
+        if (fs.statSync(filePath).isFile()) {
             console.info(chalk.green(`✅ File ${file} already exists`));
-            const hash = await hashFile(path.join(dir, file), {algo: "sha1"});
-            if (sha === undefined || hash === sha) {
+            if (sha === undefined) {
+                return 'pass';
+            }
+            const hash = await hashFile(filePath, {algo: "sha1"});
+            if (hash === sha) {
                 console.info(chalk.green(`✅ File ${file} valid`));
                 return 'pass';
-            } else {
-                console.error(
-                    chalk.red(`❌ File ${file} not valid, start to redownload`)
-                );
-                fs.unlinkSync(path.join(dir, file));
-                return 'need_download';
             }
+            console.error(
+                chalk.red(`❌ File ${file} not valid, start to redownload`)
+            );
+            fs.unlinkSync(filePath);
+            return 'need_download';
         }
     } catch (err) {
         if (err && err.code !== "ENOENT") {
@@ -663,30 +604,34 @@ async function installWhisperRuntimeFromRelease({basePath, exePath, markerPath, 
     const missingHint = `运行时 Release ${WHISPER_RUNTIME_RELEASE_TAG} 不存在或缺资产：先跑 .github/workflows/whisper-runtime.yml 发布该配方（tag 由 scripts/whisper-runtime-meta.mjs 决定）`;
     console.info(chalk.blue(`=> whisper.cpp 运行时来源：${WHISPER_RUNTIME_RELEASE_TAG}（由 whisper-runtime.yml 发布）`));
 
-    await download({
-        url: whisperRuntimeReleaseAssetUrl(WHISPER_RUNTIME_CHECKSUMS_FILE),
-        dir: tmpRoot,
-        file: WHISPER_RUNTIME_CHECKSUMS_FILE,
-        hint: missingHint,
-    });
-    const expectedSha256 = readSha256FromChecksums(path.join(tmpRoot, WHISPER_RUNTIME_CHECKSUMS_FILE), assetName);
+    try {
+        await download({
+            url: whisperRuntimeReleaseAssetUrl(WHISPER_RUNTIME_CHECKSUMS_FILE),
+            dir: tmpRoot,
+            file: WHISPER_RUNTIME_CHECKSUMS_FILE,
+            hint: missingHint,
+        });
+        const expectedSha256 = readSha256FromChecksums(path.join(tmpRoot, WHISPER_RUNTIME_CHECKSUMS_FILE), assetName);
 
-    await download({
-        url: whisperRuntimeReleaseAssetUrl(assetName),
-        dir: tmpRoot,
-        file: assetName,
-        sha: expectedSha256,
-        algo: 'sha256',
-        hint: missingHint,
-    });
+        await download({
+            url: whisperRuntimeReleaseAssetUrl(assetName),
+            dir: tmpRoot,
+            file: assetName,
+            sha: expectedSha256,
+            algo: 'sha256',
+            hint: missingHint,
+        });
 
-    // 归档内是 exe 同级的一揽子文件（Windows 另有 loader、OpenMP 运行时与许可证），
-    // 整包解到运行时目录，不按文件名挑拣：缺件由下面的完整性断言兜住
-    await extractArchive(path.join(tmpRoot, assetName), basePath);
-    assertWhisperWindowsRuntimeComplete(basePath);
-    fs.chmodSync(exePath, 0o755);
-    fs.writeFileSync(markerPath, `${expectedMarker}\n`);
-    console.info(chalk.green(`✅ whisper.cpp parakeet-cli installed from ${WHISPER_RUNTIME_RELEASE_TAG} to ${basePath}`));
+        // 归档内是 exe 同级的一揽子文件（Windows 另有 loader、OpenMP 运行时与许可证），
+        // 整包解到运行时目录，不按文件名挑拣：缺件由下面的完整性断言兜住
+        await extractArchive(path.join(tmpRoot, assetName), basePath);
+        assertWhisperWindowsRuntimeComplete(basePath);
+        fs.chmodSync(exePath, 0o755);
+        fs.writeFileSync(markerPath, `${expectedMarker}\n`);
+        console.info(chalk.green(`✅ whisper.cpp parakeet-cli installed from ${WHISPER_RUNTIME_RELEASE_TAG} to ${basePath}`));
+    } finally {
+        fs.rmSync(tmpRoot, {recursive: true, force: true});
+    }
 }
 
 {
