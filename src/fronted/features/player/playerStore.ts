@@ -1351,38 +1351,26 @@ export const usePlayer = create<PlayerState>((set, get) => {
       get().seekToTarget({ time: start, target: s });
     },
 
-    // 高级 API —— 重复当前
+    // 高级 API —— 重复当前（仅当当前焦点句在虚拟组内时才按整组重播，否则重播当前句本身）
     repeatCurrent: (options) => {
       clearTailPreview();
       const loop = options?.loop ?? true;
       if (loop) {
         set({ singleRepeat: true });
-        const vg = get().virtualGroup;
-        if (vg.active && vg.sentences.length > 0) {
-          const first = vg.sentences.slice().sort((a, b) => a.index - b.index)[0];
-          const r = get().getVirtualGroupRange();
-          const start = r ? r.start : get().mapCurrentRange().start;
-          get().seekToTarget({ time: start, target: first });
-        } else {
-          const { start } = get().mapCurrentRange();
-          const cur = get().currentSentence ?? getFocusedSentence() ?? null;
-          get().seekToTarget({ time: start, target: cur ?? undefined });
-        }
-      } else {
-        const vg = get().virtualGroup;
-        if (vg.active && vg.sentences.length > 0) {
-          const first = vg.sentences.slice().sort((a, b) => a.index - b.index)[0];
-          const range = get().getVirtualGroupRange();
-          const start = range ? range.start : get().mapCurrentRange().start;
-          if (first) {
-            get().seekToTarget({ time: start, target: first });
-            return;
-          }
-        }
-        const { start } = get().mapCurrentRange();
-        const cur = get().currentSentence ?? getFocusedSentence() ?? null;
-        get().seekToTarget({ time: start, target: cur ?? undefined });
       }
+      const vg = get().virtualGroup;
+      if (isFocusInVirtualGroup() && vg.active && vg.sentences.length > 0) {
+        const first = vg.sentences.slice().sort((a, b) => a.index - b.index)[0];
+        const r = get().getVirtualGroupRange();
+        const start = r ? r.start : get().mapCurrentRange().start;
+        if (first) {
+          get().seekToTarget({ time: start, target: first });
+          return;
+        }
+      }
+      const { start } = get().mapCurrentRange();
+      const cur = get().currentSentence ?? getFocusedSentence() ?? null;
+      get().seekToTarget({ time: start, target: cur ?? undefined });
     },
 
     clearAdjust: async () => {

@@ -264,9 +264,11 @@ export default function Subtitle() {
         const isGroupStart = isSelected && itemKey === virtualGroupMeta.firstKey;
         const isGroupEnd = isSelected && itemKey === virtualGroupMeta.lastKey;
         return (
-            // 拖拽选区容器：鼠标按下/进入/抬起用于区间选择，不承担点击交互
+            // 拖拽选区容器：鼠标按下/进入/抬起用于区间选择，不承担点击交互；
+            // 由外层 py-[3px] 统一提供 3px+3px=6px 句间距（与原 my-1.5 折叠后间距一致），避免 margin 折叠导致连接桥错位
             // eslint-disable-next-line jsx-a11y/no-static-element-interactions
             <div
+                className="py-[3px]"
                 onMouseDown={handleMouseDown(item, listPosition)}
                 onMouseEnter={handleMouseEnter(item, listPosition)}
                 onMouseUp={handleMouseUp}
