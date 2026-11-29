@@ -1,13 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import convex from '@turf/convex';
-import {
-    featureCollection,
-    point,
-    polygon,
-    type Feature,
-    type Polygon,
-} from '@turf/helpers';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import WordPop from './word-pop';
@@ -80,24 +71,102 @@ export interface WordParam {
     };
 }
 
+/** 二维平面坐标点 `[x, y]`。 */
+type Point2D = readonly [number, number];
+
 /**
- * 以左上角为原点，顺时针旋转
+ * 计算二维向量 `oa × ob` 的叉积，用于判断三点转向与点相对有向边的位置。
+ *
+ * @param o 原点。
+ * @param a 向量 `oa` 终点。
+ * @param b 向量 `ob` 终点。
+ * @returns 叉积值；在常规正交坐标系中大于 0 表示 `ob` 位于 `oa` 同一旋转方向一侧。
  */
-export const getBox = (ele: HTMLElement): Feature<Polygon> => {
+const cross = (o: Point2D, a: Point2D, b: Point2D): number =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+/**
+ * 获取元素外扩指定边距后的四个矩形角点。
+ *
+ * @param ele 目标 DOM 元素。
+ * @param padding 向四周外扩的像素边距，默认 `2`。
+ * @returns 四个角点坐标；元素为空时返回空数组。
+ */
+const getBoxPoints = (ele: HTMLElement | null, padding = 2): Point2D[] => {
     if (!ele) {
-        return polygon([[]]);
+        return [];
     }
     const rect = ele.getBoundingClientRect();
-    const number = 2;
-    return polygon([
-        [
-            [rect.left - number, rect.top - number],
-            [rect.right + number, rect.top - number],
-            [rect.right + number, rect.bottom + number],
-            [rect.left - number, rect.bottom + number],
-            [rect.left - number, rect.top - number],
-        ],
-    ]);
+    return [
+        [rect.left - padding, rect.top - padding],
+        [rect.right + padding, rect.top - padding],
+        [rect.right + padding, rect.bottom + padding],
+        [rect.left - padding, rect.bottom + padding],
+    ];
+};
+
+/**
+ * 使用 Andrew 单调链算法计算点集的二维凸包顶点序列。
+ *
+ * 会自动按坐标排序并去重，确保 `eleRef` 与 `popperRef` 重合时也能产出合法凸包。
+ *
+ * @param points 输入二维点集。
+ * @returns 按环绕顺序排列的凸包顶点数组；去重后不足 3 点时直接返回去重点集。
+ */
+const computeConvexHull = (points: readonly Point2D[]): Point2D[] => {
+    const sorted = [...points].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+    const unique: Point2D[] = [];
+    for (const pt of sorted) {
+        const prev = unique[unique.length - 1];
+        if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+            unique.push(pt);
+        }
+    }
+    if (unique.length < 3) {
+        return unique;
+    }
+
+    const lower: Point2D[] = [];
+    for (const pt of unique) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pt) <= 0) {
+            lower.pop();
+        }
+        lower.push(pt);
+    }
+
+    const upper: Point2D[] = [];
+    for (let i = unique.length - 1; i >= 0; i -= 1) {
+        const pt = unique[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pt) <= 0) {
+            upper.pop();
+        }
+        upper.push(pt);
+    }
+
+    lower.pop();
+    upper.pop();
+    return [...lower, ...upper];
+};
+
+/**
+ * 判断点是否位于给定凸多边形内部或边界上。
+ *
+ * @param point 待检测点 `[x, y]`。
+ * @param hull 由 `computeConvexHull` 产出的同向凸包顶点序列。
+ * @returns 点在凸包内或边界上返回 `true`，否则或顶点不足 3 个时返回 `false`。
+ */
+const isPointInConvexPolygon = (point: Point2D, hull: readonly Point2D[]): boolean => {
+    if (hull.length < 3) {
+        return false;
+    }
+    for (let i = 0; i < hull.length; i += 1) {
+        const a = hull[i];
+        const b = hull[(i + 1) % hull.length];
+        if (cross(a, b, point) < 0) {
+            return false;
+        }
+    }
+    return true;
 };
 /**
  * 渲染单个字幕原文词，并使用 lemma 判断生词高亮；词典查询仍传递原文。
@@ -265,14 +334,13 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
             if (!eleRef?.current) {
                 return;
             }
-            const wordELe = getBox(eleRef.current!);
-            const popper = getBox(popperRef.current ?? eleRef.current!);
-            const hull = convex(featureCollection([wordELe, popper]));
-            const pt = point([e.clientX, e.clientY]);
-
-            const b = booleanPointInPolygon(pt, hull!);
+            const hull = computeConvexHull([
+                ...getBoxPoints(eleRef.current),
+                ...getBoxPoints(popperRef.current ?? eleRef.current),
+            ]);
+            const inside = isPointInConvexPolygon([e.clientX, e.clientY], hull);
             clearTimeout(timeout);
-            if (!b) {
+            if (!inside) {
                 setHovered(false);
                 return;
             }

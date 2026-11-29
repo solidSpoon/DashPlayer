@@ -11,9 +11,11 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import MakerDMG from '@electron-forge/maker-dmg';
 import packageJson from './package.json';
 import path from 'node:path';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { MAIN_RUNTIME_EXTERNALS } from './vite.main.config';
 
 const execFileAsync = promisify(execFile);
 
@@ -195,84 +197,103 @@ const adhocResignMacApp = async (packageResult: { platform: string; outputPaths:
     }
 };
 
+/**
+ * 不需要打进桌面端生产包的传递依赖名集合。
+ *
+ * - `onnxruntime-web`：`@huggingface/transformers` 的 Node 入口（`transformers.node.*`）编译期已忽略它，
+ *   排除该浏览器端子树可从安装包省去约 97MB 无用 WASM 与类型定义；
+ * - `node-addon-api`：仅为 C++ 原生模块编译期头文件；
+ * - `undici-types` / `type-fest`：纯 TypeScript 类型声明包。
+ */
+const IGNORED_RUNTIME_PACKAGES = new Set(['onnxruntime-web', 'node-addon-api', 'undici-types', 'type-fest']);
+
+/**
+ * 判断某个传递依赖在桌面端运行时打包阶段是否应跳过。
+ *
+ * @param packageName npm 包名。
+ * @returns 属于编译期/纯类型/浏览器端占位包时返回 true。
+ */
+const shouldSkipRuntimePackage = (packageName: string): boolean =>
+    IGNORED_RUNTIME_PACKAGES.has(packageName) || packageName.startsWith('@types/');
+
+/**
+ * 在当前包目录的嵌套 `node_modules` 或根 `node_modules` 中定位依赖目录。
+ *
+ * @param rootDir 仓库根目录。
+ * @param packageName 目标依赖包名。
+ * @param parentPkgDir 上游依赖所在目录（用于解析非扁平嵌套依赖）。
+ * @returns 找到的依赖目录绝对路径；未安装时返回 null。
+ */
+const findInstalledPackageDir = (rootDir: string, packageName: string, parentPkgDir?: string): string | null => {
+    const candidates = parentPkgDir
+        ? [path.join(parentPkgDir, 'node_modules', packageName), path.join(rootDir, 'node_modules', packageName)]
+        : [path.join(rootDir, 'node_modules', packageName)];
+    for (const candidate of candidates) {
+        if (fsSync.existsSync(path.join(candidate, 'package.json'))) {
+            return candidate;
+        }
+    }
+    return null;
+};
+
+/**
+ * 从主进程 external 根清单自动推导需要随包分发的 `node_modules` 目录白名单。
+ *
+ * 相比手工维护传递依赖列表，按真实依赖图推导可以避免升级依赖后漏包或残留死条目。
+ * 必选依赖缺失会直接抛错，可选依赖（如异平台原生包）缺失则安全跳过。
+ *
+ * @param rootDir 仓库根目录。
+ * @param rootPackages 主进程 Vite 配置中的 external 根包名列表。
+ * @returns 以 `/` 开头的 POSIX 相对路径数组，供 `packagerConfig.ignore` 放行。
+ */
+const resolveExternalNodeModulePrefixes = (rootDir: string, rootPackages: readonly string[]): string[] => {
+    const visitedDirs = new Set<string>();
+    const prefixes = new Set<string>();
+
+    const visit = (packageName: string, options: { parentPkgDir?: string; optional: boolean }): void => {
+        if (shouldSkipRuntimePackage(packageName)) return;
+
+        const pkgDir = findInstalledPackageDir(rootDir, packageName, options.parentPkgDir);
+        if (!pkgDir) {
+            if (options.optional) return;
+            throw new Error(`缺少主进程运行时依赖：${packageName}（来源：${options.parentPkgDir ?? 'root'}）`);
+        }
+
+        if (visitedDirs.has(pkgDir)) return;
+        visitedDirs.add(pkgDir);
+
+        const relativePrefix = `/${path.relative(rootDir, pkgDir).replaceAll('\\', '/')}`;
+        prefixes.add(relativePrefix);
+
+        const manifest = JSON.parse(fsSync.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) as {
+            dependencies?: Record<string, string>;
+            optionalDependencies?: Record<string, string>;
+        };
+        for (const dep of Object.keys(manifest.dependencies ?? {})) {
+            visit(dep, { parentPkgDir: pkgDir, optional: false });
+        }
+        for (const dep of Object.keys(manifest.optionalDependencies ?? {})) {
+            visit(dep, { parentPkgDir: pkgDir, optional: true });
+        }
+    };
+
+    for (const rootPkg of rootPackages) {
+        visit(rootPkg, { optional: false });
+    }
+
+    return [...prefixes].sort();
+};
+
+const keptNodeModulePrefixes = resolveExternalNodeModulePrefixes(__dirname, MAIN_RUNTIME_EXTERNALS);
+
 const config: ForgeConfig = {
     packagerConfig: {
-        // `@electron-forge/plugin-vite` defaults to packaging only `/.vite/**`.
-        // DashPlayer has runtime deps (incl. native modules) that must ship with the app.
-        // Keep the package small by still ignoring everything else.
+        // `@electron-forge/plugin-vite` 默认只打入 `/.vite/**`，
+        // DashPlayer 还需随包携带未打包的主进程运行时依赖（含原生模块），其余文件全部忽略以控制包体。
         ignore: (file: string) => {
             if (!file) return false;
             if (file.startsWith('/.vite')) return false;
             if (file === '/node_modules') return false;
-
-            // Only ship the minimum set of runtime deps from `node_modules`.
-            // Everything else should be bundled by Vite into `/.vite/**`.
-            const keptNodeModulePrefixes = [
-                '/node_modules/better-sqlite3',
-                '/node_modules/bindings',
-                '/node_modules/file-uri-to-path',
-                '/node_modules/inversify',
-                '/node_modules/reflect-metadata',
-                '/node_modules/undici',
-                '/node_modules/fetch-socks',
-                '/node_modules/socks',
-                '/node_modules/smart-buffer',
-                '/node_modules/ip-address',
-                '/node_modules/ipaddr.js',
-
-                '/node_modules/@huggingface/jinja',
-                '/node_modules/@huggingface/transformers',
-                '/node_modules/@img/',
-                '/node_modules/@isaacs/fs-minipass',
-                '/node_modules/@protobufjs/aspromise',
-                '/node_modules/@protobufjs/base64',
-                '/node_modules/@protobufjs/codegen',
-                '/node_modules/@protobufjs/eventemitter',
-                '/node_modules/@protobufjs/fetch',
-                '/node_modules/@protobufjs/float',
-                '/node_modules/@protobufjs/path',
-                '/node_modules/@protobufjs/pool',
-                '/node_modules/@protobufjs/utf8',
-                '/node_modules/@types/node',
-                '/node_modules/boolean',
-                '/node_modules/chownr',
-                '/node_modules/define-data-property',
-                '/node_modules/define-properties',
-                '/node_modules/detect-libc',
-                '/node_modules/detect-node',
-                '/node_modules/es-define-property',
-                '/node_modules/es-errors',
-                '/node_modules/es6-error',
-                '/node_modules/escape-string-regexp',
-                '/node_modules/flatbuffers',
-                '/node_modules/global-agent',
-                '/node_modules/globalthis',
-                '/node_modules/gopd',
-                '/node_modules/guid-typescript',
-                '/node_modules/has-property-descriptors',
-                '/node_modules/json-stringify-safe',
-                '/node_modules/long',
-                '/node_modules/lru-cache',
-                '/node_modules/matcher',
-                '/node_modules/minipass',
-                '/node_modules/minizlib',
-                '/node_modules/object-keys',
-                '/node_modules/onnxruntime-common',
-                '/node_modules/onnxruntime-node',
-                '/node_modules/onnxruntime-web',
-                '/node_modules/platform',
-                '/node_modules/protobufjs',
-                '/node_modules/roarr',
-                '/node_modules/semver',
-                '/node_modules/semver-compare',
-                '/node_modules/serialize-error',
-                '/node_modules/sharp',
-                '/node_modules/sprintf-js',
-                '/node_modules/tar',
-                '/node_modules/type-fest',
-                '/node_modules/undici-types',
-                '/node_modules/yallist',
-            ];
 
             // ignore 返回 true 时 electron-packager 会连整棵子树一起跳过，
             // 所以除了白名单路径自身，还必须放行它的所有祖先目录：
@@ -280,11 +301,9 @@ const config: ForgeConfig = {
             // `/node_modules/@huggingface` 时，scoped 依赖会整体丢包
             // （打包版启动即 Cannot find module '@huggingface/transformers'）。
             for (const prefix of keptNodeModulePrefixes) {
-                // 兼容 `/node_modules/@img/` 这类带结尾斜杠的写法
-                const normalized = prefix.replace(/\/+$/, '');
-                if (file === normalized
-                    || file.startsWith(`${normalized}/`)
-                    || normalized.startsWith(`${file}/`)) {
+                if (file === prefix
+                    || file.startsWith(`${prefix}/`)
+                    || prefix.startsWith(`${file}/`)) {
                     return false;
                 }
             }
@@ -308,7 +327,7 @@ const config: ForgeConfig = {
         extendInfo: {
             NSMicrophoneUsageDescription: 'DashPlayer 需要使用麦克风录制配音音频。',
         },
-        extraResource: ['./drizzle', './lib', './scripts', './resources'],
+        extraResource: ['./drizzle', './lib', './resources'],
         // Linux 命名统一为不带横杠的 dashplayer：此处 executableName、各 Linux maker 的
         // name/bin 与 package.json 的 desktopName 必须一致，桌面环境才能把窗口（Wayland
         // app_id / X11 WM_CLASS）匹配到安装包里的 dashplayer.desktop，否则 Dock 只显示通用占位图标。
@@ -324,7 +343,7 @@ const config: ForgeConfig = {
             // install.gif 即按此约定生成：8 帧 × 250ms，325×339，四角透明。
             loadingGif: './assets/icons/install.gif',
             setupIcon: './assets/icons/icon.ico',
-            iconUrl: 'https://raw.githubusercontent.com/solidSpoon/DashPlayer/master/assets/icons/icon.ico',
+            iconUrl: 'https://raw.githubusercontent.com/solidSpoon/DashPlayer/main/assets/icons/icon.ico',
         }),
         // DMG 窗口尺寸由 1x 背景图的像素尺寸决定（appdmg 读 background.png 的宽高当窗口大小，
         // background@2x.png 仅用于 retina 渲染），因此下面两个图标坐标用的就是背景图那套 640x500 坐标，
