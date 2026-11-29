@@ -304,6 +304,8 @@ export function resolveStorageDirectory(rootPath: string, target: StorageDirecto
             return path.join(rootPath, 'runtimes');
         case StorageDirectoryTarget.DOWNLOAD_WORKSPACE:
             return path.join(rootPath, 'download_workspace');
+        case StorageDirectoryTarget.LEARNING_WORKSPACE:
+            return path.join(rootPath, 'learning_workspace');
         case StorageDirectoryTarget.DUBBING:
             return path.join(rootPath, 'dubbing');
         default:

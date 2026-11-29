@@ -28,6 +28,7 @@ import type { TranscriptionService } from '@/backend/services/TranscriptionServi
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
 import type PiDownloadService from '@/backend/services/PiDownloadService';
+import type PiLearningService from '@/backend/services/PiLearningService';
 
 // 导入日志 IPC 监听
 import '@/backend/controllers/ipc/renderer-log';
@@ -376,11 +377,15 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('pi download shutdown failed', { error });
             });
+        const piLearningShutdown = container.get<PiLearningService>(TYPES.PiLearningService).shutdown()
+            .catch((error) => {
+                logger.error('pi learning shutdown failed', { error });
+            });
         const graceTimeout = new Promise<'timeout'>((resolve) => {
             graceTimer = setTimeout(() => resolve('timeout'), SHUTDOWN_GRACE_TIMEOUT_MS);
         });
         void Promise.race([
-            Promise.allSettled([localAiShutdown, mobileAccessShutdown, piDownloadShutdown]).then(() => 'settled' as const),
+            Promise.allSettled([localAiShutdown, mobileAccessShutdown, piDownloadShutdown, piLearningShutdown]).then(() => 'settled' as const),
             graceTimeout,
         ]).then((outcome) => {
             if (graceTimer) {

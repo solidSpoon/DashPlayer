@@ -30,18 +30,6 @@ import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import type {VideoLearningClipPage} from '@/common/types/vo/VideoLearningClipVO';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
-import type { SentenceVocabularyVO } from '@/common/types/vo/SentenceVocabularyVO';
-import type {
-    ChatSessionCloseParams,
-    ChatSessionCreateParams,
-    ChatSessionCreateResult,
-    ChatSessionStopParams,
-    ChatSendMessageParams,
-    ChatSendMessageResult,
-    CompleteSentenceParams,
-    CompleteSentenceResult,
-} from '@/common/types/chat';
-import type { AnalysisStartParams, AnalysisStartResult } from '@/common/types/analysis';
 import type {
     ServiceCredentialSettingDetailVO,
     ServiceCredentialSettingSaveVO,
@@ -75,6 +63,14 @@ import type {
     PiDownloadSessionVO,
     PiDownloadStartRequest,
 } from '@/common/contracts/pi-download';
+import type {
+    PiLearningContextVO,
+    PiLearningSendMessageRequest,
+    PiLearningSendMessageResponse,
+    PiLearningSessionActionRequest,
+    PiLearningSessionDetailVO,
+    PiLearningSessionVO,
+} from '@/common/contracts/pi-learning';
 
 /** 跨进程请求与返回值契约。 */
 interface ApiDefinition {
@@ -216,21 +212,6 @@ interface AiTransDef {
     'ai-trans/test-tencent': { params: void, return: void };
     // 测试新的翻译流程
     'ai-trans/test-new-flow': { params: void, return: void };
-}
-
-interface ChatDef {
-    'chat/session/create': { params: ChatSessionCreateParams, return: ChatSessionCreateResult };
-    'chat/session/close': { params: ChatSessionCloseParams, return: void };
-    'chat/session/stop': { params: ChatSessionStopParams, return: void };
-    'chat/send-message': { params: ChatSendMessageParams, return: ChatSendMessageResult };
-    /** 补全被换行截断的字幕为完整句；仅云端整句学习启用时可用。 */
-    'chat/complete-sentence': { params: CompleteSentenceParams, return: CompleteSentenceResult };
-    /** 整句讲解当前是否可用（功能已启用且云端模型已配好），供学习页决定入口是否置灰。 */
-    'chat/learning/available': { params: void, return: boolean };
-}
-
-interface ChatAnalysisDef {
-    'chat/analysis/start': { params: AnalysisStartParams, return: AnalysisStartResult };
 }
 
 interface WatchHistoryDef {
@@ -423,10 +404,6 @@ interface VocabularyDef {
         params: { word: string },
         return: { success: boolean; data?: string; error?: string }
     };
-    'vocabulary/pick-sentence': {
-        params: { text: string },
-        return: SentenceVocabularyVO
-    };
 }
 
 interface VideoLearningDef {
@@ -518,6 +495,16 @@ interface PiDownloadDef {
     'pi-download/context': { params: void, return: PiDownloadContextVO };
 }
 
+/** Pi 视频学习 Agent 会话 IPC 定义。 */
+interface PiLearningDef {
+    'pi-learning/context': { params: void, return: PiLearningContextVO };
+    'pi-learning/list-sessions': { params: void, return: PiLearningSessionVO[] };
+    'pi-learning/get-session': { params: { sessionId: string }, return: PiLearningSessionDetailVO | null };
+    'pi-learning/send-message': { params: PiLearningSendMessageRequest, return: PiLearningSendMessageResponse };
+    'pi-learning/abort': { params: PiLearningSessionActionRequest, return: void };
+    'pi-learning/delete-session': { params: PiLearningSessionActionRequest, return: void };
+}
+
 // 使用交叉类型合并 ApiDefinitions 和 ExtraApiDefinition
 export type ApiDefinitions = ApiDefinition
     & AiFuncDef
@@ -525,8 +512,6 @@ export type ApiDefinitions = ApiDefinition
     & DpTaskDef
     & SystemDef
     & AiTransDef
-    & ChatDef
-    & ChatAnalysisDef
     & WatchHistoryDef
     & SubtitleControllerDef
     & SherpaTtsModelDef
@@ -543,7 +528,8 @@ export type ApiDefinitions = ApiDefinition
     & VideoLearningDef
     & DubbingDef
     & PiRuntimeDef
-    & PiDownloadDef;
+    & PiDownloadDef
+    & PiLearningDef;
 
 // 更新 ApiMap 类型以使用 CombinedApiDefinitions
 export type ApiMap = {

@@ -38,9 +38,7 @@ import { convertArrayToReadableStream, MockLanguageModelV4 } from 'ai/test';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 
 import { loadAiSdkTestConfig } from '@/test/aiSdkTestConfig';
-import { splitSystemMessages } from '@/backend/services/chat/ChatPromptBuilder';
 import { ChatServiceImpl } from '../ChatService';
-import { ChatSessionServiceImpl } from '../ChatSessionService';
 import { TranslateServiceImpl } from '../TranslateService';
 import { BuiltinDictionaryStoreImpl } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
 import { createBuiltinDictionaryFixture } from '@/test/builtinDictionaryFixture';
@@ -119,90 +117,8 @@ const buildErrorModel = (error: Error): LanguageModel => {
 };
 
 const runTests = (): void => {
-    // 离线回归：不发真实请求，默认测试（yarn test）就能跑，守护整句学习面板的模型调用与流式回推路径。
-    describe('整句学习面板（AI SDK v7 离线回归）', () => {
-        describe('splitSystemMessages（system 消息拆分）', () => {
-            it('能把开头 system 消息拆出并保留剩余消息', () => {
-                const { system, messages } = splitSystemMessages([
-                    { role: 'system', content: '你是学习伙伴' },
-                    { role: 'user', content: '用户问题' },
-                    { role: 'assistant', content: '助手回答' },
-                ]);
-                expect(system).toBe('你是学习伙伴');
-                expect(messages).toEqual([
-                    { role: 'user', content: '用户问题' },
-                    { role: 'assistant', content: '助手回答' },
-                ]);
-            });
-
-            it('多个 system 消息按原顺序用空行拼接', () => {
-                const { system, messages } = splitSystemMessages([
-                    { role: 'system', content: '第一条' },
-                    { role: 'user', content: '问题' },
-                    { role: 'system', content: '第二条' },
-                ]);
-                expect(system).toBe('第一条\n\n第二条');
-                expect(messages).toEqual([{ role: 'user', content: '问题' }]);
-            });
-
-            it('没有 system 消息时返回 undefined 且消息不变', () => {
-                const { system, messages } = splitSystemMessages([
-                    { role: 'user', content: '问题' },
-                ]);
-                expect(system).toBeUndefined();
-                expect(messages).toEqual([{ role: 'user', content: '问题' }]);
-            });
-        });
-
-        describe('ChatSessionServiceImpl.startAnalysis（打开面板时唯一一次模型调用）', () => {
-            it('结构化分析能流式回推意群与词组并在 finish 结束，而不是空流直接 done', async () => {
-                const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
-                const analyzed = JSON.stringify({
-                    structure: { phraseGroups: ['Hello world'] },
-                    phrases: {
-                        hasPhrase: true,
-                        phrases: [{ phrase: 'hello world', meaning: '你好，世界' }],
-                    },
-                });
-                const provider: AiProviderService = {
-                    getModel: vi.fn(() => buildMockTextModel(analyzed)),
-                    createModelById: vi.fn(() => buildMockTextModel(analyzed)),
-                };
-                const gateway: RendererGateway = {
-                    call: vi.fn(),
-                    fireAndForget: vi.fn((_path: never, params: Record<string, unknown>) => {
-                        const chunk = params.chunk as { type?: string } | undefined;
-                        events.push({ event: chunk?.type ?? 'unknown', payload: params });
-                    }) as RendererGateway['fireAndForget'],
-                };
-                const store = {
-                    get: vi.fn(() => ({ originalTopic: 'Hello world' })),
-                    startRun: vi.fn(() => new AbortController().signal),
-                    finishRun: vi.fn(),
-                };
-                const sessionService = new ChatSessionServiceImpl();
-                (sessionService as unknown as { aiProviderService: AiProviderService }).aiProviderService = provider;
-                (sessionService as unknown as { rendererGateway: RendererGateway }).rendererGateway = gateway;
-                (sessionService as unknown as { chatSessionStore: typeof store }).chatSessionStore = store as never;
-
-                await sessionService.startAnalysis({ sessionId: 's-analysis' });
-                // startAnalysis 是 fire-and-forget 模式，流式结果在后台异步回推，轮询等待 finish 事件。
-                const deadline = Date.now() + 10000;
-                while (!events.some((e) => e.event === 'finish') && Date.now() < deadline) {
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                }
-                const chunks = events.filter((e) => e.event === 'data-analysis');
-                const done = events.find((e) => e.event === 'finish');
-                expect(chunks.length).toBeGreaterThan(0);
-                const lastChunk = chunks[chunks.length - 1];
-                const partial = (lastChunk.payload.chunk as {
-                    data?: { structure?: { phraseGroups?: string[] } };
-                }).data;
-                expect(partial?.structure?.phraseGroups?.[0]).toContain('Hello world');
-                expect(done).toBeDefined();
-            }, 15000);
-        });
-
+    // 离线回归：不发真实请求，默认测试（yarn test）就能跑，守护结构化输出任务路径。
+    describe('结构化任务（AI SDK v7 离线回归）', () => {
         describe('ChatServiceImpl.run（结构化输出任务路径）', () => {
             it('流式产出结构化对象，并在 finish 时写入 schema 校验后的完整结果', async () => {
                 const calls: Array<{ type: string; id: number; info: Record<string, unknown> }> = [];
@@ -391,51 +307,6 @@ const runTests = (): void => {
                 expect(schema.safeParse(parsed).success).toBe(true);
                 expect(typeof parsed.answer).toBe('string');
             }, 60000);
-        });
-
-        describe('ChatSessionServiceImpl（播放页对话/句子分析路径）', () => {
-            let sessionService: ChatSessionServiceImpl;
-            let provider: AiProviderService;
-            let gateway: RendererGateway;
-            const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
-
-            beforeAll(() => {
-                provider = {
-                    getModel: vi.fn(() => buildLiveModel(testConfig!.model)),
-                    createModelById: vi.fn(() => buildLiveModel(testConfig!.model)),
-                };
-                gateway = {
-                    call: vi.fn(),
-                    fireAndForget: vi.fn((_path: never, params: Record<string, unknown>) => {
-                        const chunk = params.chunk as { type?: string } | undefined;
-                        events.push({ event: chunk?.type ?? 'unknown', payload: params });
-                    }) as RendererGateway['fireAndForget'],
-                };
-                sessionService = new ChatSessionServiceImpl();
-                (sessionService as unknown as { aiProviderService: AiProviderService }).aiProviderService = provider;
-                (sessionService as unknown as { rendererGateway: RendererGateway }).rendererGateway = gateway;
-            });
-
-            it('真实连接：startAnalysis() 能产出结构化分析并通过事件回推', async () => {
-                events.length = 0;
-                await sessionService.startAnalysis({
-                    sessionId: 's1',
-                });
-                // startAnalysis 是 fire-and-forget 模式，流式结果在后台异步回推，轮询等待 done 事件。
-                const deadline = Date.now() + 45000;
-                while (!events.some((e) => e.event === 'finish') && Date.now() < deadline) {
-                    await new Promise((resolve) => setTimeout(resolve, 100));
-                }
-                const chunks = events.filter((e) => e.event === 'data-analysis');
-                const done = events.find((e) => e.event === 'finish');
-                expect(chunks.length).toBeGreaterThan(0);
-                expect(done).toBeDefined();
-                const lastChunk = chunks[chunks.length - 1];
-                const partial = (lastChunk.payload.chunk as { data?: { structure?: unknown } }).data;
-                expect(partial).toBeDefined();
-                expect(partial?.structure).toBeDefined();
-            }, 60000);
-
         });
 
         describe('TranslateServiceImpl（词典路径）', () => {

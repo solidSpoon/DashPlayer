@@ -21,9 +21,6 @@ const TYPES = {
     RawFileSystemGateway: Symbol('RawFileSystemGateway'),
     DpTaskService: Symbol('DpTaskService'),
     ChatService: Symbol('ChatService'),
-    ChatSessionService: Symbol('ChatSessionService'),
-    ChatSessionStore: Symbol('ChatSessionStore'),
-    SentenceLearningService: Symbol('SentenceLearningService'),
     FfmpegGateway: Symbol('FfmpegGateway'),
     FfmpegService: Symbol('FfmpegService'),
     DubbingService: Symbol('DubbingService'),
@@ -37,7 +34,6 @@ const TYPES = {
     LocalTranscriptionService: Symbol('LocalTranscriptionService'),
     WordMatchService: Symbol('WordMatchService'),
     VocabularyService: Symbol('VocabularyService'),
-    SentenceVocabularyService: Symbol('SentenceVocabularyService'),
     RendererGateway: Symbol('RendererGateway'),
     RendererEvents: Symbol('RendererEvents'),
     AiFuncService: Symbol('AiFuncService'),
@@ -81,6 +77,7 @@ const TYPES = {
     BuiltinDictionaryPath: Symbol('BuiltinDictionaryPath'),
     PiRuntimeService: Symbol('PiRuntimeService'),
     PiDownloadService: Symbol('PiDownloadService'),
+    PiLearningService: Symbol('PiLearningService'),
 };
 
 export default TYPES;

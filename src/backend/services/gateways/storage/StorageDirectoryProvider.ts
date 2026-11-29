@@ -18,6 +18,7 @@ export enum StorageDirectoryTarget {
     MODELS = 'models',
     RUNTIMES = 'runtimes',
     DOWNLOAD_WORKSPACE = 'download_workspace',
+    LEARNING_WORKSPACE = 'learning_workspace',
     DUBBING = 'dubbing',
 }
 

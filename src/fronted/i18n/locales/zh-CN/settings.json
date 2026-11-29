@@ -360,7 +360,7 @@
             "addButton": "添加",
             "usedByHint": "已被功能占用的模型不可删除。",
             "duplicateModel": "模型已存在：{{model}}",
-            "usageSentenceLearning": "整句讲解",
+            "usageSentenceLearning": "视频学习",
             "usageSubtitleTranslation": "字幕翻译",
             "usageDictionary": "词典查询",
             "usageDownloadAgent": "视频下载"
@@ -477,8 +477,8 @@
             "stylePlaceholder": "留空时使用默认风格…",
             "localMtZhOnlyHint": "轻量翻译只支持翻译为中文。",
             "notReadyHint": "所选资源还没下载，请先在上方下载本地基础资源包。",
-            "sentenceLabel": "整句讲解",
-            "sentenceDesc": "按快捷键为当前句打开讲解面板，讲解语法与用法。",
+            "sentenceLabel": "视频学习",
+            "sentenceDesc": "按快捷键打开视频学习工作台，结合字幕与观看进度进行 AI 对话学习。",
             "downloadAgentLabel": "视频下载 Agent",
             "downloadAgentDesc": "用于视频下载工作区的 AI 助手，负责分析链接、调用工具与交互决策。",
             "engineDisabled": "禁用",
@@ -506,7 +506,7 @@
         "capability": {
             "translation": "翻译",
             "dictionary": "词典",
-            "sentence": "整句讲解",
+            "sentence": "视频学习",
             "transcription": "字幕识别",
             "tts": "发音",
             "configurableHint": "{{name}}：可在下方「{{card}}」里修改",

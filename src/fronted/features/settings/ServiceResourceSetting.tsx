@@ -654,10 +654,10 @@ const ServiceResourceSetting: React.FC = () => {
                     />
                 </SettingCard>
 
-                {/* Agent 运行环境：为视频下载等自动化任务提供独立运行支持 */}
+                {/* Agent 运行环境：为视频学习、视频下载等 Agent 功能提供独立运行支持 */}
                 <SettingCard
                     title="Agent 运行环境"
-                    description="为应用内的自动化任务（如视频下载）提供独立运行支持。"
+                    description="为应用内的视频学习对话、视频下载等 Agent 功能提供独立运行支持。"
                     icon={Terminal}
                 >
                     <PiRuntimeCard />

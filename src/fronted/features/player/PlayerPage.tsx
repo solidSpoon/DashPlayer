@@ -205,8 +205,8 @@ const PlayerWithControlsPage = () => {
                 });
                 // 换视频后旧字幕的可疑结论不再成立，等 player-subtitle 重新解析
                 useSubtitleSuspicion.getState().setReasons([]);
-                // 整句学习会话绑定在具体视频与字幕缓存上，换片必须结束，否则会检索到上一部片的字幕
-                useChatPanel.getState().clear();
+                // 切换视频时退出当前学习视图并清理草稿选中状态（持久化历史保留）
+                useChatPanel.getState().onVideoChanged();
             }
             if (videoPath && vp !== videoPath) {
                 useFile.getState().updateFile(videoPath);

@@ -1,7 +1,6 @@
 import type { RendererApiDefinitions, RendererApiMap } from '@/common/api/renderer-api-def';
 import useDictionaryStream from '@/fronted/features/player/dictionaryStore';
 import useChatPanel from '@/fronted/features/chat/chatStore';
-import { receiveChatChunk } from '@/fronted/features/chat/chatTransport';
 import useTranslation from '@/fronted/features/player/translationStore';
 import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
@@ -73,6 +72,10 @@ export function initRendererApis(): () => void {
         window.dispatchEvent(new CustomEvent('pi-download-event', { detail: params }));
     });
 
+    register('learning/pi-event', async (params) => {
+        useChatPanel.getState().applyStreamEvent(params);
+    });
+
     register('translation/batch-result', async (params) => {
         useTranslation.getState().updateTranslations(params.translations);
     });
@@ -128,28 +131,6 @@ export function initRendererApis(): () => void {
         });
 
         useDictionaryStream.getState().receiveUpdate(requestId, word, data, isComplete);
-    });
-
-    register('chat/stream', async (params) => {
-        // 标准消息流只记录生命周期片段，文本增量不落日志。
-        if (params.chunk.type !== 'text-delta') {
-            logger.debug('Chat stream event', {
-                sessionId: params.sessionId,
-                event: params.chunk.type,
-            });
-        }
-        receiveChatChunk(params.sessionId, params.chunk);
-    });
-
-    register('chat/analysis/stream', async (params) => {
-        if (params.chunk.type !== 'data-analysis') {
-            logger.debug('Analysis stream event', {
-                sessionId: params.sessionId,
-                messageId: params.messageId,
-                event: params.chunk.type,
-            });
-        }
-        useChatPanel.getState().receiveAnalysisStream(params);
     });
 
     logger.info('renderer apis registered', { count: unregisters.length });
