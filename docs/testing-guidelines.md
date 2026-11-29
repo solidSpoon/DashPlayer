@@ -76,6 +76,10 @@ afterEach(() => {
 
 ## 7. 运行
 
+Vitest（`vitest.config.mts`）按运行环境拆分为两个 project：
+- `node`（`src/backend/**`、`src/common/**`）：使用 `src/test/setup-node.ts`，已统一提供 `electron` 与主进程 `logger` 的默认边界替身，新写后端测试无需再重复手写基础 `vi.mock('electron')`（有特殊断言需求时再在文件顶部局部覆盖）。
+- `jsdom`（`src/fronted/**`、`src/__tests__/**`）：使用 `src/test/setup.ts`，提供 DOM polyfill 与渲染层 Electron IPC 替身。
+
 ```bash
 yarn test:run        # 全量跑一次
 yarn test:watch      # 迭代

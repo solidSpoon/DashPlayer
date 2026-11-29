@@ -1,39 +1,27 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-// 服务模块会经 simple-logger 依赖 electron（读取 userData 路径），
-// 与 AiSdkUpgradeIntegration.test.ts 相同的 mock 约定，避免 require 真实 electron 可执行文件。
-vi.mock('electron', () => ({
-    app: {
-        isPackaged: false,
-        getPath: () => '/tmp/dashplayer-builtin-dict-test-userdata',
-        getVersion: () => '6.1.0',
-    },
-    ipcMain: undefined,
-    ipcRenderer: undefined,
-}));
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type AiProviderService from '@/backend/services/AiProviderService';
 import { TranslateServiceImpl } from '@/backend/services/TranslateService';
 import type SettingService from '@/backend/services/SettingService';
-import type WordTranslatesRepository from '@/backend/services/repositories/WordTranslatesRepository';
 import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
+import WordTranslatesRepositoryImpl from '@/backend/infrastructure/db/repositories/WordTranslatesRepositoryImpl';
 import { BuiltinDictionaryStoreImpl } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
 import { createBuiltinDictionaryFixture } from '@/test/builtinDictionaryFixture';
+import { createMemoryDb, type MemoryDb } from '@/test/database';
 
 describe('单词查询的预置词典优先链路', () => {
     let closeFixture: (() => void) | null = null;
-
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+    let memoryDb: MemoryDb | null = null;
 
     afterEach(() => {
         closeFixture?.();
         closeFixture = null;
+        memoryDb?.close();
+        memoryDb = null;
     });
 
     /**
-     * 用真实的预置词典夹具装配 TranslateServiceImpl，其余依赖以边界桩注入。
+     * 用真实的预置词典夹具与内存 SQLite 仓储装配 TranslateServiceImpl，其余边界以轻量替身注入。
      *
      * @param options getCurrentDictionaryProvider 的返回值与预置词表。
      */
@@ -41,6 +29,7 @@ describe('单词查询的预置词典优先链路', () => {
         dictionaryProvider: Promise<'openai' | null>;
         words: Parameters<typeof createBuiltinDictionaryFixture>[0];
     }) => {
+        memoryDb = createMemoryDb();
         const fixture = createBuiltinDictionaryFixture(options.words);
         closeFixture = fixture.close;
 
@@ -54,10 +43,7 @@ describe('单词查询的预置词典优先链路', () => {
         const aiProviderService = {
             getModel: vi.fn().mockReturnValue(null),
         } as unknown as AiProviderService;
-        const wordTranslatesRepository = {
-            findOne: vi.fn().mockResolvedValue(null),
-            upsert: vi.fn().mockResolvedValue(undefined),
-        } as unknown as WordTranslatesRepository;
+        const wordTranslatesRepository = new WordTranslatesRepositoryImpl(memoryDb.db);
         const builtinDictionaryStore = new BuiltinDictionaryStoreImpl(fixture.dbPath);
 
         const service = new TranslateServiceImpl(
@@ -102,7 +88,7 @@ describe('单词查询的预置词典优先链路', () => {
         expect(await service.transWord('cancel', true)).toBeNull();
     });
 
-    it('已配置词典引擎时预置词典仍然优先，且不触发在线查询', async () => {
+    it('已配置词典引擎时预置词典仍然优先，且不触发在线查询或写入查询缓存', async () => {
         const { service, aiProviderService, wordTranslatesRepository } = buildService({
             dictionaryProvider: Promise.resolve('openai'),
             words: [{ word: 'cancel', phonetic: '', translation: 'n. 取消', bnc: 3183 }],
@@ -111,8 +97,7 @@ describe('单词查询的预置词典优先链路', () => {
         const result = await service.transWord('cancel');
 
         expect(result).toMatchObject({ word: 'cancel', bnc: 3183 });
-        // 预置命中即返回，在线链路不应被触发，也不应写入查询缓存
         expect(aiProviderService.getModel).not.toHaveBeenCalled();
-        expect(wordTranslatesRepository.upsert).not.toHaveBeenCalled();
+        expect(await wordTranslatesRepository.findOne('cancel', 'openai')).toBeNull();
     });
 });

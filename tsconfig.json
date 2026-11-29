@@ -29,7 +29,7 @@
         "src",
         "qa",
         "vite.*.config.ts",
-        "vitest.config.ts",
+        "vitest.config.mts",
         "forge.config.ts",
         "drizzle.config.ts",
         "forge.env.d.ts"

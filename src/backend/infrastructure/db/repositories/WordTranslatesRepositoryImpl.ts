@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
-import { injectable } from 'inversify';
+import { inject, injectable } from 'inversify';
 
-import db from '@/backend/infrastructure/db';
+import TYPES from '@/backend/ioc/types';
+import type { Db } from '@/backend/infrastructure/db/createDb';
 import { wordTranslates } from '@/backend/infrastructure/db/tables/wordTranslates';
 import TimeUtil from '@/common/utils/TimeUtil';
 
@@ -9,9 +10,13 @@ import type WordTranslatesRepository from '@/backend/services/repositories/WordT
 
 @injectable()
 export default class WordTranslatesRepositoryImpl implements WordTranslatesRepository {
+    /**
+     * @param db 由依赖容器注入的 drizzle 实例；测试中可替换为内存库。
+     */
+    constructor(@inject(TYPES.Database) private readonly db: Db) {}
 
     public async findOne(word: string, provider: string) {
-        const rows = await db
+        const rows = await this.db
             .select()
             .from(wordTranslates)
             .where(and(eq(wordTranslates.word, word), eq(wordTranslates.provider, provider)))
@@ -20,7 +25,7 @@ export default class WordTranslatesRepositoryImpl implements WordTranslatesRepos
     }
 
     public async upsert(word: string, provider: string, translate: string, updatedAt?: string): Promise<void> {
-        await db
+        await this.db
             .insert(wordTranslates)
             .values({
                 word,
@@ -34,7 +39,7 @@ export default class WordTranslatesRepositoryImpl implements WordTranslatesRepos
     }
 
     public async deleteByProvider(provider: string): Promise<number> {
-        const result = await db
+        const result = await this.db
             .delete(wordTranslates)
             .where(eq(wordTranslates.provider, provider));
         return result.changes ?? 0;

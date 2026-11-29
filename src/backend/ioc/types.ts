@@ -71,7 +71,6 @@ const TYPES = {
     ResourceFallbackService: Symbol('ResourceFallbackService'),
     LocalMtSubtitleBatchTranslator: Symbol('LocalMtSubtitleBatchTranslator'),
     ModelRoutingService: Symbol('ModelRoutingService'),
-    ConfigStoreFactory: Symbol('ConfigStoreFactory'),
     SettingsStore: Symbol('SettingsStore'),
     BuiltinDictionaryStore: Symbol('BuiltinDictionaryStore'),
     BuiltinDictionaryPath: Symbol('BuiltinDictionaryPath'),

@@ -1,25 +1,25 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { computeResumeTime } from '@/fronted/lib/playerResume';
 
-describe('computeResumeTime', () => {
-    it('returns 0 for no progress', () => {
+describe('断点续播时间计算', () => {
+    it('没有播放进度时从头开始', () => {
         expect(computeResumeTime({ progress: 0, duration: 100 })).toBe(0);
     });
 
-    it('keeps progress when not near end', () => {
+    it('未接近片尾时保留原进度', () => {
         expect(computeResumeTime({ progress: 50, duration: 100 })).toBe(50);
     });
 
-    it('resets to 0 when progress is near end', () => {
+    it('接近或到达片尾时重置为从头播放', () => {
         expect(computeResumeTime({ progress: 98, duration: 100 })).toBe(0);
         expect(computeResumeTime({ progress: 100, duration: 100 })).toBe(0);
     });
 
-    it('resets to 0 for short media near end', () => {
+    it('短视频接近片尾时同样重置为从头播放', () => {
         expect(computeResumeTime({ progress: 19, duration: 20 })).toBe(0);
     });
 
-    it('handles invalid numbers safely', () => {
+    it('进度或总时长为异常数值时安全兜底而不返回 NaN', () => {
         expect(computeResumeTime({ progress: NaN, duration: 100 })).toBe(0);
         expect(computeResumeTime({ progress: 20, duration: NaN })).toBe(20);
     });
