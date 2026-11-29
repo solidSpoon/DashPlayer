@@ -20,14 +20,16 @@ export default interface ChatService {
 
 @injectable()
 export class ChatServiceImpl implements ChatService {
+    private readonly logger = getMainLogger('ChatService');
 
-    @inject(TYPES.DpTaskService)
-    private dpTaskService!: DpTaskService;
-
-    @inject(TYPES.AiProviderService)
-    private aiProviderService!: AiProviderService;
-
-    private logger = getMainLogger('ChatService');
+    /**
+     * @param dpTaskService 后台任务服务，用于记录流式分析进度与终态结果。
+     * @param aiProviderService 模型提供服务，用于按场景解析语言模型。
+     */
+    constructor(
+        @inject(TYPES.DpTaskService) private readonly dpTaskService: DpTaskService,
+        @inject(TYPES.AiProviderService) private readonly aiProviderService: AiProviderService,
+    ) {}
 
     @WithRateLimit('gpt')
     public async run(taskId: number, resultSchema: ZodType, promptStr: string) {

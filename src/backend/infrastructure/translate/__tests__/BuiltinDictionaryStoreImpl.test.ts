@@ -1,18 +1,6 @@
 import fs from 'node:fs';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-// 服务模块会经 simple-logger 依赖 electron（读取 userData 路径），
-// 与 AiSdkUpgradeIntegration.test.ts 相同的 mock 约定，避免 require 真实 electron 可执行文件。
-vi.mock('electron', () => ({
-    app: {
-        isPackaged: false,
-        getPath: () => '/tmp/dashplayer-builtin-dict-test-userdata',
-        getVersion: () => '6.1.0',
-    },
-    ipcMain: undefined,
-    ipcRenderer: undefined,
-}));
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
     BuiltinDictionaryStoreImpl,

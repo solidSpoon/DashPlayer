@@ -30,8 +30,12 @@ export default interface AiProviderService {
 
 @injectable()
 export class AiProviderServiceImpl implements AiProviderService {
-    @inject(TYPES.ModelRoutingService)
-    private modelRoutingService!: ModelRoutingService;
+    /**
+     * @param modelRoutingService 模型路由服务，用于校验并解析各场景对应的云端模型。
+     */
+    constructor(
+        @inject(TYPES.ModelRoutingService) private readonly modelRoutingService: ModelRoutingService,
+    ) {}
 
     /**
      * 获取指定场景当前配置的模型，并校验整句学习功能是否启用。

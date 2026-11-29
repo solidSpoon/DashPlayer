@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 
 /**
- * AI SDK 升级验证测试的配置读取。
+ * AI SDK 真实连接测试的配置读取。
  *
  * 说明：直接读取应用开发环境的配置文件（Electron userData 下的 config.dev.json，
  * 与应用运行时 `storeGet('apiKeys.openAi.key')` 等读取的是同一份文件），不额外维护测试环境文件。
