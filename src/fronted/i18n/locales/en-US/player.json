@@ -125,7 +125,7 @@
         "sidebarFollowsEnglish": "Hide with English",
         "sidebarFollowsEnglishHint": "Hide the sidebar together with English subtitles; hover the sidebar to peek.",
         "sidebarHiddenNow": "The sidebar is hidden right now — this switch takes effect once it shows.",
-        "singleRepeat": "Replay current line",
+        "singleRepeat": "Loop current line",
         "autoPause": "Auto-pause",
         "autoPlayNext": "Auto-play next",
         "nightMode": "Night mode",
@@ -273,7 +273,7 @@
         "play": "Play",
         "prevVideo": "Previous video",
         "nextVideo": "Next video",
-        "repeatSentence": "Loop current sentence"
+        "repeatSentence": "Replay current sentence"
     },
     "audioEnhance": {
         "title": "Audio Enhance",

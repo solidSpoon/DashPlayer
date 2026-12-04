@@ -34,6 +34,7 @@ implements LocalMtSubtitleBatchTranslator {
         const translations = await this.localMt.translateLines(
             input.targets.map((target) => target.text),
             input.signal,
+            input.queueSignal,
         );
         return input.targets.map((target, index) => ({
             key: target.key,

@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import type LocalAiService from '@/backend/services/LocalAiService';
+import type LocalMtService from '@/backend/services/LocalMtService';
+import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { app, BrowserWindow, type Session } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
 import { spawn } from 'node:child_process';
@@ -283,6 +285,21 @@ app.on('window-all-closed', () => {
     logger.info('all windows closed', { platform: process.platform });
     if (process.platform !== 'darwin') {
         app.quit();
+        return;
+    }
+    // macOS 关窗后进程仍驻留 Dock：立即中止后台字幕翻译并释放本地模型，避免无窗口时空耗算力与发热。
+    if (getMigrationFailure() === null) {
+        try {
+            container.get<SubtitleTranslationService>(TYPES.SubtitleTranslationService).releaseAllSessions();
+            void container.get<LocalAiService>(TYPES.LocalAiService).unload().catch((error) => {
+                logger.warn('local AI unload on window close failed', { error });
+            });
+            void container.get<LocalMtService>(TYPES.LocalMtService).unload().catch((error) => {
+                logger.warn('local MT unload on window close failed', { error });
+            });
+        } catch (error) {
+            logger.warn('window-all-closed cleanup failed', { error });
+        }
     }
 });
 /**
@@ -369,6 +386,10 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('local AI shutdown failed', { error });
             });
+        const localMtShutdown = container.get<LocalMtService>(TYPES.LocalMtService).shutdown()
+            .catch((error) => {
+                logger.error('local MT shutdown failed', { error });
+            });
         const mobileAccessShutdown = container.get<MobileAccessService>(TYPES.MobileAccessService).shutdown()
             .catch((error) => {
                 logger.error('mobile access shutdown failed', { error });
@@ -385,7 +406,13 @@ app.on('before-quit', (event) => {
             graceTimer = setTimeout(() => resolve('timeout'), SHUTDOWN_GRACE_TIMEOUT_MS);
         });
         void Promise.race([
-            Promise.allSettled([localAiShutdown, mobileAccessShutdown, piDownloadShutdown, piLearningShutdown]).then(() => 'settled' as const),
+            Promise.allSettled([
+                localAiShutdown,
+                localMtShutdown,
+                mobileAccessShutdown,
+                piDownloadShutdown,
+                piLearningShutdown,
+            ]).then(() => 'settled' as const),
             graceTimeout,
         ]).then((outcome) => {
             if (graceTimer) {
@@ -416,6 +443,9 @@ app.on('activate', () => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
+        if (getMigrationFailure() === null) {
+            container.get<LocalAiService>(TYPES.LocalAiService).syncEngineResidency();
+        }
     }
 });
 

@@ -233,7 +233,7 @@ export default function ControlBox() {
             label={t('controlBox.singleRepeat')}
             checked={singleRepeat}
             onCheckedChange={() => playerActions.setSingleRepeat(!singleRepeat)}
-            tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.repeatSentence') })}
+            tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.repeatSingleSentence') })}
             className="h-9 px-3 py-1 rounded-xl"
             labelClassName="text-xs font-medium"
           />

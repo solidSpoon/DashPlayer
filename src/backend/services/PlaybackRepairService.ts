@@ -326,7 +326,7 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
 
         await this.assertRepairableSource(filePath);
         const outputPath = this.buildOutputPaths(filePath).outputPath;
-        if (await this.hasNonEmptyFile(outputPath)) {
+        if (await this.isOutputFresh(filePath, outputPath)) {
             return {
                 filePath,
                 needsRepair: false,
@@ -489,12 +489,13 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
     public async probeRepairTask(filePath: string): Promise<PlaybackRepairDiagnosis> {
         const diagnosis = await this.diagnose(filePath);
         const existing = await this.repairTaskRepository.findByFilePath(filePath);
-        // 探测只是补充结论：正在修复或已经修出产物的记录不允许被改写。
-        // 例外是「探测结论说能播」的行——那种结论可以被本机真机实测推翻，需要允许重探。
+        // 探测只是补充结论：正在修复或未过期的已完成记录不允许被改写。
+        // 例外：「探测说能播」的记录可被实测推翻；源文件更新导致诊断再次需要修复时，
+        // 也允许把旧已完成记录更新回待修复。
         const updatable = !existing
             || existing.status === RepairTaskState.INIT
             || existing.status === RepairTaskState.TODO
-            || (existing.status === RepairTaskState.DONE && existing.reason === 'playable');
+            || (existing.status === RepairTaskState.DONE && (existing.reason === 'playable' || diagnosis.needsRepair));
         if (!updatable) {
             return diagnosis;
         }
@@ -977,6 +978,27 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
             return false;
         }
         return await this.fileSystemGateway.getFileSize(filePath) > 0;
+    }
+
+    /**
+     * 判断已有修复产物是否非空且仍未落后于当前源文件。
+     *
+     * 用户用同名新文件替换旧源文件后，旧产物修改时间会早于源文件，
+     * 此时必须重新诊断并允许生成新产物覆盖旧文件。
+     *
+     * @param sourcePath 源媒体绝对路径。
+     * @param outputPath 修复产物绝对路径。
+     * @returns 产物非空且修改时间不早于源文件时返回 `true`。
+     */
+    private async isOutputFresh(sourcePath: string, outputPath: string): Promise<boolean> {
+        if (!await this.hasNonEmptyFile(outputPath)) {
+            return false;
+        }
+        const [sourceMtimeMs, outputMtimeMs] = await Promise.all([
+            this.fileSystemGateway.getFileMtimeMs(sourcePath),
+            this.fileSystemGateway.getFileMtimeMs(outputPath),
+        ]);
+        return sourceMtimeMs <= outputMtimeMs;
     }
 
     /**

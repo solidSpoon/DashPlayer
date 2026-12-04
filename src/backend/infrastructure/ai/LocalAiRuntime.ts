@@ -1,5 +1,6 @@
 import { inject, injectable } from 'inversify';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, ChildProcess } from 'node:child_process';
@@ -15,7 +16,7 @@ import type StorageDirectoryProvider from '@/backend/services/gateways/storage/S
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 import { probeReachableDownloadUrl } from '@/backend/utils/probeDownloadUrl';
-import { concurrency } from '@/backend/utils/concurrency';
+import { concurrency, ConcurrencyCancelledError, createSemaphore } from '@/backend/utils/concurrency';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import type { SettingsStore } from '@/backend/services/gateways/SettingsStore';
 import {
@@ -40,16 +41,77 @@ const MAX_COMPLETION_TOKENS = 2048;
 const DEFAULT_TEMPERATURE = 0.6;
 
 /**
- * llama-server 并行 slot 数，与并发内核 localAi 信号量容量保持一致。
+ * GPU 后端可用的 llama-server 并行 slot 数，与并发内核 localAi 信号量容量保持一致。
  *
  * 字幕翻译按 5 句一组整批发送，多组请求可并发发出，多 slot 借助
  * llama.cpp 连续批处理在一次解码中交织多条序列。
- * 总上下文需按 slot 均分：16384 / 4 = 每 slot 4096，容纳约 500 prompt
- * + 2048 输出上限，不会触发 slot 内截断。
  */
-const LOCAL_PARALLEL_SLOTS = 4;
-/** llama-server 总上下文 = slot 数 × 每 slot 上下文（见 LOCAL_PARALLEL_SLOTS）。 */
-const LOCAL_TOTAL_CTX = 16384;
+const LOCAL_GPU_PARALLEL_SLOTS = 4;
+/** 纯 CPU 推理（如 Intel Mac）使用单槽，避免多余 KV 缓存占用与多线程争抢。 */
+const LOCAL_CPU_PARALLEL_SLOTS = 1;
+/** 每个 slot 分配的上下文长度，容纳约 500 prompt + 2048 输出上限。 */
+const LOCAL_CTX_PER_SLOT = 4096;
+/** llama-server prompt 缓存内存上限（MiB），防止长时间运行占用过多物理内存。 */
+const LOCAL_CACHE_RAM_MIB = 256;
+/** 启用本地引擎时的空闲卸载延迟（15 分钟）。 */
+const IDLE_UNLOAD_ENABLED_MS = 15 * 60 * 1000;
+/** 未启用本地引擎时的空闲卸载延迟（30 秒）。 */
+const IDLE_UNLOAD_DISABLED_MS = 30 * 1000;
+
+/**
+ * 计算 llama-server 使用的 CPU 推理线程上限。
+ *
+ * 保留至少一半逻辑核心给视频解码与渲染管线，避免推理时打满全部 CPU 导致风扇长期满转。
+ *
+ * @returns 限制在 `1..4` 范围内的线程数。
+ */
+function resolveLlamaCpuThreads(): number {
+    return Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
+}
+
+/**
+ * 判断异常是否由外部取消或并发队列取消引起。
+ *
+ * @param error 捕获到的异常对象。
+ * @param signal 调用方关联的中止信号。
+ * @returns 属于主动取消时返回 `true`。
+ */
+function isAbortLikeError(error: unknown, signal?: AbortSignal): boolean {
+    if (signal?.aborted || isCancel(error) || error instanceof ConcurrencyCancelledError) {
+        return true;
+    }
+    return error instanceof Error && error.name === 'AbortError';
+}
+
+/**
+ * 在不中断共享目标 Promise 的前提下，让当前等待者立即响应自身取消信号。
+ *
+ * @param promise 共享的异步任务。
+ * @param signal 当前等待者的中止信号。
+ * @returns 目标 Promise 的结果；若等待者先被中止则抛出取消异常。
+ */
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    signal.throwIfAborted();
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = (): void => {
+            const reason = signal.reason instanceof Error
+                ? signal.reason
+                : new DOMException('This operation was aborted', 'AbortError');
+            reject(reason);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        promise.then(
+            (value) => {
+                signal.removeEventListener('abort', onAbort);
+                resolve(value);
+            },
+            (error) => {
+                signal.removeEventListener('abort', onAbort);
+                reject(error);
+            },
+        );
+    });
+}
 
 const responseSchema = z.object({
     choices: z.array(z.object({
@@ -72,9 +134,9 @@ const speedUsageSchema = z.object({
 
 /**
  * 管理目录内多个 GGUF 模型和应用私有的 llama-server 子进程。
- * 推理串行执行；完整校验后原子安装；本地引擎启用时后台预加载并常驻内存，
- * 未启用时空闲五分钟释放模型；同一时间只允许一个模型下载任务，
- * 删除前必须先释放推理进程。
+ * GPU 模式下通过多 slot 连续批处理并发推理，纯 CPU 模式自动收紧为单槽；
+ * 完整校验后原子安装；本地引擎启用时预加载并在空闲 15 分钟后自动释放，
+ * 未启用时空闲 30 秒释放；同一时间只允许一个模型下载任务，删除前必须先释放推理进程。
  */
 @injectable()
 export class LocalAiRuntime implements LocalAiService {
@@ -83,6 +145,10 @@ export class LocalAiRuntime implements LocalAiService {
     private childExit: Promise<void> | null = null;
     private endpoint: string | null = null;
     private loadedPath: string | null = null;
+    /** 正在进行中的单飞冷启动任务，防止并发请求互相杀死对方刚拉起的子进程。 */
+    private starting: { modelPath: string; promise: Promise<string> } | null = null;
+    /** 纯 CPU 模式下的串行门控，避免多路并发在 CPU 上互相争抢。 */
+    private readonly cpuGate = createSemaphore({ capacity: 1, name: 'localAiCpu' });
     private readonly apiKey = randomBytes(32).toString('hex');
     private activeDownload: { modelId: string; task: Promise<void>; abort: AbortController } | null = null;
     private readonly lifetime = new AbortController();
@@ -456,6 +522,9 @@ export class LocalAiRuntime implements LocalAiService {
             if (modelId === await this.getActiveModelId()) {
                 throw new Error(`「${model.name}」是使用中的本地模型，请先在服务凭据页切换到其他模型`);
             }
+            if (this.starting) {
+                await this.starting.promise.catch(() => undefined);
+            }
             await this.stop();
             const modelPath = await this.modelPath(model);
             await fs.promises.rm(modelPath, { force: true });
@@ -485,10 +554,47 @@ export class LocalAiRuntime implements LocalAiService {
         return error.response?.status === 503;
     }
 
-    /** 按需加载模型，使用随机鉴权密钥并等待就绪；加载失败会结束子进程。 */
+    /**
+     * 按需加载模型并做单飞并发协调：同一模型的并发请求共享同一次进程启动，
+     * 单个调用方取消只退出自身等待，不破坏其他等待者的加载流程。
+     *
+     * @param model 目标模型定义。
+     * @param signal 调用方的中止信号。
+     * @returns 可用的本地服务 HTTP 地址。
+     */
     private async start(model: LocalAiModelDefinition, signal: AbortSignal): Promise<string> {
         const modelPath = await this.modelPath(model);
-        if (this.endpoint && this.loadedPath === modelPath && this.child) return this.endpoint;
+        for (;;) {
+            signal.throwIfAborted();
+            if (this.endpoint && this.loadedPath === modelPath && this.child) {
+                return this.endpoint;
+            }
+            if (this.starting) {
+                if (this.starting.modelPath === modelPath) {
+                    return await raceWithAbort(this.starting.promise, signal);
+                }
+                await raceWithAbort(this.starting.promise.catch(() => undefined), signal);
+                continue;
+            }
+            const promise = this.spawnAndWaitReady(model, modelPath);
+            this.starting = { modelPath, promise };
+            void promise.finally(() => {
+                if (this.starting?.promise === promise) {
+                    this.starting = null;
+                }
+            });
+            return await raceWithAbort(promise, signal);
+        }
+    }
+
+    /**
+     * 拉起 llama-server 子进程并轮询健康检查直到就绪；加载失败时清理子进程。
+     *
+     * @param model 目标模型定义。
+     * @param modelPath 模型 GGUF 文件绝对路径。
+     * @returns 就绪的本地服务 HTTP 地址。
+     */
+    private async spawnAndWaitReady(model: LocalAiModelDefinition, modelPath: string): Promise<string> {
         await this.stop();
         if (await this.fileSize(modelPath) !== model.bytes) {
             throw new Error(`本地模型「${model.name}」未安装，请前往设置-服务凭据下载`);
@@ -497,12 +603,19 @@ export class LocalAiRuntime implements LocalAiService {
             throw new Error('llama.cpp 运行时缺失，请重新执行 yarn run download 或重新安装应用');
         }
         const port = await this.reservePort();
-        signal.throwIfAborted();
+        this.lifetime.signal.throwIfAborted();
         const endpoint = `http://127.0.0.1:${port}`;
         const gpuRequested = await this.gpuEnabled();
+        const parallelSlots = gpuRequested ? LOCAL_GPU_PARALLEL_SLOTS : LOCAL_CPU_PARALLEL_SLOTS;
+        const totalCtx = parallelSlots * LOCAL_CTX_PER_SLOT;
+        const cpuThreads = resolveLlamaCpuThreads();
         const child = spawn(this.runtimePath(), [
             '--model', modelPath, '--host', '127.0.0.1', '--port', String(port),
-            '--ctx-size', String(LOCAL_TOTAL_CTX), '--parallel', String(LOCAL_PARALLEL_SLOTS), '--jinja', '--no-webui',
+            '--ctx-size', String(totalCtx), '--parallel', String(parallelSlots),
+            '--threads', String(cpuThreads), '--threads-batch', String(cpuThreads),
+            '--threads-http', '2', '--poll', '0',
+            '--cache-ram', String(LOCAL_CACHE_RAM_MIB),
+            '--jinja', '--no-webui',
             '--chat-template-kwargs', '{"enable_thinking":false}', '--reasoning-budget', '0',
             // 带后端库时把全部层放进 GPU；纯 CPU 包传 0 保持纯 CPU 推理。
             '--n-gpu-layers', gpuRequested ? '99' : '0',
@@ -523,8 +636,14 @@ export class LocalAiRuntime implements LocalAiService {
             failure = failure ?? new Error(`本地推理进程退出：${code ?? exitSignal}`);
             resolve();
         }));
-        this.logger.info('local runtime started', { pid: child.pid, model: model.id });
-        const loadingSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+        this.logger.info('local runtime started', {
+            pid: child.pid,
+            model: model.id,
+            gpuRequested,
+            parallelSlots,
+            cpuThreads,
+        });
+        const loadingSignal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(120_000)]);
         try {
             for (;;) {
                 loadingSignal.throwIfAborted();
@@ -574,8 +693,9 @@ export class LocalAiRuntime implements LocalAiService {
     }
 
     /**
-     * 串行生成一轮完整回复；schema 与 grammar 二选一，都为 null 时不约束输出格式。
-     * finish_reason 非 stop（截断/异常终止）时显式报错。
+     * 执行一轮完整回复；schema 与 grammar 二选一，都为 null 时不约束输出格式。
+     * finish_reason 非 stop（截断/异常终止）时显式报错；
+     * 取消与单句输出校验异常不再误杀健康的推理子进程。
      */
     private async completeText(
         prompt: string,
@@ -587,11 +707,18 @@ export class LocalAiRuntime implements LocalAiService {
         const model = await this.resolveModelDefinition(modelId);
         if (this.activeDownload?.modelId === modelId) throw new Error(`本地模型「${model.name}」正在安装`);
         const combined = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(300_000), ...(signal ? [signal] : [])]);
-        return this.runSerial(async () => {
-            const endpoint = await this.start(model, combined);
+        const waitSignal = options?.queueSignal
+            ? AbortSignal.any([combined, options.queueSignal])
+            : combined;
+        return this.runInference(async () => {
+            const endpoint = await this.start(model, waitSignal);
             const startedAt = Date.now();
+            let responseReceived = false;
             try {
-                const result = responseSchema.parse(await this.postChat(endpoint, this.buildChatBody(model.id, prompt, schema, options), combined));
+                // 请求已发出后仅受强取消 signal 与超时控制，不因翻页/离窗软取消打断在途推理。
+                const rawResponse = await this.postChat(endpoint, this.buildChatBody(model.id, prompt, schema, options), combined);
+                responseReceived = true;
+                const result = responseSchema.parse(rawResponse);
                 const finishReason = result.choices[0].finish_reason;
                 if (finishReason !== 'stop') {
                     // length：输出顶到 max_tokens 上限被截断，输出必然不完整；
@@ -618,11 +745,24 @@ export class LocalAiRuntime implements LocalAiService {
                         : null,
                 };
             } catch (error) {
-                this.logger.error('local generation failed', { error, model: model.id, durationMs: Date.now() - startedAt });
-                await this.stop();
+                const durationMs = Date.now() - startedAt;
+                if (isAbortLikeError(error, waitSignal)) {
+                    this.logger.debug('local generation cancelled', { model: model.id, durationMs });
+                    throw error;
+                }
+                if (responseReceived) {
+                    // HTTP 响应已正常返回，只是输出格式或长度校验未通过，子进程本身健康，不重启。
+                    this.logger.warn('local generation output rejected', { error, model: model.id, durationMs });
+                    throw error;
+                }
+                this.logger.error('local generation failed', { error, model: model.id, durationMs });
+                const isTimeout = isAxiosError(error) && error.code === 'ECONNABORTED';
+                if (!this.child || !isTimeout || this.busy <= 1) {
+                    await this.stop();
+                }
                 throw error;
             }
-        }, combined);
+        }, waitSignal);
     }
 
     /**
@@ -691,17 +831,21 @@ export class LocalAiRuntime implements LocalAiService {
         }
     }
 
-    /** 归零占用计数后的常驻决策：本地引擎启用时模型常驻内存，否则武装空闲卸载。 */
+    /** 归零占用计数后的卸载决策：按引擎启用状态武装空闲释放定时器。 */
     private settleBusy(): void {
         if (this.busy > 0 || this.lifetime.signal.aborted) return;
-        if (this.isLocalEngineEnabled()) return;
         this.armIdleUnload();
     }
 
     /** 武装空闲卸载计时器（幂等，不重置已有计时器）；没有在跑的进程时无事可做。 */
     private armIdleUnload(): void {
         if (this.idleTimer || this.busy > 0 || !this.child || this.lifetime.signal.aborted) return;
-        this.idleTimer = setTimeout(() => { void this.stop().catch((error) => this.logger.error('local runtime stop failed', { error })); }, 300_000);
+        const idleMs = this.isLocalEngineEnabled() ? IDLE_UNLOAD_ENABLED_MS : IDLE_UNLOAD_DISABLED_MS;
+        this.idleTimer = setTimeout(() => {
+            this.idleTimer = null;
+            if (this.busy > 0) return;
+            void this.stop().catch((error) => this.logger.error('local runtime stop failed', { error }));
+        }, idleMs);
         this.idleTimer.unref();
     }
 
@@ -721,19 +865,21 @@ export class LocalAiRuntime implements LocalAiService {
     }
 
     /**
-     * 后台预加载使用中的模型；已加载目标模型时直接返回。
+     * 后台预加载使用中的模型；已加载目标模型时直接返回并重新武装空闲释放定时器。
      *
-     * 借助 localAi 信号量串行执行，与推理请求共享同一互斥边界，避免与在途
-     * 请求并发触发两次进程启动；冷加载期间到达的翻译请求自动排队。
+     * 借助 runInference 共享并发与冷启动协调边界，避免与在途请求互相冲突；
      * 模型未安装、运行时缺失等预加载失败只记日志，由首次推理显式报错。
      */
     private async preloadActiveModel(): Promise<void> {
         try {
             this.lifetime.signal.throwIfAborted();
             const model = await this.resolveModelDefinition(await this.getActiveModelId());
-            if (this.child && this.loadedPath === await this.modelPath(model)) return;
-            await this.runSerial(async () => {
-                await this.start(model, this.lifetime.signal);
+            if (this.child && this.loadedPath === await this.modelPath(model)) {
+                this.settleBusy();
+                return;
+            }
+            await this.runInference(async (sig) => {
+                await this.start(model, sig);
             }, this.lifetime.signal);
             this.logger.info('local model preloaded', { model: model.id });
         } catch (error) {
@@ -741,12 +887,20 @@ export class LocalAiRuntime implements LocalAiService {
         }
     }
 
-    /** 在本地推理互斥信号量内执行；占用期间暂停空闲卸载，结束后重新计时。 */
-    private async runSerial<T>(fn: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
+    /**
+     * 在本地推理并发边界内执行：GPU 模式允许最多 4 路连续批处理，
+     * 纯 CPU 模式自动串行化；占用期间暂停空闲卸载，结束后重新计时。
+     */
+    private async runInference<T>(fn: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
         this.busy++;
         this.clearIdleTimer();
         try {
-            return await concurrency.withSemaphore('localAi', () => fn(signal), { signal });
+            const gpuRequested = await this.gpuEnabled();
+            const execute = () => concurrency.withSemaphore('localAi', () => fn(signal), { signal });
+            if (!gpuRequested) {
+                return await this.cpuGate.runExclusive(execute, { signal });
+            }
+            return await execute();
         } finally {
             this.busy--;
             this.settleBusy();
@@ -787,10 +941,25 @@ export class LocalAiRuntime implements LocalAiService {
         this.logger.info('local runtime stopped', { pid: child.pid });
     }
 
+    /** 释放当前已加载的推理进程（不影响正在进行的模型下载）。 */
+    public async unload(): Promise<void> {
+        this.clearIdleTimer();
+        if (this.starting) {
+            await this.starting.promise.catch(() => undefined);
+        }
+        if (this.busy > 0) {
+            return;
+        }
+        await this.stop();
+    }
+
     /** 应用退出时取消全部工作并等待模型文件、子进程释放。 */
     public async shutdown(): Promise<void> {
         this.lifetime.abort();
         await this.cancelDownload();
+        if (this.starting) {
+            await this.starting.promise.catch(() => undefined);
+        }
         await this.stop();
     }
 }

@@ -202,7 +202,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             }
 
             const items = await this.buildItems(records, buildItem);
-            const merged = mergeHtml5Variants(items);
+            const staleVariantPaths = await this.collectStaleHtml5VariantPaths(items);
+            const merged = mergeHtml5Variants(items, staleVariantPaths);
             merged.sort((a, b) => (
                 (a.displayFileName ?? a.fileName).localeCompare(b.displayFileName ?? b.fileName)
             ));
@@ -228,7 +229,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             }
         }
 
-        const merged = mergeHtml5Variants([...fileItems, ...folderItems]);
+        const staleVariantPaths = await this.collectStaleHtml5VariantPaths(fileItems);
+        const merged = mergeHtml5Variants([...fileItems, ...folderItems], staleVariantPaths);
         merged.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
         return merged;
     }
@@ -488,20 +490,73 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     }
 
     /**
+     * 收集展示项中已过期的 HTML5 修复产物路径（即同组存在修改时间晚于它的原始文件）。
+     *
+     * 仅对同时存在变体与原始文件的分组做 mtime 比较，普通单文件零额外磁盘访问。
+     *
+     * @param items 非文件夹展示项列表。
+     * @returns 已过期的 HTML5 变体绝对路径集合。
+     */
+    private async collectStaleHtml5VariantPaths(items: WatchHistoryVO[]): Promise<Set<string>> {
+        const groups = new Map<string, WatchHistoryVO[]>();
+        for (const item of items) {
+            if (item.isFolder) {
+                continue;
+            }
+            const key = getHtml5GroupKey(item.basePath, item.fileName);
+            groups.set(key, [...(groups.get(key) ?? []), item]);
+        }
+
+        const stalePaths = new Set<string>();
+        for (const group of groups.values()) {
+            if (group.length < 2) {
+                continue;
+            }
+            const variants = group.filter((item) => isHtml5VariantFileName(item.fileName));
+            const sources = group.filter((item) => !isHtml5VariantFileName(item.fileName));
+            if (variants.length === 0 || sources.length === 0) {
+                continue;
+            }
+            for (const variant of variants) {
+                const variantPath = path.join(variant.basePath, variant.fileName);
+                for (const source of sources) {
+                    const sourcePath = path.join(source.basePath, source.fileName);
+                    if (!await this.watchHistoryLibrary.isHtml5VariantFresh(sourcePath, variantPath)) {
+                        stalePaths.add(variantPath);
+                        break;
+                    }
+                }
+            }
+        }
+        return stalePaths;
+    }
+
+    /**
      * 获取实际用于播放的观看记录。
      *
-     * 原始视频存在 HTML5 变体时会补建并返回变体记录；其他情况保持原记录。
+     * 原始视频存在未过期的 HTML5 变体时会补建并返回变体记录；
+     * 若变体自身已落后于同目录同名源文件，则补建并切回源文件记录。
      *
      * @param record 原始观看记录。
      * @returns 优先使用的可播放记录。
      */
     private async findPreferredVideoRecord(record: WatchHistoryRecord): Promise<WatchHistoryRecord> {
+        const recordPath = path.join(record.base_path, record.file_name);
         if (isHtml5VariantFileName(record.file_name)) {
-            return record;
+            const fresherSourcePath = await this.watchHistoryLibrary.findFresherSourcePath(recordPath);
+            if (!fresherSourcePath) {
+                return record;
+            }
+            await this.watchHistoryLibrary.ensureRecord(fresherSourcePath, record.project_type);
+            return await this.watchHistoryRepository.findOneByBasePathFileNameType(
+                record.base_path,
+                path.basename(fresherSourcePath),
+                record.project_type,
+            ) ?? record;
         }
 
         const html5Path = getHtml5VariantPathFromRecord(record);
-        if (!await this.fileSystemGateway.fileExists(html5Path)) {
+        if (!await this.watchHistoryLibrary.isHtml5VariantFresh(recordPath, html5Path)) {
             return record;
         }
 
@@ -694,9 +749,16 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             const group = folderVideos.filter((record) => (
                 getHtml5GroupKey(record.base_path, record.file_name) === nextKey
             ));
-            const primary =
-                group.find((record) => isHtml5VariantFileName(record.file_name)) ??
-                group[0];
+            const variant = group.find((record) => isHtml5VariantFileName(record.file_name));
+            const source = group.find((record) => !isHtml5VariantFileName(record.file_name));
+            let primary = variant ?? group[0];
+            if (variant && source) {
+                const variantPath = path.join(variant.base_path, variant.file_name);
+                const sourcePath = path.join(source.base_path, source.file_name);
+                if (!await this.watchHistoryLibrary.isHtml5VariantFresh(sourcePath, variantPath)) {
+                    primary = source;
+                }
+            }
             if (!primary) {
                 return null;
             }

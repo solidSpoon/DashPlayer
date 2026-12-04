@@ -97,6 +97,17 @@ let demandDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingDemand: { fileHash: string; currentIndex: number } | null = null;
 
 /**
+ * 取消尚未发出的防抖翻译需求，防止离开页面或切换配置后定时器再次触发后端调度。
+ */
+const clearPendingDemand = (): void => {
+    if (demandDebounceTimer) {
+        clearTimeout(demandDebounceTimer);
+        demandDebounceTimer = null;
+    }
+    pendingDemand = null;
+};
+
+/**
  * 通知后端释放指定字幕文件的翻译会话。
  *
  * @param fileHash 待释放的字幕文件哈希。
@@ -218,6 +229,7 @@ const useTranslation = create(
         },
 
         clearTranslations: () => {
+            clearPendingDemand();
             const activeFileHash = get().activeFileHash;
             releaseSession(activeFileHash);
             set({
@@ -231,6 +243,7 @@ const useTranslation = create(
             if (state.engine === engine) {
                 return;
             }
+            clearPendingDemand();
             releaseSession(state.activeFileHash);
             set({
                 ...state,
@@ -245,6 +258,7 @@ const useTranslation = create(
                 return;
             }
             if ((state.engine === 'openai' || state.engine === 'local')) {
+                clearPendingDemand();
                 releaseSession(state.activeFileHash);
             }
             set({
@@ -261,6 +275,7 @@ const useTranslation = create(
             if (state.activeFileHash === fileHash) {
                 return;
             }
+            clearPendingDemand();
             releaseSession(state.activeFileHash);
             set({
                 ...state,

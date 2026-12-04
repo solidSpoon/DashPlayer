@@ -14,6 +14,7 @@ import {
 import { syncStatus } from '@/fronted/hooks/useSystem';
 import { initPlayerDebug } from '@/fronted/features/player/dev/playerDebug';
 import { resolveDevMode } from '@/fronted/lib/devMode';
+import useTranslation from '@/fronted/features/player/translationStore';
 
 let cleanupRuntime: (() => void) | null = null;
 
@@ -95,6 +96,8 @@ export function startRendererRuntime(): () => void {
     logger.info('renderer runtime initialized');
 
     cleanupRuntime = () => {
+        // 窗口关闭或刷新时立即释放翻译会话，防止后端继续执行无人消费的本地推理批次。
+        useTranslation.getState().clearTranslations();
         cleanups.reverse().forEach((cleanup) => cleanup());
         stopListeningToDpTasks();
         stopListeningToRepairEvents();

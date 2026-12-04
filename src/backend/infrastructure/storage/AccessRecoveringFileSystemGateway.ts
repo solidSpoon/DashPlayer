@@ -70,6 +70,16 @@ export default class AccessRecoveringFileSystemGateway implements FileSystemGate
     }
 
     /**
+     * 获取普通文件最后修改时间戳。
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    public async getFileMtimeMs(filePath: string): Promise<number> {
+        await this.ensureAccessible(filePath);
+        return this.inner.getFileMtimeMs(filePath);
+    }
+
+    /**
      * 读取文本文件，并自动识别常见字符编码。
      * @param filePath 文件绝对路径。
      * @returns 文件文本内容。

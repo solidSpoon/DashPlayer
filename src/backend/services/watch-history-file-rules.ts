@@ -100,14 +100,33 @@ export function getHtml5GroupKey(basePath: string, fileName: string): string {
 }
 
 /**
+ * 判断候选文件名是否为指定 HTML5 修复产物对应的原始媒体文件。
+ *
+ * @param candidateFileName 候选文件名。
+ * @param html5FileName HTML5 变体文件名。
+ * @returns 候选文件为非变体媒体且其产物文件名匹配时返回 `true`。
+ */
+export function isSourceForHtml5Variant(candidateFileName: string, html5FileName: string): boolean {
+    if (isHtml5VariantFileName(candidateFileName) || !MediaUtil.isMedia(candidateFileName)) {
+        return false;
+    }
+    return path.basename(getHtml5VariantPath(candidateFileName)).toLowerCase() === html5FileName.toLowerCase();
+}
+
+/**
  * 将修复产物合并成一个展示项。
  *
- * 产物作为实际播放目标保留；如果同组存在原始文件，则用原始文件名作为展示名。
+ * 默认保留产物作为实际播放目标；若同组中存在更晚修改的原始文件（调用方传入
+ * `staleVariantPaths`），则改选原始文件，避免旧产物遮蔽更新后的同名媒体。
  *
  * @param items 待合并的观看历史展示项。
+ * @param staleVariantPaths 已过期的修复产物完整路径集合。
  * @returns 合并后的展示项列表。
  */
-export function mergeHtml5Variants(items: WatchHistoryVO[]): WatchHistoryVO[] {
+export function mergeHtml5Variants(
+    items: WatchHistoryVO[],
+    staleVariantPaths?: ReadonlySet<string>,
+): WatchHistoryVO[] {
     const groups = new Map<string, WatchHistoryVO[]>();
     for (const item of items) {
         const key = item.isFolder
@@ -121,7 +140,10 @@ export function mergeHtml5Variants(items: WatchHistoryVO[]): WatchHistoryVO[] {
             return group[0];
         }
 
-        const primary = group.find((item) => isHtml5VariantFileName(item.fileName)) ?? group[0];
+        const primary = group.find((item) => (
+            isHtml5VariantFileName(item.fileName)
+            && !staleVariantPaths?.has(path.join(item.basePath, item.fileName))
+        )) ?? group.find((item) => !isHtml5VariantFileName(item.fileName)) ?? group[0];
         return {
             ...primary,
             displayFileName: getDisplayFileName(group, primary),

@@ -151,16 +151,16 @@
                 "description": "跳转到下一句字幕"
             },
             "repeatSentence": {
-                "title": "单句循环播放",
-                "description": "循环重复播放当前句子"
+                "title": "单句重播",
+                "description": "重复播放当前句子 1 次"
             },
             "playPause": {
                 "title": "播放 / 暂停",
                 "description": "切换播放或暂停状态"
             },
             "repeatSingleSentence": {
-                "title": "单句重播",
-                "description": "重复播放当前句子 1 次"
+                "title": "单句循环播放",
+                "description": "循环重复播放当前句子"
             },
             "autoPause": {
                 "title": "自动暂停",
