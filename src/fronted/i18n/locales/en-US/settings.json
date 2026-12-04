@@ -151,16 +151,16 @@
                 "description": "Jump to the next subtitle line."
             },
             "repeatSentence": {
-                "title": "Loop Current Line",
-                "description": "Replay the current sentence repeatedly."
+                "title": "Replay Current Line",
+                "description": "Replay the current sentence once."
             },
             "playPause": {
                 "title": "Play / Pause",
                 "description": "Toggle playback between play and pause."
             },
             "repeatSingleSentence": {
-                "title": "Replay Current Line",
-                "description": "Replay the current sentence once."
+                "title": "Loop Current Line",
+                "description": "Replay the current sentence repeatedly."
             },
             "autoPause": {
                 "title": "Auto-pause",

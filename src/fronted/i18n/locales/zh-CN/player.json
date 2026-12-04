@@ -125,7 +125,7 @@
         "sidebarFollowsEnglish": "随英文字幕隐藏",
         "sidebarFollowsEnglishHint": "隐藏英文字幕时，右侧字幕栏一起收起，鼠标悬停时再出现。",
         "sidebarHiddenNow": "侧栏当前被隐藏，这个开关要等侧栏出现后才看得出效果。",
-        "singleRepeat": "单句重播",
+        "singleRepeat": "单句循环",
         "autoPause": "自动暂停",
         "autoPlayNext": "自动播放下一集",
         "nightMode": "夜间模式",
