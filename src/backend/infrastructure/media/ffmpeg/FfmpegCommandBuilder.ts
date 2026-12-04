@@ -36,6 +36,11 @@ const MAX_TRANSCODE_WIDTH = 1920;
 const formatSeconds = (value: number): string => value.toFixed(3);
 
 /**
+ * 配音混音导出时句边界微淡入淡出时长（秒）：消除 0ms 硬切带来的接缝破音。
+ */
+const DUBBING_FADE_SECOND = 0.025;
+
+/**
  * FFmpeg 命令构建器接口。
  *
  * 参数类型统一从网关契约（FfmpegGateway.ts）导入，保证业务层、网关与构建器看到同一份定义。
@@ -366,23 +371,25 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
     /**
      * 构建配音录音处理命令参数。
      *
-     * 掐头去尾策略：前后向各跑一次 silenceremove（RMS 判定 + 0.02s 窗口），首尾各保留
-     * 至多 0.1s 缓冲。阈值 -35dB 的依据：实测用户麦克风底噪/呼吸声约 -37~-55dB（识别为
-     * 静音），语音主体 -15~-30dB（安全保留）；此前 -40dB 时底噪恰好卡在阈值附近、且
-     * 停止录音瞬间的 -37dB 尖峰会挡住尾部修剪。全部内容都低于阈值时产物为空 WAV，
-     * 由上层按时长校验显式报错。
+     * 处理链路：
+     * 1. 先经 80Hz 高通滤除空调嗡鸣、桌面共振与喷麦等低频底噪，避免低频能量干扰静音检测；
+     * 2. 前后向各跑一次 silenceremove（-38dB 温和阈值 + 0.1s 首尾缓冲），减少误伤句首轻辅音；
+     * 3. 经 EBU R128 响度归一化（-16 LUFS，真峰值上限 -1.5 dBTP），对齐原片对白音量。
+     * 全部内容低于阈值时产物为空 WAV，由上层按时长校验判定为空录音。
      */
     public buildProcessRecording(args: ProcessRecordingArgs): string[] {
-        const trimSilence = [
-            'silenceremove=start_periods=1:start_threshold=-35dB:start_silence=0.1',
+        const audioFilter = [
+            'highpass=f=80',
+            'silenceremove=start_periods=1:start_threshold=-38dB:start_silence=0.1',
             'areverse',
-            'silenceremove=start_periods=1:start_threshold=-35dB:start_silence=0.1',
+            'silenceremove=start_periods=1:start_threshold=-38dB:start_silence=0.1',
             'areverse',
+            'loudnorm=I=-16:TP=-1.5:LRA=11',
         ].join(',');
         return [
             '-y',
             '-i', args.inputFile,
-            '-af', trimSilence,
+            '-af', audioFilter,
             '-ar', '48000',
             '-ac', '1',
             '-c:a', 'pcm_s16le',
@@ -395,8 +402,8 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
      * 构建配音混音导出命令参数。
      *
      * 滤镜图分三部分：
-     * - 原声：统一 48kHz 立体声，已配音区间逐段静音（句间 BGM 不受影响）；
-     * - 录音：重采样、单声道展开立体声、超长时 atempo 变速压到句长，再补齐/截断到精确句长并按句起点 adelay；
+     * - 原声：统一 48kHz 立体声并切片为 5ms 帧（240 样本），在已配音区间首尾做 25ms 平滑淡出/淡入，避免硬切爆音；
+     * - 录音：重采样、单声道展开立体声、超长时 atempo 变速压到句长，补齐/截断到精确句长并加首尾 25ms 淡入淡出后再按句起点 adelay；
      * - 合成：amix（normalize=0 不衰减音量，duration=first 以全长原声为准），视频流直拷。
      */
     public buildDubbingMix(args: MixDubbedAudioArgs): string[] {
@@ -406,13 +413,30 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
 
         const filters: string[] = [];
 
-        const originalChain = ['aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo'];
+        const originalChain = [
+            'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo',
+            // 按 5ms（48kHz 下 240 样本）重切片，使 volume=eval=frame 在 25ms 过渡窗内平稳步进
+            'asetnsamples=n=240:p=0',
+        ];
         for (const segment of args.segments) {
             this.assertRange(segment.startSecond, segment.endSecond, '配音片段');
             this.assertNonNegative(segment.takeDurationSecond, '配音录音时长');
-            originalChain.push(
-                `volume=0.0:enable='between(t,${formatSeconds(segment.startSecond)},${formatSeconds(segment.endSecond)})'`,
-            );
+            const segmentDurationNum = segment.endSecond - segment.startSecond;
+            const fadeSec = Math.min(DUBBING_FADE_SECOND, segmentDurationNum / 4);
+            const startStr = formatSeconds(segment.startSecond);
+            const endStr = formatSeconds(segment.endSecond);
+            if (fadeSec >= 0.001) {
+                const fadeStr = formatSeconds(fadeSec);
+                const fadeEndIn = formatSeconds(segment.startSecond + fadeSec);
+                const fadeStartOut = formatSeconds(segment.endSecond - fadeSec);
+                originalChain.push(
+                    `volume='if(between(t,${startStr},${endStr}),max(0,max((${fadeEndIn}-t)/${fadeStr},(t-${fadeStartOut})/${fadeStr})),1)':eval=frame`,
+                );
+            } else {
+                originalChain.push(
+                    `volume=0.0:enable='between(t,${startStr},${endStr})'`,
+                );
+            }
         }
         filters.push(`[0:a]${originalChain.join(',')}[base]`);
 
@@ -422,8 +446,15 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
                 'pan=stereo|c0=c0|c1=c0',
                 ...this.buildTakeTempoFilters(segment),
             ];
-            const segmentDuration = formatSeconds(segment.endSecond - segment.startSecond);
+            const segmentDurationNum = segment.endSecond - segment.startSecond;
+            const segmentDuration = formatSeconds(segmentDurationNum);
             chain.push(`apad=whole_dur=${segmentDuration}`, `atrim=start=0:end=${segmentDuration}`, 'asetpts=PTS-STARTPTS');
+            const fadeSec = Math.min(DUBBING_FADE_SECOND, segmentDurationNum / 4);
+            if (fadeSec >= 0.001) {
+                const fadeStr = formatSeconds(fadeSec);
+                const fadeOutStart = formatSeconds(segmentDurationNum - fadeSec);
+                chain.push(`afade=t=in:st=0:d=${fadeStr}`, `afade=t=out:st=${fadeOutStart}:d=${fadeStr}`);
+            }
             const delayMs = Math.round(segment.startSecond * 1000);
             chain.push(`adelay=${delayMs}|${delayMs}`);
             filters.push(`[${position + 1}:a]${chain.join(',')}[take${position}]`);

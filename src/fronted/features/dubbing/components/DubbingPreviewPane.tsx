@@ -21,6 +21,7 @@ import UrlUtil from '@/common/utils/UrlUtil';
 import { dubbingApi } from '@/fronted/features/player/dubbing/dubbingApi';
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
+import { usePlayer } from '@/fronted/features/player/playerStore';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import VideoPlayerShortcut from '@/fronted/features/video-learning/components/VideoPlayerShortcut';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
@@ -157,6 +158,7 @@ export default function DubbingPreviewPane({
     const stopTakeAudio = useCallback(() => {
         if (audioRef.current) {
             audioRef.current.onended = null;
+            audioRef.current.onerror = null;
             audioRef.current.pause();
             audioRef.current = null;
         }
@@ -207,6 +209,7 @@ export default function DubbingPreviewPane({
             cancelled = true;
             if (audioRef.current) {
                 audioRef.current.onended = null;
+                audioRef.current.onerror = null;
                 audioRef.current.pause();
                 audioRef.current = null;
             }
@@ -238,6 +241,7 @@ export default function DubbingPreviewPane({
             }
             if (audioRef.current && playingTakeIndex === null) {
                 audioRef.current.onended = null;
+                audioRef.current.onerror = null;
                 audioRef.current.pause();
                 audioRef.current = null;
             }
@@ -252,6 +256,7 @@ export default function DubbingPreviewPane({
             }
             if (audioRef.current) {
                 audioRef.current.onended = null;
+                audioRef.current.onerror = null;
                 audioRef.current.pause();
                 audioRef.current = null;
             }
@@ -269,14 +274,23 @@ export default function DubbingPreviewPane({
 
         if (audioRef.current) {
             audioRef.current.onended = null;
+            audioRef.current.onerror = null;
             audioRef.current.pause();
             audioRef.current = null;
         }
 
         const audio = new Audio(UrlUtil.toUrl(record.take.filePath));
-        audio.volume = 0.9;
+        const { volume, muted } = usePlayer.getState();
+        audio.volume = volume;
+        audio.muted = muted;
         audio.playbackRate = getSpeedInfo(record.take.durationSec, currentSentence).speedFactor;
         audio.onended = () => {
+            if (audioRef.current === audio) {
+                audioRef.current = null;
+            }
+        };
+        audio.onerror = () => {
+            logger.error('配音替换音轨加载失败', { sentenceIndex: currentSentence.index });
             if (audioRef.current === audio) {
                 audioRef.current = null;
             }
@@ -434,10 +448,19 @@ export default function DubbingPreviewPane({
         playerActions.pause();
 
         const audio = new Audio(UrlUtil.toUrl(record.take.filePath));
-        audio.volume = 0.9;
+        const { volume, muted } = usePlayer.getState();
+        audio.volume = volume;
+        audio.muted = muted;
         audio.onended = () => {
             setPlayingTakeIndex(null);
             audioRef.current = null;
+        };
+        audio.onerror = () => {
+            logger.error('试听配音加载失败', { sentenceIndex: record.index });
+            setPlayingTakeIndex(null);
+            if (audioRef.current === audio) {
+                audioRef.current = null;
+            }
         };
         audioRef.current = audio;
         setPlayingTakeIndex(record.index);

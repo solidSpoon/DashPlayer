@@ -373,12 +373,13 @@ export function useDubbingRecorder(): DubbingRecorderControls {
         }
 
         try {
-            // 显式关闭 Chromium 默认开启的回声消除/降噪/自动增益：录音时视频已暂停、
-            // 没有回声可消，而回声消除器在有声输出刚停止的瞬间启动自适应会产生一记
-            // 比原声还响、随滤波器收敛指数衰减的开场爆音（原始 webm 实测确诊）；
-            // 配音要的是麦克风原始输入
+            // 显式关闭浏览器实时语音处理（回声消除/降噪/自动增益）：
+            // 录音时视频已暂停无回声可消，回声消除反易打出一记开场爆音，实时降噪/自动增益也会
+            // 损失英文轻辅音细节或造成句首音量抽吸；降噪高通与响度归一化统一交由后端 FFmpeg 处理。
+            // 显式要求单声道采集，避免立体声麦引入无意义的声道倍增。
             mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({
                 audio: {
+                    channelCount: 1,
                     echoCancellation: false,
                     noiseSuppression: false,
                     autoGainControl: false,
@@ -417,7 +418,10 @@ export function useDubbingRecorder(): DubbingRecorderControls {
         const mimeType = pickMimeType();
         const mediaRecorder = new MediaRecorder(
             mediaStreamRef.current,
-            mimeType ? { mimeType } : undefined,
+            {
+                ...(mimeType ? { mimeType } : {}),
+                audioBitsPerSecond: 128000,
+            },
         );
         mediaRecorderRef.current = mediaRecorder;
         useDubbing.getState().beginRecording(currentSentence.index);
