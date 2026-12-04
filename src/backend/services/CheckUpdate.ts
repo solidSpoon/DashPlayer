@@ -123,13 +123,18 @@ const doCheckUpdate = async (): Promise<UpdateCheckResult> => {
         }
 
         const rateLimited = status === 403 || status === 429;
-        // 限流/网络失败均为可恢复的预期失败，按 warn 记录并带上 status/耗时便于归因。
-        logger.warn(rateLimited ? 'github latest release rate limited' : 'failed to fetch latest release', {
+        const payload = {
             status,
             url: `${RELEASES_BASE_URL}/latest`,
             costMs: Date.now() - latestRequestStart,
             error: err instanceof Error ? err.message : String(err),
-        });
+        };
+        // 限流属于匿名配额正常触发（后续已延长缓存退避），记 info 避免制造告警噪声；其余网络失败保留 warn。
+        if (rateLimited) {
+            logger.info('github latest release rate limited', payload);
+        } else {
+            logger.warn('failed to fetch latest release', payload);
+        }
         cache = {
             status: 'error',
             releases: [],

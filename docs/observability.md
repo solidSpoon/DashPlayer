@@ -10,10 +10,10 @@
   - macOS 开发：`~/Library/Application Support/DashPlayer/logs-dev/`
   - macOS 生产：`~/Library/Application Support/DashPlayer/logs/`
 - 文件名 `main-YYYY-MM-DD.jsonl`，按**本地日期**切分；记录内部时间戳一律 UTC ISO 8601，两者不要混淆。
-- 单文件超过 **4 MiB** 即归档为 `main-YYYY-MM-DD.<seq>.jsonl`（`seq` 从 1 递增到第一个空位）。归档用序号而不是默认的固定 `.old`，因为固定名会在同日第二次轮转时**覆盖上一份证据**。
-- 落盘、轮转与预算清理都由 `simple-logger` 自己实现（同步 `appendFileSync` + 同进程内序号重命名），不依赖任何第三方日志库，因此"什么时候归档、归档会不会丢证据"完全由本项目语义决定。每次归档当场补记一条 `module: logger-rotate` 的 `log archived`（含 `archivedPath`、`bytes`）；落盘本身失败时不抛给业务，恢复成功后补记 `log write failed`（含 `error` 与累计 `failedCount`）——日志系统自身的故障也必须有证据。
-- 清理策略：保留 14 天；同时整个目录预算 **128 MiB**，超预算时按修改时间升序删除已归档文件，**当天正在写入的文件永不删除**。进程启动 60 秒后先跑一次，之后每 24 小时跑一次（`initLogMaintenance`）。
-- renderer 进程没有独立日志文件：它经 `preload` 的 `dpLogger.write` 发 `dp-log/write` 送到 main 统一落盘。该投递若失败（preload 未挂载、通道不可用），会直接在浏览器控制台打 `[dp-log] renderer log write failed`，不会静默断链——排查 renderer"日志为什么没落盘"时先看 DevTools。
+- 单文件超过 **4 MiB** 即归档为 `main-YYYY-MM-DD.<seq>.jsonl`（`seq` 从目录内当前最大序号 `+ 1` 单调递增）。归档用单调递增序号而不是固定 `.old` 或空位回填，既避免覆盖上一份证据，也防止旧归档被删后出现“时间线乱序”。
+- 落盘、轮转与预算清理都由 `file-sink` + `simple-logger` 自己实现（同步 `appendFileSync` + 同进程内序号重命名），不依赖任何第三方日志库，因此"什么时候归档、归档会不会丢证据"完全由本项目语义决定。每次归档当场补记一条 `module: logger-rotate` 的 `log archived`（含 `archivedPath`、`bytes`）并立即计入新文件字节数；落盘本身失败时不抛给业务，恢复成功后补记 `log write failed`（含 `error` 与累计 `failedCount`）——日志系统自身的故障也必须有证据。
+- 清理策略：保留 14 天；同时整个目录预算 **128 MiB**，超预算时按修改时间升序删除已归档文件，**当天正在写入的文件永不删除**。除进程启动 60 秒后及每 24 小时的定期清理（`initLogMaintenance`）外，**每次归档轮转后也会节流触发预算检查**（默认合并间隔 2 秒），防止突发刷屏在后台瞬间打爆磁盘。
+- renderer 进程没有独立日志文件：它经 `preload` 的 `dpLogger.write` 发 `dp-log/write` 送到 main 统一落盘；发送前先在渲染端做轻量清洗（`sanitizeLogData`），确保 DOM 元素、函数、Proxy 等不可结构化克隆对象不会抛 `DataCloneError` 丢掉异常现场。若通道投递失败（preload 未挂载、通道不可用），会直接在浏览器控制台打 `[dp-log] renderer log write failed`；main 端收到非法日志级别也会显式记一条 `module: RendererLogIpc` 的 `invalid renderer log event` 告警，不会静默吞掉。
 
 排查前先看目录状态：
 
@@ -42,11 +42,14 @@ du -sh "$HOME/Library/Application Support/DashPlayer/logs-dev"
 | `traceId` | 单次 IPC 调用链 | 由 preload 生成、main 在 IPC 边界写入异步上下文，自动贯穿，无需显式传 |
 | `data` | 已脱敏裁剪的结构化上下文 | |
 
-`data` 的自动约束（`sanitizeValue`）：
+`data` 的自动约束（`sanitizeLogData`）：
 
-- 递归深度 ≤ 5，对象键数 ≤ 50（超出记 `__truncatedKeys`），数组长度 ≤ 50（超出追加 `"[Truncated N items]"`）；
+- 递归深度 ≤ 5，对象键数 ≤ 50（超出记 `__truncatedKeys`），数组/集合长度 ≤ 50（超出追加 `"[Truncated N items]"`）；`Map`/`Set` 结构化保留，`ArrayBuffer`/TypedArray 折叠为 `{ __summary: 'Binary', type, bytes }`，DOM/宿主对象折叠为可读占位文本；
+- **单条 `data` 序列化后硬上限 16 KiB**：超出时压缩为 `{ __truncated: true, originalBytes, ...preservedFields, preview }`，优先保留 `job`/`path`/`durationMs`/`exitCode`/`pid`/`channel`/`reason`/`error`/`stderrTail` 等排障关键字段，杜绝单行巨大对象撑爆轮转；
 - **字符串超过 4000 字符是"保头丢尾"**，而 ffmpeg/sherpa 的致命错误恰恰在输出末尾；
-- `Error` 序列化为 `{ name, message, stack, cause }`，若错误对象自带 `statusCode`/`responseBody`（AI SDK 等第三方错误的 upstream 证据）会一并保留；命中敏感键名的值替换为 `***`。
+- 共享对象引用（DAG）在离开节点时释放标记，仅真正成环的对象才记为 `[Circular]`；
+- `Error` 序列化为 `{ name, message, stack, cause }`，并保留 `code`（Node 系统错误码）以及 `statusCode`/`responseBody`（AI SDK 等第三方错误的 upstream 证据）；
+- 路径感知脱敏：密钥类字段（`apiKey`/`secret`/`token`/`password` 等）始终掩码为 `***`，普通 `key` 仅在祖先路径命中凭据命名空间（如 `openai`/`apiKeys`/`credential`）时掩码，避免误杀 `store-update.key` 等业务字段；字符串值同时掩码 `sk-`、`Bearer `、URL 内嵌账号密码（`user:pass@`）及敏感 query 参数。
 
 由此得出一条硬约束：**可能很长的文本必须以"行数组"入 `data`**，例如 `stderrTail: string[]`。这样尾部关键行是若干独立短字段，不会被整体截断。
 
@@ -80,7 +83,7 @@ preload 每次 `invoke` 生成一个 trace id，main 在 `registerRoute` 边界�
 
 | module | process | 负责什么 |
 |---|---|---|
-| `ipc` | main | 每条 IPC 的 `ipc request started/completed/cancelled/failed`，含 `path`、`durationMs`、`result`/`error` |
+| `ipc` | main | 每条 IPC 的 `ipc request started/completed/cancelled/failed`，含 `path`、`durationMs`；入参/返回值默认 ≤ 1 KiB 原样落盘，超出自动折叠为 `__summary` 结构摘要（保留数组真实长度与对象顶层状态字段）；凭据与高频路由按 `IPC_LOG_POLICIES` 降噪，失败/取消时自动附带允许记录的入参摘要与完整 `error` |
 | `MainStartup` | main | `app ready`（含 `runtimeVersions`）、`gpu feature status` |
 | `WindowPort` | main | 首页窗口模式收尾：`home window mode applied`（含 `locked`：是否锁死设计尺寸；`reason`：`size-stable` 锁死、`size-imposed`/`late-resize` 表示几何由窗口管理器主导、已让路；`size`：判定时的窗口尺寸） |
 | `ProcessWatchdog` | main | 崩溃/白屏/卡死类进程事件（见第 5 节） |
