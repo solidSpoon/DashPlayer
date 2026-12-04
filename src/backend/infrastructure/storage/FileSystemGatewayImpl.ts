@@ -69,6 +69,19 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
     }
 
     /**
+     * 获取普通文件最后修改时间戳。
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    public async getFileMtimeMs(filePath: string): Promise<number> {
+        const stat = await fs.stat(filePath);
+        if (!stat.isFile()) {
+            throw new Error(`目标路径不是文件：${filePath}`);
+        }
+        return stat.mtimeMs;
+    }
+
+    /**
      * 读取文本文件，并根据文件内容识别常见字符编码。
      * @param filePath 文件绝对路径。
      * @returns 解码后的文件文本。

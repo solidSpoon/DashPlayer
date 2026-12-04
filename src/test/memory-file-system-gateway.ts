@@ -14,6 +14,8 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
     public readonly binaryFiles = new Map<string, Buffer>();
     /** 已存在的目录集合。 */
     public readonly directories = new Set<string>();
+    /** 文件路径到最后修改时间戳（毫秒）的映射。 */
+    public readonly fileMtimes = new Map<string, number>();
 
     private normalize(targetPath: string): string {
         return path.normalize(targetPath);
@@ -63,11 +65,29 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      * @returns 文件大小，单位为字节。
      */
     public async getFileSize(filePath: string): Promise<number> {
-        const content = this.files.get(this.normalize(filePath));
+        const normalized = this.normalize(filePath);
+        const binary = this.binaryFiles.get(normalized);
+        if (binary !== undefined) {
+            return binary.length;
+        }
+        const content = this.files.get(normalized);
         if (content === undefined) {
             throw this.missingPathError(filePath);
         }
         return content.length;
+    }
+
+    /**
+     * 获取普通文件最后修改时间戳；未显式设置时返回 0 保持确定性。
+     * @param filePath 文件绝对路径。
+     * @returns 最后修改时间戳，单位为毫秒。
+     */
+    public async getFileMtimeMs(filePath: string): Promise<number> {
+        const normalized = this.normalize(filePath);
+        if (!this.files.has(normalized) && !this.binaryFiles.has(normalized)) {
+            throw this.missingPathError(filePath);
+        }
+        return this.fileMtimes.get(normalized) ?? 0;
     }
 
     /**
@@ -145,11 +165,19 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      * @param targetPath 目标文件绝对路径。
      */
     public async copyFile(sourcePath: string, targetPath: string): Promise<void> {
-        const content = this.files.get(this.normalize(sourcePath));
+        const normalizedSource = this.normalize(sourcePath);
+        const normalizedTarget = this.normalize(targetPath);
+        const content = this.files.get(normalizedSource);
         if (content === undefined) {
             throw this.missingPathError(sourcePath);
         }
-        this.files.set(this.normalize(targetPath), content);
+        this.files.set(normalizedTarget, content);
+        const sourceMtime = this.fileMtimes.get(normalizedSource);
+        if (sourceMtime !== undefined) {
+            this.fileMtimes.set(normalizedTarget, sourceMtime);
+        } else {
+            this.fileMtimes.delete(normalizedTarget);
+        }
     }
 
     /**
@@ -158,8 +186,10 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      * @param content 待写入的文本内容。
      */
     public async writeTextFile(filePath: string, content: string): Promise<void> {
-        this.files.set(this.normalize(filePath), content);
-        this.binaryFiles.delete(this.normalize(filePath));
+        const normalized = this.normalize(filePath);
+        this.files.set(normalized, content);
+        this.binaryFiles.delete(normalized);
+        this.fileMtimes.set(normalized, Date.now());
     }
 
     /**
@@ -168,7 +198,9 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      * @param data 待写入的字节内容。
      */
     public async writeBinaryFile(filePath: string, data: Uint8Array): Promise<void> {
-        this.binaryFiles.set(this.normalize(filePath), Buffer.from(data));
+        const normalized = this.normalize(filePath);
+        this.binaryFiles.set(normalized, Buffer.from(data));
+        this.fileMtimes.set(normalized, Date.now());
     }
 
     /**
@@ -188,6 +220,11 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
                     const content = this.files.get(filePath)!;
                     this.files.delete(filePath);
                     this.files.set(normalizedTarget + filePath.slice(normalizedSource.length), content);
+                    const mtime = this.fileMtimes.get(filePath);
+                    if (mtime !== undefined) {
+                        this.fileMtimes.delete(filePath);
+                        this.fileMtimes.set(normalizedTarget + filePath.slice(normalizedSource.length), mtime);
+                    }
                 }
             }
             for (const childPath of [...this.directories]) {
@@ -205,6 +242,13 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
         }
         this.files.delete(normalizedSource);
         this.files.set(normalizedTarget, content);
+        const mtime = this.fileMtimes.get(normalizedSource);
+        this.fileMtimes.delete(normalizedSource);
+        if (mtime !== undefined) {
+            this.fileMtimes.set(normalizedTarget, mtime);
+        } else {
+            this.fileMtimes.delete(normalizedTarget);
+        }
     }
 
     /**
@@ -212,8 +256,10 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      * @param filePath 待删除的文件绝对路径。
      */
     public async removeFileIfExists(filePath: string): Promise<void> {
-        this.files.delete(this.normalize(filePath));
-        this.binaryFiles.delete(this.normalize(filePath));
+        const normalized = this.normalize(filePath);
+        this.files.delete(normalized);
+        this.binaryFiles.delete(normalized);
+        this.fileMtimes.delete(normalized);
     }
 
     /**
@@ -226,6 +272,13 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
         for (const filePath of [...this.files.keys()]) {
             if (filePath === dirPath || filePath.startsWith(dirPath + path.sep)) {
                 this.files.delete(filePath);
+                this.fileMtimes.delete(filePath);
+            }
+        }
+        for (const filePath of [...this.binaryFiles.keys()]) {
+            if (filePath === dirPath || filePath.startsWith(dirPath + path.sep)) {
+                this.binaryFiles.delete(filePath);
+                this.fileMtimes.delete(filePath);
             }
         }
         for (const childPath of [...this.directories]) {

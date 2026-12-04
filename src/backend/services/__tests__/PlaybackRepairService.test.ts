@@ -357,4 +357,24 @@ describe('播放修复用例服务', () => {
             error: '应用重启导致修复中断',
         });
     });
+
+    it('源文件比已有修复产物更新时，诊断不再视为已修复并重新生成覆盖旧产物', async () => {
+        fsGateway.files.set(OUTPUT, 'old-repaired'.repeat(100));
+        fsGateway.fileMtimes.set(OUTPUT, 1_000);
+        fsGateway.fileMtimes.set(SOURCE, 2_000);
+
+        const diagnosis = await service.diagnose(SOURCE);
+        expect(diagnosis.needsRepair).toBe(true);
+
+        const started = await service.startRepair({ filePath: SOURCE });
+        expect(started.started).toBe(true);
+
+        await vi.waitFor(async () => {
+            expect(await repairTaskRepository.findByFilePath(SOURCE)).toMatchObject({
+                status: RepairTaskState.DONE,
+            });
+        });
+        expect(ffmpeg.repair).toHaveBeenCalledTimes(1);
+        expect(fsGateway.files.get(OUTPUT)).toBe('y'.repeat(2048));
+    });
 });
