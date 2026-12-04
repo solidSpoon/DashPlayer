@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.24.0](https://github.com/solidSpoon/DashPlayer/compare/v6.23.0...v6.24.0) (2026-12-04)
+
+
+### Features
+
+* **player:** 新增播完本句进下一句快捷键与界面提示 ([0d3f9ac](https://github.com/solidSpoon/DashPlayer/commit/0d3f9acd4447e4090c695621d60706bba4e17577))
+* **player:** 新增播完本句进下一句快捷键与界面提示 ([89f7240](https://github.com/solidSpoon/DashPlayer/commit/89f7240ada8bf2ce69efe86c2ded1af6c2ddbc32))
+* **player:** 新增精听实时音频优化功能 ([f0f1e4a](https://github.com/solidSpoon/DashPlayer/commit/f0f1e4a8c3709f7249067c7d2edbeac5a90cb241))
+* **player:** 新增精听实时音频优化功能 ([2a89fd1](https://github.com/solidSpoon/DashPlayer/commit/2a89fd11c9b666291deaef3bf267c8eb5a998d88))
+
+
+### Bug Fixes
+
+* **ai:** 优化本地模型资源占用与空闲释放并区分队列取消语义 ([7d7af7d](https://github.com/solidSpoon/DashPlayer/commit/7d7af7d7114ab7f2a440ccb8e2ff13635fbc4f3c))
+* **download:** 进入下载页默认展示新建下载界面 ([723173f](https://github.com/solidSpoon/DashPlayer/commit/723173f35155b8bbfac787e6d64ae87ede04ce63))
+* **dubbing:** 优化配音录音音频处理、混音淡入淡出与试听音量同步 ([9d753f4](https://github.com/solidSpoon/DashPlayer/commit/9d753f4dd65f8852c77b1c74ca8e3fa216e7bcf1))
+* **dubbing:** 优化配音录音音频处理、混音淡入淡出与试听音量同步 ([1d6d398](https://github.com/solidSpoon/DashPlayer/commit/1d6d3984599c50a3cab8b1edf720edbb0cb9c9cf))
+* **favourite:** 修复离开再返回收藏页继续播放问题并优化页面结构 ([97acef2](https://github.com/solidSpoon/DashPlayer/commit/97acef27f62c744fcd2dc11830ef8b91b67d6a91))
+* **i18n:** 修正单句循环与单句重播的快捷键文案与提示错位 ([3d593f8](https://github.com/solidSpoon/DashPlayer/commit/3d593f8435c6b9df29efeb7b2b9190f8b4fbecf8))
+* **log:** 重构日志脱敏、轮转预算与 IPC 摘要策略以提升信噪比 ([96e0c97](https://github.com/solidSpoon/DashPlayer/commit/96e0c97c9653f7b80ae3f3db15cfb45baac9dd39))
+* **log:** 重构日志脱敏、轮转预算与 IPC 摘要策略以提升信噪比 ([27815d2](https://github.com/solidSpoon/DashPlayer/commit/27815d26568d5894d6c78bb30272f3dbcca6f4ed))
+* **player:** 修复侧边字幕合并卡片视觉色差与重复当前句跳转问题 ([7624ccb](https://github.com/solidSpoon/DashPlayer/commit/7624ccbee2b9d2a3fe3e8ae3cb25b36bf45862f8))
+* **player:** 修复侧边字幕合并卡片色差与边框缺口并移除句间分割线 ([9b6745a](https://github.com/solidSpoon/DashPlayer/commit/9b6745a0c5453307d140dacf1bb35443634f828d))
+* **player:** 修复存在合并选区时重复当前句误跳回合并组的问题 ([f6a7d4b](https://github.com/solidSpoon/DashPlayer/commit/f6a7d4bf3063509a9e73f531d769c9a4b8755ed8))
+* **player:** 修复拖动进度条后切句异常与进度条冻结问题 ([7e1618b](https://github.com/solidSpoon/DashPlayer/commit/7e1618b774bc2098723ae87329ba8a143adac82d))
+* **player:** 修复拖动进度条后切句异常与进度条冻结问题 ([a994c4a](https://github.com/solidSpoon/DashPlayer/commit/a994c4a19c2c14d182406ff6cbac8eb93cb94bc7))
+* **repair:** 源文件更新后不再优先使用过期的 HTML5 修复产物 ([b50a1aa](https://github.com/solidSpoon/DashPlayer/commit/b50a1aab85beeb26474ffdf5a4316931dd36304f))
+* 修复 [#245](https://github.com/solidSpoon/DashPlayer/issues/245) 遗留问题并优化本地模型性能与调度策略 ([58f6f12](https://github.com/solidSpoon/DashPlayer/commit/58f6f12d985ae106f7892863b9e2c48af4c4c0d4))
+* 修复收藏片段页切回继续播放与下载页默认新建界面 ([a11e122](https://github.com/solidSpoon/DashPlayer/commit/a11e12241a450f1cf1c5eec7cea538a79c3d24e1))
+
 ## [6.23.0](https://github.com/solidSpoon/DashPlayer/compare/v6.22.1...v6.23.0) (2026-11-29)
 
 
