@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
 import VolumeSlider from '../VolumeSlider';
@@ -7,7 +7,6 @@ import { Slider } from '@/fronted/components/ui/slider';
 import { cn } from '@/fronted/lib/utils';
 import useLayout from '@/fronted/hooks/useLayout';
 import TimeUtil from '@/common/utils/TimeUtil';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
@@ -25,8 +24,7 @@ import {
     CONTROL_BAR_ZONE_PX,
 } from '@/fronted/features/player/components/controlBarZone';
 import { useHardsubMaskBarAdjust } from '@/fronted/features/player/components/hardsubMaskBarLayout';
-
-const logger = getRendererLogger('PlaybackControlBar');
+import { usePlaybackProgress } from '@/fronted/features/player/components/usePlaybackProgress';
 
 export interface PlaybackControlBarProps {
     className?: string;
@@ -38,14 +36,12 @@ const PlaybackControlBar = ({
     onTimeChange
 }: PlaybackControlBarProps) => {
     const {
-        playTime,
         duration,
         volume,
         playbackRate,
         muted
     } = usePlayerState(
         (state) => ({
-            playTime: state.internal.exactPlayTime,
             duration: state.duration,
             volume: state.volume,
             playbackRate: state.playbackRate,
@@ -68,19 +64,16 @@ const PlaybackControlBar = ({
     const [mouseOverOut, setMouseOverOut] = useState<boolean>(false);
     // 训练模式/字幕轨道菜单或训练参数弹窗展开期间钉住控制条：鼠标移向菜单会先离开本条区域
     const [menuOpen, setMenuOpen] = useState<boolean>(false);
-    const [currentValue, setCurrentValue] = useState(0);
-    const currentValueUpdateTime = useRef<number>(0);
-    const [selecting, setSelecting] = useState(false);
     const mouseOverTimeout = useRef<number[]>([0]);
+    const { displayValue, sliderProps } = usePlaybackProgress({
+        onCommit: (next) => {
+            onTimeChange?.(next);
+            playerActions.setAutoPause(false);
+            playerActions.setSingleRepeat(false);
+        },
+    });
     // 本条是否该显形：钉住/鼠标在条上/菜单展开才算「想显示」，且鼠标压到贴片上时要让位
     const barVisible = (mouseOverOut || menuOpen || pinned) && !maskAdjust.hiddenByMask;
-
-    useEffect(() => {
-        if (selecting || Date.now() - currentValueUpdateTime.current < 500) {
-            return;
-        }
-        setCurrentValue(playTime);
-    }, [playTime, duration, selecting]);
 
     const onMouseLeave = () => {
         while (mouseOverTimeout.current.length > 0) {
@@ -142,29 +135,15 @@ const PlaybackControlBar = ({
                         min={0}
                         step={0.1}
                         disabled={duration <= 0}
-                        value={[Math.min(Math.max(0, currentValue), Math.max(duration, 0.1))]}
-                        onValueChange={(value) => {
-                            const [next] = value;
-                            logger.debug('time slider changing', { next });
-                            setCurrentValue(next);
-                            setSelecting(true);
-                        }}
-                        onValueCommit={(value) => {
-                            const [next] = value;
-                            currentValueUpdateTime.current = Date.now();
-                            setCurrentValue(next);
-                            onTimeChange?.(next);
-                            playerActions.setAutoPause(false);
-                            playerActions.setSingleRepeat(false);
-                            setSelecting(false);
-                        }}
+                        value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
+                        {...sliderProps}
                     />
                     <div className="w-full flex justify-between items-center">
                         <div className="flex gap-2 items-center">
                             {/* 上一句 / 播放暂停 / 下一句：与全屏控制条共用同一份控件 */}
                             <PlaybackNavControls />
                             <div className="h-full flex items-center font-mono text-xs text-white/80 tabular-nums">
-                                <span>{TimeUtil.secondToTimeStr(currentValue)}</span>
+                                <span>{TimeUtil.secondToTimeStr(displayValue)}</span>
                                 {/* lg 以下只留当前时间：总时长在窄窗里是纯装饰，却要为它挤掉最右的图标 */}
                                 <span className="hidden lg:inline-flex items-center">
                                     <span className="mx-1.5 text-white/40">/</span>
