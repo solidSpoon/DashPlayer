@@ -3,7 +3,10 @@ import { create } from 'zustand';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayer } from '@/fronted/features/player/playerStore';
+import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { resumePlaybackFromSentenceStart } from './dubbingPlayback';
+
+const logger = getRendererLogger('dubbingTakePlayer');
 
 /**
  * 试听/回放状态：正在播的句子序号与倒计时圆环的剩余比例。
@@ -53,6 +56,7 @@ export function stopTake(): boolean {
         return false;
     }
     current.audio.onended = null;
+    current.audio.onerror = null;
     current.audio.pause();
     session = null;
     useDubbingTakePlayer.setState({ playingIndex: null, progress: 1 });
@@ -88,10 +92,16 @@ export function playTake(index: number, filePath: string, wasPlayingBefore?: boo
         playerActions.pause();
     }
     const audio = new Audio(UrlUtil.toUrl(filePath));
-    audio.volume = 0.9;
+    const { volume, muted } = usePlayer.getState();
+    audio.volume = volume;
+    audio.muted = muted;
     session = { index, audio, wasPlayingBefore: resumeWhenDone };
     audio.onended = () => {
         resumePlaybackFromSentenceStart(stopTake());
+    };
+    audio.onerror = () => {
+        logger.error('试听配音加载失败', { index, filePath });
+        stopTake();
     };
     useDubbingTakePlayer.setState({ playingIndex: index, progress: 1 });
     const tick = (): void => {
@@ -108,5 +118,8 @@ export function playTake(index: number, filePath: string, wasPlayingBefore?: boo
         rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
-    void audio.play();
+    void audio.play().catch((error) => {
+        logger.error('试听配音播放失败', { index, filePath, error });
+        stopTake();
+    });
 }
