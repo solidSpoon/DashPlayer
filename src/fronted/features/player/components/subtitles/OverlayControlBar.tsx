@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
 import VolumeSlider from '../VolumeSlider';
@@ -8,7 +8,6 @@ import useLayout from '@/fronted/hooks/useLayout';
 import FullscreenToggleButton from './FullscreenToggleButton';
 import ControlBarPinButton from './ControlBarPinButton';
 import TimeUtil from '@/common/utils/TimeUtil';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { cn } from '@/fronted/lib/utils';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
@@ -24,6 +23,7 @@ import {
     FULLSCREEN_CONTROL_BAR_ZONE_PX,
 } from '@/fronted/features/player/components/controlBarZone';
 import { useHardsubMaskBarAdjust } from '@/fronted/features/player/components/hardsubMaskBarLayout';
+import { usePlaybackProgress } from '@/fronted/features/player/components/usePlaybackProgress';
 
 export interface OverlayControlBarProps {
     className?: string;
@@ -34,16 +34,13 @@ const OverlayControlBar = ({
     className,
     onTimeChange
 }: OverlayControlBarProps) => {
-    const logger = getRendererLogger('OverlayControlBar');
     const {
-        playTime,
         duration,
         volume,
         playbackRate,
         muted
     } = usePlayerState(
         (state) => ({
-            playTime: state.internal.exactPlayTime,
             duration: state.duration,
             volume: state.volume,
             playbackRate: state.playbackRate,
@@ -55,16 +52,13 @@ const OverlayControlBar = ({
     const [mouseOver, setMouseOver] = useState<boolean>(false);
     // 训练模式/字幕轨道菜单或训练参数弹窗展开期间钉住控制条：鼠标移向菜单会先离开本条区域
     const [menuOpen, setMenuOpen] = useState<boolean>(false);
-    const [currentValue, setCurrentValue] = useState(0);
-    const currentValueUpdateTime = useRef<number>(0);
-    const [selecting, setSelecting] = useState(false);
-
-    useEffect(() => {
-        if (selecting || Date.now() - currentValueUpdateTime.current < 500) {
-            return;
-        }
-        setCurrentValue(playTime);
-    }, [playTime, duration, selecting]);
+    const { displayValue, sliderProps } = usePlaybackProgress({
+        onCommit: (next) => {
+            onTimeChange?.(next);
+            playerActions.setAutoPause(false);
+            playerActions.setSingleRepeat(false);
+        },
+    });
 
     const fullScreen = useLayout((s) => s.fullScreen);
     const changeFullScreen = useLayout((s) => s.changeFullScreen);
@@ -111,7 +105,7 @@ const OverlayControlBar = ({
                         {/* 上一句 / 播放暂停 / 下一句：与普通控制条共用同一份控件 */}
                         <PlaybackNavControls />
                         <div className="h-full flex items-center font-mono text-xs text-white/80 tabular-nums shrink-0">
-                            <span>{TimeUtil.secondToTimeStr(currentValue)}</span>
+                            <span>{TimeUtil.secondToTimeStr(displayValue)}</span>
                             {/* lg 以下只留当前时间：与普通控制条一致，窄窗里先让位给右侧按钮 */}
                             <span className="hidden lg:inline-flex items-center">
                                 <span className="mx-1 text-white/40">/</span>
@@ -126,23 +120,8 @@ const OverlayControlBar = ({
                             min={0}
                             step={0.1}
                             disabled={duration <= 0}
-                            value={[Math.min(Math.max(0, currentValue), Math.max(duration, 0.1))]}
-                            onValueChange={(value) => {
-                                const [next] = value;
-                                logger.debug('Time slider value changed', { value: next });
-                                setCurrentValue(next);
-                                setSelecting(true);
-                                playerActions.pause();
-                            }}
-                            onValueCommit={(value) => {
-                                const [next] = value;
-                                currentValueUpdateTime.current = Date.now();
-                                setCurrentValue(next);
-                                onTimeChange?.(next);
-                                playerActions.setAutoPause(false);
-                                playerActions.setSingleRepeat(false);
-                                setSelecting(false);
-                            }}
+                            value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
+                            {...sliderProps}
                         />
                     </div>
                     {/* 右侧按钮组：与普通控制条保持同样的间隙收紧策略（xl 以下 gap-1），两条条子不能长得不一样 */}

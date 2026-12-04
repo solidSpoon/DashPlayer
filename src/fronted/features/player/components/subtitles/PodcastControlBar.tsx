@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import VolumeSlider from '../VolumeSlider';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import {cn} from "@/fronted/lib/utils";
@@ -8,7 +8,7 @@ import { Slider } from '@/fronted/components/ui/slider';
 import {Pause, Play} from "lucide-react";
 import {Button} from "@/fronted/components/ui/button";
 import TimeUtil from "@/common/utils/TimeUtil";
-import { getRendererLogger } from '@/fronted/log/simple-logger';
+import { usePlaybackProgress } from '@/fronted/features/player/components/usePlaybackProgress';
 
 export interface PodcastControlBarProps {
     className?: string;
@@ -18,8 +18,6 @@ export interface PodcastControlBarProps {
 const PodcastControlBar = ({
                                  className
                              }: PodcastControlBarProps) => {
-    const logger = getRendererLogger('PodcastControlBar');
-    const playTime = usePlayer((s) => s.internal.exactPlayTime);
     const duration = usePlayer((s) => s.duration);
     const volume = usePlayer((s) => s.volume);
     const setVolume = usePlayer((s) => s.setVolume);
@@ -33,17 +31,13 @@ const PodcastControlBar = ({
     const seekTo = usePlayer((s) => s.seekTo);
     const setAutoPause = usePlayer((s) => s.setAutoPause);
     const setSingleRepeat = usePlayer((s) => s.setSingleRepeat);
-    const [currentValue, setCurrentValue] = useState(0);
-    const currentValueUpdateTime = useRef<number>(0);
-    const [selecting, setSelecting] = useState(false);
-
-    // const currentValueUpdateTime
-    useEffect(() => {
-        if (selecting || Date.now() - currentValueUpdateTime.current < 500) {
-            return;
-        }
-        setCurrentValue(playTime);
-    }, [playTime, duration, selecting]);
+    const { displayValue, sliderProps } = usePlaybackProgress({
+        onCommit: (next) => {
+            seekTo({ time: next });
+            setAutoPause(false);
+            setSingleRepeat(false);
+        },
+    });
 
 
     return (
@@ -56,21 +50,12 @@ const PodcastControlBar = ({
                         trackClassName="bg-zinc-200/70 dark:bg-zinc-800/80"
                         rangeClassName="bg-zinc-400 dark:bg-zinc-500"
                         thumbClassName="border-zinc-400 dark:border-zinc-500 bg-white dark:bg-zinc-900 shadow-sm"
-                        max={duration}
+                        max={Math.max(duration, 0.1)}
                         min={0}
-                        value={[currentValue]}
-                        onValueChange={(value) => {
-                            logger.debug('Viewer time slider value changed', { value });
-                            setCurrentValue(value[0]);
-                            setSelecting(true);
-                            seekTo({ time: value[0] });
-                            setAutoPause(false);
-                            setSingleRepeat(false);
-                        }}
-                        onValueCommit={() => {
-                            currentValueUpdateTime.current = Date.now();
-                            setSelecting(false);
-                        }}
+                        step={0.1}
+                        disabled={duration <= 0}
+                        value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
+                        {...sliderProps}
                     />
                 </div>
 
@@ -96,7 +81,7 @@ const PodcastControlBar = ({
                             )}
                         </Button>
                         <div className="flex items-center font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                            <span className="text-zinc-800 dark:text-zinc-200 font-medium">{TimeUtil.secondToTimeStr(currentValue)}</span>
+                            <span className="text-zinc-800 dark:text-zinc-200 font-medium">{TimeUtil.secondToTimeStr(displayValue)}</span>
                             <span className="mx-1.5 opacity-40">/</span>
                             <span>{TimeUtil.secondToTimeStr(duration)}</span>
                         </div>

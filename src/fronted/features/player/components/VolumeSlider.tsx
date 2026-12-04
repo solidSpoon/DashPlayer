@@ -4,6 +4,7 @@ import { Slider } from '@/fronted/components/ui/slider';
 import { Button } from '@/fronted/components/ui/button';
 import { cn } from '@/fronted/lib/utils';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
+import { blurSliderElement, preventSliderArrowKeys } from '@/fronted/features/player/components/usePlaybackProgress';
 
 export interface VolumeSliderProps {
     volume: number;
@@ -79,6 +80,10 @@ const VolumeSlider = ({
                     max={100}
                     min={0}
                     value={[muted ? 0 : localVolume * 100]}
+                    onKeyDown={preventSliderArrowKeys}
+                    onPointerUp={(e) => blurSliderElement(e.currentTarget)}
+                    onPointerCancel={(e) => blurSliderElement(e.currentTarget)}
+                    onLostPointerCapture={(e) => blurSliderElement(e.currentTarget)}
                     onValueChange={(value) => {
                         const next = value[0] / 100;
                         if (muted && next > 0) {
