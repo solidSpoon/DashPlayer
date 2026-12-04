@@ -46,6 +46,9 @@ implements OpenAiSubtitleBatchTranslator {
         const schema = createSubtitleBatchResultSchema(input.mode);
         const prompt = buildSubtitleBatchPrompt(input, input.style);
 
+        const queueWaitSignal = input.queueSignal
+            ? AbortSignal.any([input.signal, input.queueSignal])
+            : input.signal;
         const result = await concurrency.withRateLimit('gpt', () =>
             generateText({
                 model,
@@ -55,7 +58,7 @@ implements OpenAiSubtitleBatchTranslator {
                 timeout: OPENAI_SUBTITLE_REQUEST_TIMEOUT_MS,
                 abortSignal: input.signal,
             }), {
-            signal: input.signal,
+            signal: queueWaitSignal,
         });
 
         return result.output.items;

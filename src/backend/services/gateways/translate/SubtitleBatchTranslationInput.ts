@@ -37,8 +37,15 @@ export interface SubtitleBatchTranslationInput {
     mode: TranslationMode;
     /** 风格约束文本；由业务层解析保证非空。 */
     style: string;
-    /** 取消信号；跳转或会话释放后的过期请求用它停止。 */
+    /**
+     * 取消信号；强取消信号，仅在关闭窗口或应用退出等强制回收场景下中止在途推理。
+     */
     signal: AbortSignal;
+    /**
+     * 排队取消信号；仅在尚未真正进入模型或网络请求前的等待阶段中止，
+     * 已经开始生成或发出的请求不打断，以免浪费已消耗的算力与 token。
+     */
+    queueSignal?: AbortSignal;
 }
 
 /**

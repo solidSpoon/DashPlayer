@@ -78,6 +78,7 @@ implements LocalSubtitleBatchTranslator {
         const text = await this.localAi.generateText(prompt, input.modelId, input.signal, {
             grammar,
             temperature: LOCAL_TRANSLATION_TEMPERATURE,
+            queueSignal: input.queueSignal,
         });
         let translations: string[];
         try {

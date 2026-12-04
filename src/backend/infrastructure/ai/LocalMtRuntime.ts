@@ -25,6 +25,9 @@ import {
 /** transformers.js 翻译 pipeline 的实例类型。 */
 type MtPipeline = Awaited<ReturnType<typeof pipeline<'translation'>>>;
 
+/** 轻量翻译模型空闲自动释放延迟（15 分钟）。 */
+const IDLE_UNLOAD_MS = 15 * 60 * 1000;
+
 /**
  * 计算本地轻量翻译 ONNX 推理的算子内线程上限。
  *
@@ -39,17 +42,17 @@ function resolveOnnxIntraOpThreads(): number {
 /**
  * 管理轻量翻译模型（OPUS-MT en→zh，ONNX）的安装与推理。
  *
- * 与 LocalAiRuntime 不同，推理经 transformers.js 直接跑在本进程内
- * （onnxruntime-node），无子进程、无空闲卸载需求：会话懒加载后常驻，
- * 内存占用约等于模型体积。同一时间只允许一个下载任务；推理经 localMt
- * 信号量串行，与安装/删除互斥。
+ * 推理经 transformers.js 直接跑在本进程内（onnxruntime-node），禁用线程池忙等自旋；
+ * 会话按需懒加载并在连续空闲 15 分钟后自动释放，支持窗口关闭与退出时显式回收。
+ * 同一时间只允许一个下载任务；推理经 localMt 信号量串行，支持排队期取消，并与安装/删除互斥。
  */
 @injectable()
 export class LocalMtRuntime implements LocalMtService {
     private readonly logger = getMainLogger('LocalMtRuntime');
-    /** 懒加载的翻译 pipeline；加载失败后置空，下次调用重试。 */
+    /** 懒加载的翻译 pipeline；加载失败或释放后置空，下次调用重新加载。 */
     private pipelinePromise: Promise<MtPipeline> | null = null;
     private activeDownload: { task: Promise<void>; abort: AbortController } | null = null;
+    private idleTimer: ReturnType<typeof setTimeout> | null = null;
     private busy = 0;
     private phase: LocalMtStatus['phase'] = 'idle';
     private downloaded = 0;
@@ -267,21 +270,74 @@ export class LocalMtRuntime implements LocalMtService {
         });
     }
 
-    /** 删除模型目录；先取消下载，推理进行中时拒绝。 */
+    /** 删除模型目录；先取消下载，释放原生推理会话后删除文件；推理进行中时拒绝。 */
     public async deleteModel(): Promise<void> {
         if (this.activeDownload) throw new Error('模型正在下载，请先取消下载');
         if (this.busy > 0) throw new Error('轻量翻译模型正在使用，请稍后删除');
         this.busy++;
+        this.clearIdleTimer();
         try {
             await this.cancelDownload();
-            // 等待在途推理结束后再删；新推理因目录缺失而显式报错。
+            // 等待在途推理结束后释放原生 ONNX 会话，再删模型目录。
             await concurrency.withSemaphore('localMt', async () => {
-                this.pipelinePromise = null;
+                await this.disposePipeline();
                 const modelPath = await this.modelPath();
                 await fs.promises.rm(modelPath, { force: true, recursive: true });
                 this.downloadError = null;
             });
         } finally { this.busy--; }
+    }
+
+    /** 释放当前推理会话及原生线程池；加载失败时仅记警告不抛错。 */
+    private async disposePipeline(): Promise<void> {
+        const pending = this.pipelinePromise;
+        this.pipelinePromise = null;
+        if (!pending) return;
+        try {
+            const loaded = await pending;
+            await loaded.dispose();
+            this.logger.info('local mt pipeline unloaded');
+        } catch (error) {
+            this.logger.warn('local mt pipeline dispose failed', { error });
+        }
+    }
+
+    /** 清除空闲卸载计时器。 */
+    private clearIdleTimer(): void {
+        if (this.idleTimer) {
+            clearTimeout(this.idleTimer);
+            this.idleTimer = null;
+        }
+    }
+
+    /** 无在途任务且已加载会话时，武装空闲卸载计时器。 */
+    private armIdleUnloadIfNeeded(): void {
+        if (this.idleTimer || this.busy > 0 || !this.pipelinePromise) return;
+        this.idleTimer = setTimeout(() => {
+            this.idleTimer = null;
+            void this.unload().catch((error) => this.logger.warn('local mt idle unload failed', { error }));
+        }, IDLE_UNLOAD_MS);
+        this.idleTimer.unref();
+    }
+
+    /** 释放当前空闲的轻量翻译推理会话，保留模型下载任务。 */
+    public async unload(): Promise<void> {
+        this.clearIdleTimer();
+        if (!this.pipelinePromise || this.busy > 0) return;
+        await concurrency.withSemaphore('localMt', async () => {
+            if (this.busy === 0) {
+                await this.disposePipeline();
+            }
+        });
+    }
+
+    /** 应用退出时取消下载并释放轻量翻译推理会话。 */
+    public async shutdown(): Promise<void> {
+        this.clearIdleTimer();
+        await this.cancelDownload();
+        await concurrency.withSemaphore('localMt', async () => {
+            await this.disposePipeline();
+        });
     }
 
     /**
@@ -308,6 +364,13 @@ export class LocalMtRuntime implements LocalMtService {
                 session_options: {
                     intraOpNumThreads: resolveOnnxIntraOpThreads(),
                     interOpNumThreads: 1,
+                    // 禁用 ONNX Runtime 线程池忙等自旋，避免推理结束后空闲期仍持续占用 CPU 核心导致发热。
+                    extra: {
+                        session: {
+                            intra_op: { allow_spinning: '0' },
+                            inter_op: { allow_spinning: '0' },
+                        },
+                    },
                 },
             });
             this.logger.info('local mt pipeline loaded', { durationMs: Date.now() - startedAt });
@@ -324,16 +387,19 @@ export class LocalMtRuntime implements LocalMtService {
 
     /**
      * 批量翻译：整批占 localMt 信号量串行，批内逐句顺序推理并限制单次会话线程，
-     * 避免并发提交与全核心打满抢占前台视频解码资源。取消语义是「停止新句子、在途单句跑完」：
-     * 在每句推理前检查取消信号，快速切句时可及时中止尚未开始的句子。
+     * 避免并发提交与全核心打满抢占前台视频解码资源。
+     *
+     * 取消语义采用排队/强取消分离：排队及加载阶段响应 `queueSignal` 与 `signal` 立即出队；
+     * 一旦进入逐句翻译循环，仅响应强取消 `signal`，保证已在翻译的整批跑完落库不浪费算力。
      */
-    public async translateLines(texts: string[], signal?: AbortSignal): Promise<string[]> {
+    public async translateLines(texts: string[], signal?: AbortSignal, queueSignal?: AbortSignal): Promise<string[]> {
         // 批次级超时兜底：单批 5 句正常远低于该上限，超时说明会话异常。
         const combined = AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]);
+        const waitSignal = queueSignal ? AbortSignal.any([combined, queueSignal]) : combined;
         return this.runExclusive(async () => {
-            combined.throwIfAborted();
+            waitSignal.throwIfAborted();
             const translator = await this.ensurePipeline();
-            combined.throwIfAborted();
+            waitSignal.throwIfAborted();
             const startedAt = Date.now();
             const results: string[] = [];
             for (const text of texts) {
@@ -347,16 +413,18 @@ export class LocalMtRuntime implements LocalMtService {
             });
             combined.throwIfAborted();
             return results;
-        });
+        }, waitSignal);
     }
 
-    /** 在 localMt 信号量内执行；占用计数同时拦截删除任务。 */
-    private async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    /** 在 localMt 信号量内执行（支持排队期取消）；占用期间暂停空闲卸载，结束后重新计时。 */
+    private async runExclusive<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
         this.busy++;
+        this.clearIdleTimer();
         try {
-            return await concurrency.withSemaphore('localMt', fn);
+            return await concurrency.withSemaphore('localMt', fn, signal ? { signal } : undefined);
         } finally {
             this.busy--;
+            this.armIdleUnloadIfNeeded();
         }
     }
 }

@@ -37,8 +37,13 @@ export interface SubtitleTranslationBatchRequest<TContext> {
     requeueCount: number;
     /** 当前翻译配置上下文。 */
     context: TContext;
-    /** 用于取消过期请求的信号。 */
+    /** 强取消信号；仅在窗口全部关闭或全局释放时触发，立即中止在途推理。 */
     signal: AbortSignal;
+    /**
+     * 排队取消信号；在会话释放、配置切换或批次离开播放窗口时触发，
+     * 仅中止尚在等待队列中的任务，已经进入模型/网络生成的批次继续执行收尾并写入缓存。
+     */
+    queueSignal: AbortSignal;
 }
 
 /**
@@ -46,7 +51,7 @@ export interface SubtitleTranslationBatchRequest<TContext> {
  */
 export type SubtitleTranslationBatchLifecycleEvent<TContext> = Omit<
     SubtitleTranslationBatchRequest<TContext>,
-    'signal'
+    'signal' | 'queueSignal'
 >;
 
 /**
@@ -137,8 +142,10 @@ interface SubtitleTranslationJob<TContext> {
     requeueCount: number;
     /** 当前任务使用的翻译上下文。 */
     context: TContext;
-    /** 当前执行请求的取消控制器。 */
-    controller?: AbortController;
+    /** 强取消控制器（关窗/全局退出）。 */
+    forceController?: AbortController;
+    /** 排队取消控制器（离窗/切页/换配置）。 */
+    queueController?: AbortController;
 }
 
 /**
@@ -232,7 +239,10 @@ export default class SubtitleTranslationScheduler<TContext> {
             || existing.profileKey !== demand.profileKey
             || existing.rendererSessionId !== demand.rendererSessionId
         ) {
-            // 旧会话被替换后在途批次继续执行完成并写缓存，理由同 release()。
+            // 旧会话被替换时立即清掉待执行队列并软取消还在排队的任务；已在推理中的批次保留收尾写入缓存。
+            if (existing) {
+                this.abortSessionJobs(existing, { force: false });
+            }
             const session = this.createSession(demand, currentIndex);
             this.sessions.set(demand.fileHash, session);
             this.refreshWindow(session);
@@ -251,14 +261,10 @@ export default class SubtitleTranslationScheduler<TContext> {
     }
 
     /**
-     * 释放指定字幕文件的翻译会话；不再调度新批次，在途批次继续执行完成。
+     * 释放指定字幕文件的翻译会话：清空未开始任务，并对在途批次发出排队取消信号。
      *
-     * 在途批次的结果由执行器照常写缓存：storageMode 按引擎、模型、模式、风格
-     * 与本地策略版本隔离，不会污染新配置；renderer 侧会按当前会话丢弃过期推送，
-     * 因此放行无副作用。
-     * 本地推理单批可达数十秒，中止意味着算力全部浪费且模型进程被连带重启，
-     * 所以这里刻意不取消；重叠句是否复用缓存由批次执行时整组判定
-     * （部分命中也整组重发，保证提示词连续）。
+     * 尚在排队的批次会立即出队取消，已经进入模型或云端生成的批次则继续跑完并写缓存，
+     * 避免浪费已消耗的算力或 token。
      *
      * @param fileHash 字幕文件哈希。
      * @param rendererSessionId 仅释放对应 renderer 会话，避免旧窗口误删新会话。
@@ -271,8 +277,39 @@ export default class SubtitleTranslationScheduler<TContext> {
         if (rendererSessionId && session.rendererSessionId !== rendererSessionId) {
             return;
         }
+        this.abortSessionJobs(session, { force: false });
         this.sessions.delete(fileHash);
+    }
+
+    /**
+     * 释放并强制中止全部字幕文件的翻译会话（用于所有窗口关闭等全局回收场景）。
+     */
+    public releaseAll(): void {
+        for (const session of this.sessions.values()) {
+            this.abortSessionJobs(session, { force: true });
+        }
+        this.sessions.clear();
+    }
+
+    /**
+     * 中止指定会话内的待执行任务与在途批次。
+     *
+     * @param session 目标字幕翻译会话。
+     * @param options `force: true` 时连同已在推理的批次一起强制中止；否则仅软取消排队中的批次。
+     */
+    private abortSessionJobs(
+        session: SubtitleTranslationSession<TContext>,
+        options: { force: boolean }
+    ): void {
         session.pendingJobs.length = 0;
+        for (const job of session.runningJobs.values()) {
+            job.queueController?.abort();
+            if (options.force) {
+                job.forceController?.abort();
+            }
+        }
+        session.runningJobs.clear();
+        session.inFlightIndices.clear();
     }
 
     /**
@@ -326,6 +363,15 @@ export default class SubtitleTranslationScheduler<TContext> {
         session.pendingJobs = session.pendingJobs.filter((job) =>
             desiredBatchStarts.has(job.batchStart)
         );
+        // 播放位置跳转到新窗口后，已离开窗口的任务仅软取消仍在队列里等待的部分，
+        // 同时释放调度槽位让新窗口立即调度；已经开始推理的批次则继续收尾落库。
+        for (const [batchId, job] of Array.from(session.runningJobs.entries())) {
+            if (!desiredBatchStarts.has(job.batchStart)) {
+                job.queueController?.abort();
+                session.runningJobs.delete(batchId);
+                job.indices.forEach((index) => session.inFlightIndices.delete(index));
+            }
+        }
 
         desiredBatchStarts.forEach((batchStart) => {
             const priority = this.getPriority(
@@ -450,8 +496,10 @@ export default class SubtitleTranslationScheduler<TContext> {
         session: SubtitleTranslationSession<TContext>,
         job: SubtitleTranslationJob<TContext>
     ): void {
-        const controller = new AbortController();
-        job.controller = controller;
+        const forceController = new AbortController();
+        const queueController = new AbortController();
+        job.forceController = forceController;
+        job.queueController = queueController;
         const request: SubtitleTranslationBatchRequest<TContext> = {
             fileHash: session.fileHash,
             batchId: job.batchId,
@@ -460,12 +508,13 @@ export default class SubtitleTranslationScheduler<TContext> {
             priority: job.priority,
             requeueCount: job.requeueCount,
             context: job.context,
-            signal: controller.signal,
+            signal: forceController.signal,
+            queueSignal: queueController.signal,
         };
 
         void this.options.executeBatch(request)
             .then((result) => {
-                if (result.cancelled || controller.signal.aborted) {
+                if (result.cancelled || forceController.signal.aborted) {
                     return;
                 }
 
@@ -475,16 +524,17 @@ export default class SubtitleTranslationScheduler<TContext> {
                 const failedIndices = result.failedIndices.filter((index) =>
                     !session.completedIndices.has(index)
                 );
-                // 会话已被释放/替换时不再重试：结果已写缓存，重试对死会话无意义。
+                // 会话已被释放/替换，或该批次已被软取消（离窗/切页）时不再重试。
                 if (
                     failedIndices.length > 0
                     && this.sessions.get(session.fileHash) === session
+                    && !queueController.signal.aborted
                 ) {
                     this.requeueOrDeadLetter(session, job, failedIndices, request);
                 }
             })
             .catch((error: unknown) => {
-                if (controller.signal.aborted) {
+                if (forceController.signal.aborted || queueController.signal.aborted) {
                     return;
                 }
                 this.options.onBatchError?.(error, {
@@ -501,8 +551,10 @@ export default class SubtitleTranslationScheduler<TContext> {
                 }
             })
             .finally(() => {
-                job.indices.forEach((index) => session.inFlightIndices.delete(index));
-                session.runningJobs.delete(job.batchId);
+                if (session.runningJobs.get(job.batchId) === job) {
+                    job.indices.forEach((index) => session.inFlightIndices.delete(index));
+                    session.runningJobs.delete(job.batchId);
+                }
                 if (this.sessions.get(session.fileHash) === session) {
                     this.refreshWindow(session);
                     this.schedule(session);

@@ -48,7 +48,7 @@ const flushAsync = async (): Promise<void> => {
 };
 
 describe('字幕翻译调度器', () => {
-    it('释放会话后在途批次继续执行完成：取消信号不触发，结果照常返回且不再重试', async () => {
+    it('释放单文件会话时仅软取消排队信号、放行已在途推理，且不重试或进入死信', async () => {
         const inFlight: Array<{ request: SubtitleTranslationBatchRequest<TestContext>; deferred: DeferredBatch }> = [];
         const onBatchRequeued = vi.fn();
         const onBatchDeadLetter = vi.fn();
@@ -68,11 +68,13 @@ describe('字幕翻译调度器', () => {
         expect(inFlight).toHaveLength(2);
 
         scheduler.release('file-a', 'renderer-1');
+        // 仅触发排队取消信号，已在途推理保持强取消信号未中止以便收尾写入缓存。
+        expect(inFlight[0].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[1].request.queueSignal.aborted).toBe(true);
         expect(inFlight[0].request.signal.aborted).toBe(false);
         expect(inFlight[1].request.signal.aborted).toBe(false);
 
         inFlight[0].deferred.resolve({ completedIndices: [0, 1, 2, 3, 4], failedIndices: [], cancelled: false });
-        // 第二批全部失败：若是附着会话会重新入队，释放后必须静默结束。
         inFlight[1].deferred.resolve({ completedIndices: [], failedIndices: [5, 6, 7, 8, 9], cancelled: false });
         await flushAsync();
 
@@ -82,7 +84,37 @@ describe('字幕翻译调度器', () => {
         expect(onBatchDropped).not.toHaveBeenCalled();
     });
 
-    it('释放会话后批次执行异常：异常照常上报，但不进入死信也不再执行', async () => {
+    it('全局释放会话时同时触发强取消与排队取消信号以中止所有在途推理', async () => {
+        const inFlight: Array<{ request: SubtitleTranslationBatchRequest<TestContext>; deferred: DeferredBatch }> = [];
+        const onBatchError = vi.fn();
+        const onBatchDeadLetter = vi.fn();
+        const scheduler = new SubtitleTranslationScheduler<TestContext>({
+            executeBatch: (request) => {
+                const deferred = createDeferred();
+                inFlight.push({ request, deferred });
+                return deferred.promise;
+            },
+            onBatchError,
+            onBatchDeadLetter,
+        });
+
+        scheduler.updateDemand(buildDemand());
+        scheduler.releaseAll();
+
+        expect(inFlight[0].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[0].request.signal.aborted).toBe(true);
+        expect(inFlight[1].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[1].request.signal.aborted).toBe(true);
+
+        inFlight[0].deferred.reject(new Error('强制中止'));
+        inFlight[1].deferred.resolve({ completedIndices: [], failedIndices: [], cancelled: true });
+        await flushAsync();
+
+        expect(onBatchError).not.toHaveBeenCalled();
+        expect(onBatchDeadLetter).not.toHaveBeenCalled();
+    });
+
+    it('释放会话后已被软取消的批次即使意外抛出异常，也不再上报或进入死信', async () => {
         const inFlight: Array<{ request: SubtitleTranslationBatchRequest<TestContext>; deferred: DeferredBatch }> = [];
         const onBatchError = vi.fn();
         const onBatchDeadLetter = vi.fn();
@@ -98,19 +130,19 @@ describe('字幕翻译调度器', () => {
 
         scheduler.updateDemand(buildDemand());
         scheduler.release('file-a', 'renderer-1');
+        expect(inFlight[0].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[0].request.signal.aborted).toBe(false);
 
-        const boom = new Error('推理进程退出');
-        inFlight[0].deferred.reject(boom);
-        inFlight[1].deferred.resolve({ completedIndices: [5, 6, 7, 8, 9], failedIndices: [], cancelled: false });
+        inFlight[0].deferred.reject(new Error('推理进程退出'));
+        inFlight[1].deferred.resolve({ completedIndices: [5, 6, 7, 8, 9], failedIndices: [], cancelled: true });
         await flushAsync();
 
-        expect(onBatchError).toHaveBeenCalledTimes(1);
-        expect(onBatchError.mock.calls[0][0]).toBe(boom);
+        expect(onBatchError).not.toHaveBeenCalled();
         expect(onBatchDeadLetter).not.toHaveBeenCalled();
         expect(inFlight).toHaveLength(2);
     });
 
-    it('切换 renderer 会话后：旧会话在途批次不被中止，新会话批次照常调度', async () => {
+    it('切换 renderer 会话后：旧会话批次触发排队取消、放行已在途工作，新会话批次立即调度', async () => {
         const inFlight: Array<{ request: SubtitleTranslationBatchRequest<TestContext>; deferred: DeferredBatch }> = [];
         const onBatchDeadLetter = vi.fn();
         const scheduler = new SubtitleTranslationScheduler<TestContext>({
@@ -126,11 +158,13 @@ describe('字幕翻译调度器', () => {
         expect(inFlight).toHaveLength(2);
 
         scheduler.updateDemand(buildDemand({ demandId: 2, rendererSessionId: 'renderer-2' }));
-        // 新会话立即调度自己的窗口批次；旧批次仍留在途。
         expect(inFlight).toHaveLength(4);
         expect(inFlight.slice(0, 2).map((batch) => batch.request.demandId)).toEqual([1, 1]);
         expect(inFlight.slice(2).map((batch) => batch.request.demandId)).toEqual([2, 2]);
+        expect(inFlight[0].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[1].request.queueSignal.aborted).toBe(true);
         expect(inFlight[0].request.signal.aborted).toBe(false);
+        expect(inFlight[2].request.queueSignal.aborted).toBe(false);
 
         for (const batch of inFlight) {
             batch.deferred.resolve({
@@ -141,6 +175,40 @@ describe('字幕翻译调度器', () => {
         }
         await flushAsync();
         expect(onBatchDeadLetter).not.toHaveBeenCalled();
+    });
+
+    it('播放位置大幅跳转离窗时仅软取消排队信号；排队中止的批次跳回后重翻，已完成的批次跳回后直接复用', async () => {
+        const sentenceIndices = Array.from({ length: 30 }, (_, index) => index);
+        const inFlight: Array<{ request: SubtitleTranslationBatchRequest<TestContext>; deferred: DeferredBatch }> = [];
+        const scheduler = new SubtitleTranslationScheduler<TestContext>({
+            executeBatch: (request) => {
+                const deferred = createDeferred();
+                inFlight.push({ request, deferred });
+                return deferred.promise;
+            },
+        });
+
+        // 位置 0：窗口覆盖 [0..4]、[5..9]、[10..14]。
+        scheduler.updateDemand(buildDemand({ currentIndex: 0, demandId: 1, sentenceIndices }));
+        expect(inFlight.map((item) => item.request.indices[0])).toEqual([0, 5, 10]);
+
+        // 大幅跳到位置 25：旧窗口三个任务离开新窗口 [20..29]，触发排队取消并立即让出调度槽位。
+        scheduler.updateDemand(buildDemand({ currentIndex: 25, demandId: 2, sentenceIndices }));
+        expect(inFlight[0].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[1].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[2].request.queueSignal.aborted).toBe(true);
+        expect(inFlight[0].request.signal.aborted).toBe(false);
+        expect(inFlight.slice(3).map((item) => item.request.indices[0])).toEqual([25, 20]);
+
+        // 模拟：批次 0（已在推理中）正常完成；批次 5、10（还在排队）被取消出队。
+        inFlight[0].deferred.resolve({ completedIndices: [0, 1, 2, 3, 4], failedIndices: [], cancelled: false });
+        inFlight[1].deferred.resolve({ completedIndices: [], failedIndices: [], cancelled: true });
+        inFlight[2].deferred.resolve({ completedIndices: [], failedIndices: [], cancelled: true });
+        await flushAsync();
+
+        // 跳回位置 0：已完成的首批 [0..4] 不重复调度，被取消的 [5..9] 和 [10..14] 重新入队执行。
+        scheduler.updateDemand(buildDemand({ currentIndex: 0, demandId: 3, sentenceIndices }));
+        expect(inFlight.slice(5).map((item) => item.request.indices[0])).toEqual([5, 10]);
     });
 
     it('附着会话的批次失败后按现有规则重新入队并再次执行', async () => {

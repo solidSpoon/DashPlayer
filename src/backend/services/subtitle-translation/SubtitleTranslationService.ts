@@ -33,7 +33,7 @@ import {
     type SubtitleTranslationStorageMode,
 } from '@/backend/services/subtitle-translation/SubtitleTranslationStorageMode';
 import { LOCAL_MT_MODEL_ID } from '@/common/contracts/local-mt';
-import { concurrency } from '@/backend/utils/concurrency';
+import { concurrency, ConcurrencyCancelledError } from '@/backend/utils/concurrency';
 import {
     resolveSubtitleStyleWithSignature,
 } from '@/common/constants/openaiSubtitlePrompts';
@@ -146,12 +146,17 @@ export default interface SubtitleTranslationService {
     updateDemand(input: SubtitleTranslationDemandInput): Promise<void>;
 
     /**
-     * 释放指定字幕文件的内存会话；在途批次继续执行完成并写缓存，不再调度新批次。
+     * 释放指定字幕文件的内存会话并立即中止其在途与排队批次。
      *
      * @param fileHash 字幕文件哈希。
      * @param rendererSessionId 当前 renderer 进程的会话标识。
      */
     releaseSession(fileHash: string, rendererSessionId: string): void;
+
+    /**
+     * 释放并中止全部字幕文件的内存会话。
+     */
+    releaseAllSessions(): void;
 }
 
 /**
@@ -203,6 +208,21 @@ const createAbortError = (): Error => {
     const error = new Error('This operation was aborted');
     error.name = 'AbortError';
     return error;
+};
+
+/**
+ * 判断异常是否属于主动取消（AbortSignal、Axios 取消或并发内核排队取消）。
+ *
+ * @param error 捕获到的异常。
+ * @param signal 当前批次关联的取消信号。
+ * @returns 属于主动取消时返回 `true`。
+ */
+const isCancellationError = (error: unknown, signal?: AbortSignal): boolean => {
+    if (signal?.aborted || error instanceof ConcurrencyCancelledError) {
+        return true;
+    }
+    return error instanceof Error
+        && (error.name === 'AbortError' || error.name === 'CanceledError');
 };
 
 /** 批次失败提示里的引擎展示名；新引擎接入时在此补一行。 */
@@ -546,6 +566,13 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     }
 
     /**
+     * 释放并中止全部字幕文件的翻译会话。
+     */
+    public releaseAllSessions(): void {
+        this.scheduler.releaseAll();
+    }
+
+    /**
      * 执行调度器选出的固定大小批次。
      *
      * @param request 当前批次参数。
@@ -580,7 +607,13 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         });
 
         try {
-            this.throwIfAborted(request.signal);
+            if (request.signal.aborted || request.queueSignal.aborted) {
+                return {
+                    completedIndices: Array.from(completedIndices),
+                    failedIndices: [],
+                    cancelled: true,
+                };
+            }
             const onlineTargets = await this.resolveBatchTargets(
                 request,
                 targets,
@@ -666,7 +699,10 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 cancelled: false,
             };
         } catch (error) {
-            if (request.signal.aborted) {
+            if (
+                isCancellationError(error, request.signal)
+                || (request.queueSignal.aborted && isCancellationError(error, request.queueSignal))
+            ) {
                 return {
                     completedIndices: Array.from(completedIndices),
                     failedIndices: [],
@@ -841,6 +877,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         }
 
         this.throwIfAborted(request.signal);
+        const queueWaitSignal = AbortSignal.any([request.signal, request.queueSignal]);
         const holder = await concurrency.withRateLimit(
             'tencent',
             () => client.batchTrans(
@@ -850,7 +887,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                     fileHash: request.fileHash,
                 }
             ),
-            { signal: request.signal }
+            { signal: queueWaitSignal }
         );
         this.throwIfAborted(request.signal);
 
@@ -938,6 +975,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             mode: request.context.mode,
             style: style ?? '',
             signal: request.signal,
+            queueSignal: request.queueSignal,
         };
         this.throwIfAborted(request.signal);
         // 引擎路由由已解析的设置决定；提示词拼装与输出细节各自归基础设施。
@@ -986,6 +1024,12 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             this.resourceFallback.clear('subtitleTranslation');
             return this.validateGatewayItems(targets, items);
         } catch (error) {
+            if (
+                isCancellationError(error, input.signal)
+                || (input.queueSignal?.aborted && isCancellationError(error, input.queueSignal))
+            ) {
+                throw error;
+            }
             const reason = error instanceof Error ? error.message : String(error);
             this.logger.warn('字幕翻译引擎失败，回退到轻量翻译', { provider, from, reason });
             try {
