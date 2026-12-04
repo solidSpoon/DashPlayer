@@ -516,6 +516,7 @@ const ShortcutSetting = () => {
                 { key: 'repeatSentence', title: t('shortcut.items.repeatSentence.title'), description: t('shortcut.items.repeatSentence.description') },
                 { key: 'repeatSingleSentence', title: t('shortcut.items.repeatSingleSentence.title'), description: t('shortcut.items.repeatSingleSentence.description') },
                 { key: 'autoPause', title: t('shortcut.items.autoPause.title'), description: t('shortcut.items.autoPause.description') },
+                { key: 'passThroughNextSentence', title: t('shortcut.items.passThroughNextSentence.title'), description: t('shortcut.items.passThroughNextSentence.description') },
                 { key: 'nextPlaybackRate', title: t('shortcut.items.nextPlaybackRate.title'), description: t('shortcut.items.nextPlaybackRate.description') },
             ],
         },
@@ -732,10 +733,10 @@ const ShortcutRow = ({
 
     return (
         <TableRow className="group/row hover:bg-muted/40 transition-colors">
-            <TableCell className="py-2.5 w-[38%]">
+            <TableCell className="py-2.5 w-[46%]">
                 <div className="space-y-0.5">
                     <div className="text-sm font-medium text-foreground">{title}</div>
-                    <div className="text-xs text-muted-foreground line-clamp-1">{description}</div>
+                    <div className="text-xs text-muted-foreground leading-relaxed">{description}</div>
                 </div>
             </TableCell>
             <TableCell className="py-2.5">

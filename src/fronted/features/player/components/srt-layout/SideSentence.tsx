@@ -13,7 +13,7 @@ import useTranslation from '@/fronted/features/player/translationStore';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { shallow } from 'zustand/shallow';
 import { splitWords, isWordToken, cleanWord } from '@/common/utils/subtitle';
-import { Bookmark, Pause, Repeat1 } from 'lucide-react';
+import { Bookmark, CornerDownRight, Pause, Repeat1 } from 'lucide-react';
 import DubbingMark from '@/fronted/features/player/dubbing/components/DubbingMark';
 
 interface SideSentenceNewParam {
@@ -21,6 +21,7 @@ interface SideSentenceNewParam {
     onClick: (sentence: Sentence) => void;
     isCurrent: boolean;
     isRepeat: boolean;
+    isPassThrough?: boolean;
     selectionState?: {
         isMember: boolean;
         isGroupStart: boolean;
@@ -70,6 +71,14 @@ const RepeatAudioWave = () => (
     </IconTip>
 );
 
+const PassThroughIcon = () => (
+    <IconTip tip="sideSentence.passThrough">
+        <div className="flex items-center justify-center w-4 h-4 text-amber-600 dark:text-amber-400 animate-pulse">
+            <CornerDownRight className="w-3.5 h-3.5" />
+        </div>
+    </IconTip>
+);
+
 const PausedIcon = () => (
     <IconTip tip="sideSentence.paused">
         <div className="flex items-center justify-center w-4 h-4 text-stone-400 dark:text-neutral-500">
@@ -94,7 +103,7 @@ const SIDE_CARD_THEME = {
  * 渲染侧边字幕条目（实体卡片流设计：实色卡片、清晰层次与高亮聚焦）。
  */
 const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
-    ({ sentence, onClick, isCurrent, isRepeat, selectionState }: SideSentenceNewParam, ref) => {
+    ({ sentence, onClick, isCurrent, isRepeat, isPassThrough = false, selectionState }: SideSentenceNewParam, ref) => {
         const playing = usePlayerState((state) => state.playing);
         const { showEn, syncSide, showSideTranslation } = usePlayerUiState(
             (s) => ({ showEn: s.showEn, syncSide: s.syncSide, showSideTranslation: s.showSideTranslation }),
@@ -122,6 +131,7 @@ const SideSentence = forwardRef<HTMLDivElement, SideSentenceNewParam>(
 
         const renderStatusIcon = () => {
             if (!isCurrent) return null;
+            if (isPassThrough) return <PassThroughIcon />;
             if (playing) {
                 return isRepeat ? <RepeatAudioWave /> : <PlayingAudioWave />;
             }

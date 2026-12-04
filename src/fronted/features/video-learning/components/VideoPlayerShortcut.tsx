@@ -10,6 +10,7 @@ type Props = {
     onRepeatSentence: () => void;
     onChangeSingleRepeat: () => void;
     onChangeAutoPause: () => void;
+    onPassThroughNextSentence?: () => void;
 };
 
 /**
@@ -31,6 +32,7 @@ const VideoPlayerShortcut: React.FC<Props> = ({
     onRepeatSentence,
     onChangeSingleRepeat,
     onChangeAutoPause,
+    onPassThroughNextSentence,
 }) => {
     const shortcuts = useSetting(useShallow((s) => ({
         previousSentence: s.values.get('shortcut.previousSentence') ?? '',
@@ -39,6 +41,7 @@ const VideoPlayerShortcut: React.FC<Props> = ({
         playPause: s.values.get('shortcut.playPause') ?? '',
         repeatSingleSentence: s.values.get('shortcut.repeatSingleSentence') ?? '',
         autoPause: s.values.get('shortcut.autoPause') ?? '',
+        passThroughNextSentence: s.values.get('shortcut.passThroughNextSentence') ?? '',
     })));
 
     // 基础方向键导航（与主播放器保持一致）
@@ -98,6 +101,12 @@ const VideoPlayerShortcut: React.FC<Props> = ({
         e.preventDefault();
         onChangeAutoPause();
     }, [onChangeAutoPause]);
+
+    useHotkeys(processShortcutKeys(shortcuts.passThroughNextSentence), (e) => {
+        if (e.repeat || !onPassThroughNextSentence) return;
+        e.preventDefault();
+        onPassThroughNextSentence();
+    }, [onPassThroughNextSentence]);
 
     // 返回空fragment，不渲染任何UI
     return <></>;

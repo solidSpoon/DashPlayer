@@ -9,11 +9,12 @@ import {
 import { Button } from '@/fronted/components/ui/button';
 import { Input } from '@/fronted/components/ui/input';
 import { Slider } from '@/fronted/components/ui/slider';
-import { Mic, Repeat, Gauge, Sliders, RotateCcw } from 'lucide-react';
+import { CornerDownRight, Mic, Repeat, Gauge, Sliders, RotateCcw } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { useTrainingModeStore } from '@/fronted/features/player/trainingStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayer } from '@/fronted/features/player/playerStore';
+import useSetting from '@/fronted/features/settings/settingsStore';
 
 interface TrainingSettingsDialogProps {
   open: boolean;
@@ -56,6 +57,7 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
   const resetConfig = useTrainingModeStore((s) => s.resetConfig);
 
   const sentenceLoop = usePlayer((s) => s.sentenceLoop);
+  const passThroughShortcut = useSetting((s) => s.setting('shortcut.passThroughNextSentence'));
 
   // 本地临时表单状态
   const [shadowingRatio, setShadowingRatio] = useState(config.shadowingRatio);
@@ -176,6 +178,13 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
             />
           </div>
         </div>
+
+        {passThroughShortcut && (
+          <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+            <CornerDownRight className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+            <span>{t('trainingSettings.passThroughHint', { shortcut: passThroughShortcut })}</span>
+          </div>
+        )}
       </div>
 
       <DialogFooter className="flex items-center justify-between sm:justify-between w-full pt-2">

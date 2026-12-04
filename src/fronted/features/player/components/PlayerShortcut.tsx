@@ -73,6 +73,7 @@ export default function PlayerShortCut() {
         playPause: s.values.get('shortcut.playPause') ?? '',
         repeatSingleSentence: s.values.get('shortcut.repeatSingleSentence') ?? '',
         autoPause: s.values.get('shortcut.autoPause') ?? '',
+        passThroughNextSentence: s.values.get('shortcut.passThroughNextSentence') ?? '',
         toggleEnglishDisplay: s.values.get('shortcut.toggleEnglishDisplay') ?? '',
         toggleChineseDisplay: s.values.get('shortcut.toggleChineseDisplay') ?? '',
         toggleBilingualDisplay: s.values.get('shortcut.toggleBilingualDisplay') ?? '',
@@ -181,6 +182,13 @@ export default function PlayerShortCut() {
     useHotkeys(process(shortcuts.playPause), playerActions.togglePlay.bind(playerActions), { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.repeatSingleSentence), toggleSingleRepeat, { enabled: playbackKeysEnabled }, [toggleSingleRepeat]);
     useHotkeys(process(shortcuts.autoPause), toggleAutoPause, { enabled: playbackKeysEnabled }, [toggleAutoPause]);
+    useHotkeys(process(shortcuts.passThroughNextSentence), (e) => {
+        if (e.repeat) return;
+        const result = playerActions.toggleLoopPassThrough();
+        if (result === 'armed' && scrollState === 'USER_BROWSING') {
+            onUserFinishScrolling();
+        }
+    }, { enabled: playbackKeysEnabled }, [onUserFinishScrolling, scrollState]);
     useHotkeys(process(shortcuts.toggleEnglishDisplay), changeShowEn, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleChineseDisplay), changeShowCn, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleBilingualDisplay), changeShowEnCn, { enabled: playbackKeysEnabled });

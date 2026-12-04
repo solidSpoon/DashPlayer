@@ -10,6 +10,7 @@ export const runtimeSettingKeys = [
     'shortcut.playPause',
     'shortcut.repeatSingleSentence',
     'shortcut.autoPause',
+    'shortcut.passThroughNextSentence',
     'shortcut.toggleEnglishDisplay',
     'shortcut.toggleChineseDisplay',
     'shortcut.toggleWordLevelDisplay',

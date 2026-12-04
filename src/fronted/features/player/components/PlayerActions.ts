@@ -64,6 +64,11 @@ export class PlayerActions {
    * @param config 遍数与每遍倍速表；传 null 关闭并恢复倍速
    */
   setSentenceLoop(config: { times: number; rates?: number[] } | null) { this.s.setSentenceLoop(config); }
+  /**
+   * 切换"暂缓当前句循环/暂停、播完自然进入下一句后恢复原模式"的放行状态。
+   * @returns 本次操作结果：已开启放行 / 已取消放行 / 当前无生效循环或暂停模式
+   */
+  toggleLoopPassThrough() { return this.s.toggleLoopPassThrough(); }
 
   /**
    * 高频：updateExactPlayTime

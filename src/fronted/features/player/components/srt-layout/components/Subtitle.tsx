@@ -25,11 +25,13 @@ export default function Subtitle() {
     const { t } = useI18nTranslation('player');
     // 「随英文字幕隐藏」把侧栏收起时，卡片文案是 opacity-0，chip 是这块空白唯一的解释
     const sidebarHiddenByEnglish = isSidebarHiddenByEnglish(syncSide, showEn);
-    const { currentSentence, subtitle, singleRepeat, hoverRepeat, virtualGroup } = usePlayerState((s) => ({
+    const { currentSentence, subtitle, singleRepeat, hoverRepeat, sentenceLoop, loopPassThrough, virtualGroup } = usePlayerState((s) => ({
         currentSentence: s.currentSentence,
         subtitle: s.sentences,
         singleRepeat: s.singleRepeat,
         hoverRepeat: s.hoverRepeat,
+        sentenceLoop: s.sentenceLoop,
+        loopPassThrough: s.loopPassThrough,
         virtualGroup: s.virtualGroup,
     }), shallow);
     const { setBoundaryRef } = useBoundary();
@@ -282,7 +284,8 @@ export default function Subtitle() {
                         // handled via drag finalize logic
                     }}
                     isCurrent={isCurrent}
-                    isRepeat={singleRepeat || hoverRepeat}
+                    isRepeat={singleRepeat || hoverRepeat || sentenceLoop !== null}
+                    isPassThrough={loopPassThrough}
                     selectionState={
                         isSelected
                             ? {
@@ -307,6 +310,8 @@ export default function Subtitle() {
         handleMouseUp,
         singleRepeat,
         hoverRepeat,
+        sentenceLoop,
+        loopPassThrough,
         updateCurrentRef,
         virtualGroupMeta,
     ]);

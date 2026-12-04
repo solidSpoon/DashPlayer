@@ -166,6 +166,10 @@
                 "title": "Auto-pause",
                 "description": "Pause automatically after each subtitle line."
             },
+            "passThroughNextSentence": {
+                "title": "Play Through to Next Line",
+                "description": "Suspend loop or auto-pause for this line, play naturally into the next, then resume."
+            },
             "toggleEnglishDisplay": {
                 "title": "Toggle English Subtitles",
                 "description": "Show or hide English subtitles."

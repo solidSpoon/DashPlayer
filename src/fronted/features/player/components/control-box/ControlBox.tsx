@@ -131,6 +131,9 @@ export default function ControlBox() {
   const setSetting = useSetting((s) => s.setSetting);
   const setting = useSetting((s) => s.setting);
   const autoPlayNextSetting = useSetting((s) => s.setting('player.autoPlayNext'));
+  const repeatSingleShortcut = useSetting((s) => s.setting('shortcut.repeatSingleSentence'));
+  const autoPauseShortcut = useSetting((s) => s.setting('shortcut.autoPause'));
+  const passThroughShortcut = useSetting((s) => s.setting('shortcut.passThroughNextSentence'));
 
   const { data: windowState } = useSWR(SWR_KEY.WINDOW_SIZE, playerApi.getWindowState);
 
@@ -233,7 +236,14 @@ export default function ControlBox() {
             label={t('controlBox.singleRepeat')}
             checked={singleRepeat}
             onCheckedChange={() => playerActions.setSingleRepeat(!singleRepeat)}
-            tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.repeatSingleSentence') })}
+            tooltipMd={
+              passThroughShortcut
+                ? t('controlBox.singleRepeatHintWithPassThrough', {
+                    shortcut: repeatSingleShortcut,
+                    passThroughShortcut,
+                  })
+                : t('controlBox.shortcutHint', { shortcut: repeatSingleShortcut })
+            }
             className="h-9 px-3 py-1 rounded-xl"
             labelClassName="text-xs font-medium"
           />
@@ -242,7 +252,14 @@ export default function ControlBox() {
             label={t('controlBox.autoPause')}
             checked={autoPause}
             onCheckedChange={() => playerActions.setAutoPause(!autoPause)}
-            tooltipMd={t('controlBox.autoPauseHint', { shortcut: getShortcut('shortcut.autoPause') })}
+            tooltipMd={
+              passThroughShortcut
+                ? t('controlBox.autoPauseHintWithPassThrough', {
+                    shortcut: autoPauseShortcut,
+                    passThroughShortcut,
+                  })
+                : t('controlBox.autoPauseHint', { shortcut: autoPauseShortcut })
+            }
             className="h-9 px-3 py-1 rounded-xl"
             labelClassName="text-xs font-medium"
           />
