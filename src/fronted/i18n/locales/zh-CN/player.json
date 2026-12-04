@@ -275,5 +275,32 @@
         "nextVideo": "下一个视频",
         "repeatSentence": "重复当前句"
     },
+    "audioEnhance": {
+        "title": "音频优化",
+        "tooltipActive": "音频优化已开启（点击调整或对比原声）",
+        "tooltipIdle": "音频优化（响度均衡 / 去刺耳 / 清晰人声）",
+        "reset": "恢复默认",
+        "masterSwitch": "开启或暂停音频优化",
+        "volumeBoost": "音量放大",
+        "volumeBoostHint": "将偏轻的录音音量进一步放大（最高 200%，带防爆音保护）",
+        "loudness": "响度均衡",
+        "loudnessHint": "自动拉平大声与轻声的音量差，听清轻声对白也不怕突然炸耳",
+        "loudnessLevels": {
+            "off": "关",
+            "normal": "标准",
+            "strong": "强"
+        },
+        "soften": "柔和护耳",
+        "softenHint": "削弱刺耳齿音与高频毛刺，久听更舒服",
+        "softenLevels": {
+            "off": "关",
+            "light": "轻",
+            "strong": "强"
+        },
+        "voiceClarity": "人声清晰",
+        "voiceClarityHint": "减少低频浑浊感，让对白与辅音更突出",
+        "mono": "合并单声道",
+        "monoHint": "将左右声道合并输出，解决只有单耳有声的资源"
+    },
     "translationFailed": "字幕翻译失败"
 }

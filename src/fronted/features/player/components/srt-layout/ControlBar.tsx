@@ -3,6 +3,7 @@ import { shallow } from 'zustand/shallow';
 
 import VolumeSlider from '../VolumeSlider';
 import SpeedSlider from '../SpeedSlider';
+import AudioEnhanceControl from '../AudioEnhanceControl';
 import { Slider } from '@/fronted/components/ui/slider';
 import { cn } from '@/fronted/lib/utils';
 import useLayout from '@/fronted/hooks/useLayout';
@@ -62,8 +63,10 @@ const PlaybackControlBar = ({
     });
 
     const [mouseOverOut, setMouseOverOut] = useState<boolean>(false);
-    // 训练模式/字幕轨道菜单或训练参数弹窗展开期间钉住控制条：鼠标移向菜单会先离开本条区域
-    const [menuOpen, setMenuOpen] = useState<boolean>(false);
+    // 训练模式/字幕轨道菜单或音频优化弹窗展开期间钉住控制条：鼠标移向菜单会先离开本条区域
+    const [modeMenuOpen, setModeMenuOpen] = useState<boolean>(false);
+    const [audioMenuOpen, setAudioMenuOpen] = useState<boolean>(false);
+    const menuOpen = modeMenuOpen || audioMenuOpen;
     const mouseOverTimeout = useRef<number[]>([0]);
     const { displayValue, sliderProps } = usePlaybackProgress({
         onCommit: (next) => {
@@ -158,7 +161,7 @@ const PlaybackControlBar = ({
                             {/* 训练模式 / 字幕轨道：与全屏控制条共用同一份控件 */}
                             <PlaybackModeControls
                                 popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
-                                onMenuOpenChange={setMenuOpen}
+                                onMenuOpenChange={setModeMenuOpen}
                             />
                             <SpeedSlider
                                 speed={playbackRate}
@@ -173,6 +176,11 @@ const PlaybackControlBar = ({
                                 onVolumeChange={(nextVolume) => playerActions.setVolume(nextVolume)}
                                 triggerClassName={DARK_BAR_BUTTON_HOVER}
                                 collapseSliderBelowXl
+                            />
+                            <AudioEnhanceControl
+                                popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
+                                triggerClassName={DARK_BAR_BUTTON_HOVER}
+                                onOpenChange={setAudioMenuOpen}
                             />
                             <ControlBarPinButton />
                             <FullscreenToggleButton fullScreen={fullScreen} changeFullScreen={changeFullScreen} />

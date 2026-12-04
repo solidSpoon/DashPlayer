@@ -12,6 +12,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import HtmlPlayer from 'react-player/HtmlPlayer';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import { usePlayer, type SeekRequest } from '@/fronted/features/player/playerStore';
+import {
+  extractAudioEnhanceConfig,
+  useAudioEnhance,
+  useAudioEnhanceStore,
+} from '@/fronted/features/player/audioEnhanceStore';
+import { audioEnhanceEngine } from '@/fronted/features/player/audioEnhanceEngine';
 import { shallow } from 'zustand/shallow';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 
@@ -84,6 +90,20 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
 
   // v3 HtmlPlayer 的 ref 直接就是底层媒体元素（<video>/<audio>），不再有实例方法
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  /** 追踪当前已绑定给音频优化引擎的元素引用，防止卡死重建清空 videoRef 时遗漏解绑旧元素。 */
+  const boundAudioVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const audioEnhanceConfig = useAudioEnhance(
+    (s) => ({
+      enabled: s.enabled,
+      volumeBoost: s.volumeBoost,
+      loudness: s.loudness,
+      soften: s.soften,
+      voiceClarity: s.voiceClarity,
+      mono: s.mono,
+    }),
+    shallow
+  );
   // 记录已执行的最新 seek 请求；相同时间的新对象仍代表一次新的用户操作。
   const lastSeekRef = useRef<SeekRequest>({ time: -1, play: true });
   const lastSeekTsRef = useRef<number>(0);
@@ -138,9 +158,18 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
   // recoveryKey 变化（重建恢复）时 React 会先以 null 解绑旧回调，再以新元素绑定新回调。
   const attachVideo = useCallback((video: HTMLVideoElement | null) => {
     videoRef.current = video;
+    if (boundAudioVideoRef.current && boundAudioVideoRef.current !== video) {
+      audioEnhanceEngine.detach(boundAudioVideoRef.current);
+    }
+    boundAudioVideoRef.current = video;
     if (video) {
       videoGenerationRef.current = recoveryKey;
       onProvideRef.current?.(video);
+      audioEnhanceEngine.sync(
+        video,
+        extractAudioEnhanceConfig(useAudioEnhanceStore.getState()),
+        usePlayer.getState().playing
+      );
     }
   }, [recoveryKey]);
 
@@ -263,6 +292,13 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
     video.volume = volume;
     video.playbackRate = playbackRate;
   }, [muted, volume, playbackRate, src, recoveryKey]);
+
+  // 同步实时音频优化管线：未开启时惰性旁路，开启后随配置与播放态平滑更新或挂起
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    audioEnhanceEngine.sync(video, audioEnhanceConfig, playing);
+  }, [audioEnhanceConfig, playing, src, recoveryKey]);
 
   // rAF 采样播放时间：以约 50ms 粒度回传精确时间，弥补原生 timeupdate 约 250ms 的粒度
   useEffect(() => {
@@ -418,9 +454,13 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
     };
   }, [nativePlay, recoveryKey, src]);
 
-  // 卸载时通知上层清除 video 引用（仅组件真正卸载时执行一次）
+  // 卸载时通知上层清除 video 引用并解绑音频优化引擎（仅组件真正卸载时执行一次）
   useEffect(() => {
     return () => {
+      if (boundAudioVideoRef.current) {
+        audioEnhanceEngine.detach(boundAudioVideoRef.current);
+        boundAudioVideoRef.current = null;
+      }
       onProvideRef.current?.(null);
     };
   }, []);

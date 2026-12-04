@@ -3,6 +3,7 @@ import VolumeSlider from '../VolumeSlider';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import {cn} from "@/fronted/lib/utils";
 import SpeedSlider from '../SpeedSlider';
+import AudioEnhanceControl from '../AudioEnhanceControl';
 import { CONTROL_POPOVER_OFFSET_STACKED_BAR } from '@/fronted/features/player/components/ControlPopover';
 import { Slider } from '@/fronted/components/ui/slider';
 import {Pause, Play} from "lucide-react";
@@ -101,6 +102,10 @@ const PodcastControlBar = ({
                             sliderTrackClassName="bg-zinc-200/70 dark:bg-zinc-800/80"
                             sliderRangeClassName="bg-zinc-400 dark:bg-zinc-500"
                             sliderThumbClassName="border-zinc-400 dark:border-zinc-500 bg-white dark:bg-zinc-900 shadow-sm"
+                        />
+                        <AudioEnhanceControl
+                            popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
+                            tone="adaptive"
                         />
                     </div>
                 </div>

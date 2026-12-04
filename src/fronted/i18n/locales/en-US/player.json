@@ -275,5 +275,32 @@
         "nextVideo": "Next video",
         "repeatSentence": "Loop current sentence"
     },
+    "audioEnhance": {
+        "title": "Audio Enhance",
+        "tooltipActive": "Audio enhancement on (click to adjust or A/B compare)",
+        "tooltipIdle": "Audio enhancement (loudness, soften harsh highs, voice clarity)",
+        "reset": "Reset",
+        "masterSwitch": "Toggle audio enhancement",
+        "volumeBoost": "Volume Boost",
+        "volumeBoostHint": "Boost quiet recordings up to 200% with clipping protection",
+        "loudness": "Stable Volume",
+        "loudnessHint": "Balance loud peaks and quiet speech for easier listening",
+        "loudnessLevels": {
+            "off": "Off",
+            "normal": "Normal",
+            "strong": "Strong"
+        },
+        "soften": "Ear Comfort",
+        "softenHint": "Tame sharp sibilance and harsh high frequencies",
+        "softenLevels": {
+            "off": "Off",
+            "light": "Light",
+            "strong": "Strong"
+        },
+        "voiceClarity": "Voice Clarity",
+        "voiceClarityHint": "Cut low-end mud and bring spoken consonants forward",
+        "mono": "Mono Mix",
+        "monoHint": "Merge left and right channels for single-ear audio"
+    },
     "translationFailed": "Subtitle translation failed"
 }
