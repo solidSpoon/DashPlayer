@@ -541,9 +541,8 @@ export default function DownloadPage() {
         const routeState = initialRouteStateRef.current;
         const pendingUrl = routeState?.initialUrl?.trim() ?? '';
         const hasPendingUrl = pendingUrl.length > 0 && !handledInitialUrlRef.current;
-        if (hasPendingUrl) {
-            reset();
-        }
+        // 每次进入下载页默认回到新建下载屏，避免残留上一次查看的历史或进行中会话。
+        reset();
 
         void (async () => {
             const [runtime, ctx, list] = await Promise.all([
@@ -563,12 +562,6 @@ export default function DownloadPage() {
             }
             if (list) {
                 setSessions(list);
-                if (!hasPendingUrl) {
-                    const activeItem = list.find((item) => item.status === 'running' || item.status === 'starting');
-                    if (!useDownloadStore.getState().session && activeItem) {
-                        void selectSession(activeItem.sessionId);
-                    }
-                }
             }
 
             if (hasPendingUrl && !handledInitialUrlRef.current) {
@@ -606,8 +599,9 @@ export default function DownloadPage() {
         return () => {
             cancelled = true;
             window.removeEventListener('pi-download-event', handlePiEvent);
+            reset();
         };
-    }, [applyStreamEvent, loadSessionDetail, location.pathname, navigate, reset, selectSession, setSessions]);
+    }, [applyStreamEvent, loadSessionDetail, location.pathname, navigate, reset, setSessions]);
 
     const lastItem = items[items.length - 1];
     useEffect(() => {

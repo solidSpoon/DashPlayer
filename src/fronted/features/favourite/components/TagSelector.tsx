@@ -1,5 +1,3 @@
-'use client';
-
 import * as React from 'react';
 import { Button } from '@/fronted/components/ui/button';
 import {
@@ -23,7 +21,6 @@ export default function TagSelector() {
     const playInfo = useFavouriteClip((state) => state.playInfo);
     const {
         data: clipTags,
-        mutate: clipTagMutate
     } = useSWR(playInfo ? [apiPath('favorite-clips/query-clip-tags'), playInfo.video.key] : null, ([_, key]) => favouriteApi.queryClipTags(key), {
         fallbackData: []
     });
@@ -62,7 +59,6 @@ export default function TagSelector() {
     const handleRenameTag = async (id: number, newName: string) => {
         await favouriteApi.updateTag({ id, name: newName });
         await swrApiMutate('favorite-clips/query-clip-tags');
-        await clipTagMutate();
         setRenameDialogOpen(false);
     };
 
@@ -93,7 +89,6 @@ export default function TagSelector() {
                                 key: key,
                                 tagId: tag.id
                             });
-                            await clipTagMutate();
                             await swrApiMutate('favorite-clips/query-clip-tags');
                             await swrApiMutate('favorite-clips/search');
                         }}
@@ -131,6 +126,7 @@ export default function TagSelector() {
             <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
                 <DialogContent className="sm:max-w-[360px] rounded-xl p-5">
                     <RenameTagForm
+                        key={tagToRename?.id}
                         tag={tagToRename}
                         onRename={handleRenameTag}
                         onClose={() => setRenameDialogOpen(false)}

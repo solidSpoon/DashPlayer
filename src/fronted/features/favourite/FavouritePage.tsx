@@ -15,28 +15,21 @@ import { favouriteApi } from '@/fronted/features/favourite/favouriteApi';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
-
-const logger = getRendererLogger('FavouritePage');
+import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import toast from 'react-hot-toast';
 import { Button } from '@/fronted/components/ui/button';
 import PageHeader from '@/fronted/components/shared/common/PageHeader';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
+const logger = getRendererLogger('FavouritePage');
+
 const TaskStatusIndicator = () => {
     const { t } = useI18nTranslation('pages');
     const { data: unfinishedLength = 0 } = useSWR(apiPath('favorite-clips/task-info'), favouriteApi.getTaskInfo, {
-        fallbackData: 0
+        fallbackData: 0,
+        refreshInterval: 1000,
     });
     const has = unfinishedLength > 0;
-
-    useEffect(() => {
-        const timer = setInterval(() => {
-            swrApiMutate(apiPath('favorite-clips/task-info')).then();
-        }, 1000);
-        return () => {
-            clearInterval(timer);
-        };
-    }, []);
 
     if (!has) {
         return null;
@@ -96,6 +89,15 @@ const Favorite = () => {
         });
         return () => {
             cancelled = true;
+        };
+    }, []);
+
+    // 离开收藏页时释放播放源并清空当前选中片段，确保从其他页面切回来默认不播放。
+    useEffect(() => {
+        return () => {
+            useFavouriteClip.getState().setPlayInfo(null);
+            playerActions.setSource(null);
+            playerActions.clearSubtitles();
         };
     }, []);
 
@@ -192,7 +194,7 @@ const Favorite = () => {
                         </div>
                     )}
                     <div className="w-full h-full min-h-0 overflow-y-auto pl-1 pr-1 scrollbar-none">
-                        <FavouritePlayer />
+                        <FavouritePlayer clips={data} />
                     </div>
                 </div>
             </div>

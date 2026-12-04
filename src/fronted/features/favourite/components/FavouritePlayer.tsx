@@ -5,8 +5,6 @@ import { playerActions } from '@/fronted/features/player/components/PlayerAction
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import { shallow } from 'zustand/shallow';
-import useSWR from 'swr';
-import { apiPath } from '@/fronted/lib/swr-util';
 import React, { useCallback, useEffect, useRef, useState, memo } from 'react';
 import { AspectRatio } from '@/fronted/components/ui/aspect-ratio';
 import TagSelector from '@/fronted/features/favourite/components/TagSelector';
@@ -16,10 +14,10 @@ import { Button } from '@/fronted/components/ui/button';
 import { Play, Pause, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import { clipLinesToSentences } from '@/common/utils/subtitle';
+import type { ClipMeta, OssBaseMeta } from '@/common/types/clipMeta';
 import TimeUtil from '@/common/utils/TimeUtil';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
-import { favouriteApi } from '@/fronted/features/favourite/favouriteApi';
 import { playerApi } from '@/fronted/features/player/playerApi';
 
 const logger = getRendererLogger('FavouritePlayer');
@@ -50,19 +48,24 @@ const FavouriteProgress = memo(function FavouriteProgress() {
   );
 });
 
-const FavouritePlayer = () => {
+interface FavouritePlayerProps {
+  /** 当前列表展示的收藏片段（已应用筛选条件），用于上下切换片段。 */
+  clips: Array<OssBaseMeta & ClipMeta>;
+}
+
+/**
+ * 收藏片段右侧播放器：承载视频渲染、进度控制、标签管理与单句精读字幕。
+ */
+const FavouritePlayer = ({ clips }: FavouritePlayerProps) => {
   const { t } = useTranslation('player');
-  const [ready, setReady] = useState(false);
-  const bootOnceRef = useRef(false);
+  const [readyKey, setReadyKey] = useState<string | null>(null);
   const loadedKeyRef = useRef<string | null>(null);
+  const readyKeyRef = useRef<string | null>(null);
+  const pendingBootRef = useRef<{ videoKey: string; time: number; sentenceIndex?: number } | null>(null);
 
   const playInfo = useFavouriteClip((state) => state.playInfo);
   const setPlayInfo = useFavouriteClip((state) => state.setPlayInfo);
-
-  const { data: allVideos = [] } = useSWR(
-    apiPath('favorite-clips/search'),
-    () => favouriteApi.search()
-  );
+  const ready = playInfo !== null && readyKey === playInfo.video.key;
 
   // 低频状态：数值/布尔，变化不频繁
   const { playing, autoPause, singleRepeat } = usePlayerState(
@@ -74,26 +77,41 @@ const FavouritePlayer = () => {
     shallow
   );
 
+  /**
+   * 在当前已加载片段内定位到目标句或目标时间并开始播放。
+   */
+  const seekAndPlay = useCallback((time: number, sentenceIndex?: number) => {
+    const currentSentences = usePlayer.getState().sentences;
+    if (typeof sentenceIndex === 'number' && currentSentences[sentenceIndex]) {
+      playerActions.gotoSentenceIndex(sentenceIndex);
+      logger.debug('Seek within clip by sentence index', { index: sentenceIndex });
+      return;
+    }
+    playerActions.seekTo({ time, play: true });
+    logger.debug('Seek within clip by time', { time });
+  }, []);
+
   useEffect(() => {
     if (!playInfo) {
+      loadedKeyRef.current = null;
+      readyKeyRef.current = null;
+      pendingBootRef.current = null;
       playerActions.setSource(null);
       playerActions.clearSubtitles();
-      loadedKeyRef.current = null;
-      window.setTimeout(() => setReady(false), 0);
-      bootOnceRef.current = false;
       return;
     }
 
     const { video, time, sentenceIndex } = playInfo;
     const videoUrl = video?.baseDir && video?.clip_file ? UrlUtil.toUrl(video.baseDir, video.clip_file) : '';
     const videoKey = video.key;
-    const isSameClip = loadedKeyRef.current === videoKey;
 
-    if (!isSameClip) {
+    if (loadedKeyRef.current !== videoKey) {
+      // 先清掉上一片段的字幕，避免新视频加载期间主字幕区闪现旧句子。
+      playerActions.clearSubtitles();
       playerActions.setSource(videoUrl);
       loadedKeyRef.current = videoKey;
-      window.setTimeout(() => setReady(false), 0);
-      bootOnceRef.current = false;
+      readyKeyRef.current = null;
+      pendingBootRef.current = { videoKey, time, sentenceIndex };
 
       if (video.clip_content) {
         const clipContent = video.clip_content;
@@ -115,59 +133,46 @@ const FavouritePlayer = () => {
           });
       }
       logger.debug('Loaded new clip', { key: videoKey });
-    } else {
-      if (ready) {
-        const currentSentences = usePlayer.getState().sentences;
-        if (typeof sentenceIndex === 'number' && currentSentences[sentenceIndex]) {
-          playerActions.gotoSentenceIndex(sentenceIndex);
-          logger.debug('Seek within same clip by index', { index: sentenceIndex });
-        } else {
-          playerActions.seekTo({ time });
-          logger.debug('Seek within same clip by time', { time });
-        }
-        playerActions.play();
-      }
+      return;
     }
-  }, [
-    playInfo,
-    ready
-  ]);
+
+    if (readyKeyRef.current === videoKey) {
+      seekAndPlay(time, sentenceIndex);
+    } else {
+      pendingBootRef.current = { videoKey, time, sentenceIndex };
+    }
+  }, [playInfo, seekAndPlay]);
+
+  /**
+   * 按偏移量切换到相邻收藏片段（循环边界），并默认定位到目标片段的收藏句。
+   */
+  const switchClipByOffset = useCallback((offset: -1 | 1) => {
+    if (!playInfo || clips.length === 0) return;
+
+    const currentIndex = clips.findIndex((video) => video.key === playInfo.video.key);
+    const targetIndex = currentIndex === -1
+      ? 0
+      : (currentIndex + offset + clips.length) % clips.length;
+    const targetVideo = clips[targetIndex];
+    const foundIndex = targetVideo.clip_content?.findIndex((line) => line.isClip) ?? -1;
+    const mainSentenceIndex = foundIndex >= 0 ? foundIndex : 0;
+
+    setPlayInfo({
+      video: targetVideo,
+      time: targetVideo.clip_content?.[mainSentenceIndex]?.start ?? 0,
+      timeUpdated: Date.now(),
+      sentenceIndex: mainSentenceIndex
+    });
+    logger.debug('Switched favourite clip', { offset, videoKey: targetVideo.key, sentenceIndex: mainSentenceIndex });
+  }, [playInfo, clips, setPlayInfo]);
 
   const goToPreviousVideo = useCallback(() => {
-    if (!playInfo || allVideos.length === 0) return;
-
-    const currentIndex = allVideos.findIndex(video => video.key === playInfo.video.key);
-    const previousIndex = currentIndex > 0 ? currentIndex - 1 : allVideos.length - 1;
-    const previousVideo = allVideos[previousIndex];
-
-    const mainSentenceIndex = previousVideo.clip_content?.findIndex(line => line.isClip) ?? 0;
-
-    setPlayInfo({
-      video: previousVideo,
-      time: previousVideo.clip_content?.[mainSentenceIndex]?.start ?? 0,
-      timeUpdated: Date.now(),
-      sentenceIndex: mainSentenceIndex
-    });
-    logger.debug('Go to previous video', { videoKey: previousVideo.key, sentenceIndex: mainSentenceIndex });
-  }, [playInfo, allVideos, setPlayInfo]);
+    switchClipByOffset(-1);
+  }, [switchClipByOffset]);
 
   const goToNextVideo = useCallback(() => {
-    if (!playInfo || allVideos.length === 0) return;
-
-    const currentIndex = allVideos.findIndex(video => video.key === playInfo.video.key);
-    const nextIndex = currentIndex < allVideos.length - 1 ? currentIndex + 1 : 0;
-    const nextVideo = allVideos[nextIndex];
-
-    const mainSentenceIndex = nextVideo.clip_content?.findIndex(line => line.isClip) ?? 0;
-
-    setPlayInfo({
-      video: nextVideo,
-      time: nextVideo.clip_content?.[mainSentenceIndex]?.start ?? 0,
-      timeUpdated: Date.now(),
-      sentenceIndex: mainSentenceIndex
-    });
-    logger.debug('Go to next video', { videoKey: nextVideo.key, sentenceIndex: mainSentenceIndex });
-  }, [playInfo, allVideos, setPlayInfo]);
+    switchClipByOffset(1);
+  }, [switchClipByOffset]);
 
   // 句子导航处理边界情况
   const handlePrevSentence = useCallback(() => {
@@ -191,22 +196,21 @@ const FavouritePlayer = () => {
   }, [goToNextVideo]);
 
   const handlePlayerReady = useCallback(() => {
-    setReady(true);
-
-    if (!bootOnceRef.current && playInfo) {
-      bootOnceRef.current = true;
-
-      const currentSentences = usePlayer.getState().sentences;
-      if (typeof playInfo.sentenceIndex === 'number' && currentSentences[playInfo.sentenceIndex]) {
-        playerActions.gotoSentenceIndex(playInfo.sentenceIndex);
-        logger.debug('Initial seek to sentence index', { index: playInfo.sentenceIndex });
-      } else {
-        playerActions.seekTo({ time: playInfo.time });
-        logger.debug('Initial seek to time', { time: playInfo.time });
-      }
-      playerActions.play();
+    const currentPlayInfo = useFavouriteClip.getState().playInfo;
+    if (!currentPlayInfo) {
+      return;
     }
-  }, [playInfo]);
+    const videoKey = currentPlayInfo.video.key;
+    readyKeyRef.current = videoKey;
+    setReadyKey(videoKey);
+
+    const pending = pendingBootRef.current;
+    if (pending && pending.videoKey === videoKey) {
+      // 只在首次就绪时消费待起播目标，避免后续 canplay 重复触发导致回跳重播。
+      pendingBootRef.current = null;
+      seekAndPlay(pending.time, pending.sentenceIndex);
+    }
+  }, [seekAndPlay]);
 
   const handlePlayerEnded = useCallback(() => {
     logger.debug('Player ended');
@@ -230,8 +234,8 @@ const FavouritePlayer = () => {
       </AspectRatio>
 
       {/* 控制条：极简通透无外线框 */}
-      <div className="flex items-center gap-1.5 px-1 py-1">
-        <TooltipProvider>
+      <TooltipProvider delayDuration={300}>
+        <div className="flex items-center gap-1.5 px-1 py-1">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -248,9 +252,7 @@ const FavouritePlayer = () => {
               {playing ? t('favouritePlayer.pause') : t('favouritePlayer.play')}
             </TooltipContent>
           </Tooltip>
-        </TooltipProvider>
 
-        <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -258,7 +260,7 @@ const FavouritePlayer = () => {
                 size="icon"
                 className="h-8 w-8 rounded-lg shrink-0 text-muted-foreground hover:text-foreground"
                 onClick={goToPreviousVideo}
-                disabled={!ready || allVideos.length === 0}
+                disabled={!ready || clips.length === 0}
               >
                 <SkipBack className="w-4 h-4" />
               </Button>
@@ -267,9 +269,7 @@ const FavouritePlayer = () => {
               {t('favouritePlayer.prevVideo')}
             </TooltipContent>
           </Tooltip>
-        </TooltipProvider>
 
-        <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -277,7 +277,7 @@ const FavouritePlayer = () => {
                 size="icon"
                 className="h-8 w-8 rounded-lg shrink-0 text-muted-foreground hover:text-foreground"
                 onClick={goToNextVideo}
-                disabled={!ready || allVideos.length === 0}
+                disabled={!ready || clips.length === 0}
               >
                 <SkipForward className="w-4 h-4" />
               </Button>
@@ -286,9 +286,7 @@ const FavouritePlayer = () => {
               {t('favouritePlayer.nextVideo')}
             </TooltipContent>
           </Tooltip>
-        </TooltipProvider>
 
-        <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -305,10 +303,10 @@ const FavouritePlayer = () => {
               {t('favouritePlayer.repeatSentence')}
             </TooltipContent>
           </Tooltip>
-        </TooltipProvider>
 
-        <FavouriteProgress />
-      </div>
+          <FavouriteProgress />
+        </div>
+      </TooltipProvider>
 
       {/* 标签管理 */}
       <TagSelector />
