@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 
 /**
  * Node 环境（backend / common）测试的全局默认边界替身：
- * - `electron`：Vitest 跑在 `ELECTRON_RUN_AS_NODE=1` 下，直接加载 `electron` 只会得到可执行文件路径，
+ * - `electron`：Vitest 跑在普通 Node 环境下，直接加载 `electron` 只会得到可执行文件路径，
  *   因此统一提供最小 app/shell 替身，并把 userData 指向临时目录，避免污染真实用户数据；
  * - `@/backend/infrastructure/logger`：测试期间静音主进程日志，避免产生日志文件落盘及对 Electron 的间接依赖。
  *

@@ -59,7 +59,7 @@ afterEach(() => {
 });
 ```
 
-注意：`better-sqlite3` 被 Electron Forge 按 Electron ABI 重编译后，Node 版 vitest 可能报 `NODE_MODULE_VERSION` 不匹配。解决方式是让跑测试的 Node 与 Electron ABI 匹配（或单独装一份 Node 版依赖），不要为绕开它把内存库测试改成 mock。
+说明：`better-sqlite3` 13+ 已改用 N-API 预编译，直接用普通 Node 运行 Vitest 即可加载，无需按 Electron ABI 重编译；不要为绕开环境问题把内存库测试改成 mock。
 
 ## 5. 编写规范
 
