@@ -604,6 +604,7 @@ export class SettingServiceImpl implements SettingService {
             playPause: this.getValue('shortcut.playPause'),
             repeatSingleSentence: this.getValue('shortcut.repeatSingleSentence'),
             autoPause: this.getValue('shortcut.autoPause'),
+            passThroughNextSentence: this.getValue('shortcut.passThroughNextSentence'),
             toggleEnglishDisplay: this.getValue('shortcut.toggleEnglishDisplay'),
             toggleChineseDisplay: this.getValue('shortcut.toggleChineseDisplay'),
             toggleBilingualDisplay: this.getValue('shortcut.toggleBilingualDisplay'),
@@ -640,6 +641,7 @@ export class SettingServiceImpl implements SettingService {
         await this.setValue('shortcut.playPause', settings.playPause);
         await this.setValue('shortcut.repeatSingleSentence', settings.repeatSingleSentence);
         await this.setValue('shortcut.autoPause', settings.autoPause);
+        await this.setValue('shortcut.passThroughNextSentence', settings.passThroughNextSentence);
         await this.setValue('shortcut.toggleEnglishDisplay', settings.toggleEnglishDisplay);
         await this.setValue('shortcut.toggleChineseDisplay', settings.toggleChineseDisplay);
         await this.setValue('shortcut.toggleBilingualDisplay', settings.toggleBilingualDisplay);

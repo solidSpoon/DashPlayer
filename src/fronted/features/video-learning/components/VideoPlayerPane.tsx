@@ -6,6 +6,7 @@ import type { VideoClip } from '../types';
 import { AspectRatio } from '@/fronted/components/ui/aspect-ratio';
 import VideoPlayerShortcut from './VideoPlayerShortcut';
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
+import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import { clipLinesToSentences } from '@/common/utils/subtitle';
 import { useVocabularyState } from '@/fronted/features/player/vocabularyStore';
@@ -446,6 +447,9 @@ export default function VideoPlayerPane({
         onRepeatSentence={() => repeatCurrent({ loop: false })}
         onChangeSingleRepeat={() => setSingleRepeat(!singleRepeat)}
         onChangeAutoPause={() => setAutoPause(!autoPause)}
+        onPassThroughNextSentence={() => {
+          playerActions.toggleLoopPassThrough();
+        }}
       />
     </div>
   );

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
     CirclePause,
+    CornerDownRight,
     Dumbbell,
     FastForward,
     Gauge,
@@ -94,9 +96,18 @@ function formatShortcut(key?: string): string {
 export function PlaybackNavControls() {
     const { t } = useI18nTranslation('player');
     const playing = usePlayerState((s) => s.playing);
+    const { singleRepeat, sentenceLoop, autoPause } = usePlayer(
+        useShallow((s) => ({
+            singleRepeat: s.singleRepeat,
+            sentenceLoop: s.sentenceLoop,
+            autoPause: s.autoPause,
+        }))
+    );
     const prevShortcut = useSetting((s) => s.setting('shortcut.previousSentence'));
     const nextShortcut = useSetting((s) => s.setting('shortcut.nextSentence'));
     const playPauseShortcut = useSetting((s) => s.setting('shortcut.playPause'));
+    const passThroughShortcut = useSetting((s) => s.setting('shortcut.passThroughNextSentence'));
+    const canPassThrough = singleRepeat || sentenceLoop !== null || autoPause;
 
     return (
         <TooltipProvider delayDuration={300}>
@@ -134,7 +145,14 @@ export function PlaybackNavControls() {
                             <SkipForward className="w-3.5 h-3.5" />
                         </button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">{t('controlBar.nextSentence')}{formatShortcut(nextShortcut)}</TooltipContent>
+                    <TooltipContent side="top" className={canPassThrough && passThroughShortcut ? 'max-w-xs' : undefined}>
+                        <div>{t('controlBar.nextSentence')}{formatShortcut(nextShortcut)}</div>
+                        {canPassThrough && passThroughShortcut && (
+                            <div className="text-[11px] opacity-80 mt-0.5">
+                                {t('controlBar.nextSentencePassThroughHint', { shortcut: passThroughShortcut })}
+                            </div>
+                        )}
+                    </TooltipContent>
                 </Tooltip>
             </div>
         </TooltipProvider>
@@ -181,6 +199,7 @@ export function PlaybackModeControls({
     const shadowingPause = usePlayer((s) => s.shadowingPause);
     const sentenceLoop = usePlayer((s) => s.sentenceLoop);
     const activePlan = usePlayer((s) => s.activePlan);
+    const loopPassThrough = usePlayer((s) => s.loopPassThrough);
     // 训练模式持久化配置：数值参数 + 两个常开行为开关，唯一真相在 trainingStore
     const trainingConfig = useTrainingModeStore((s) => s.config);
     const skipGap = useTrainingModeStore((s) => s.skipGap);
@@ -188,6 +207,7 @@ export function PlaybackModeControls({
 
     const repeatShortcut = useSetting((s) => s.setting('shortcut.repeatSingleSentence'));
     const autoPauseShortcut = useSetting((s) => s.setting('shortcut.autoPause'));
+    const passThroughShortcut = useSetting((s) => s.setting('shortcut.passThroughNextSentence'));
 
     const showEn = usePlayerUi((state) => state.showEn);
     const showCn = usePlayerUi((state) => state.showCn);
@@ -205,6 +225,7 @@ export function PlaybackModeControls({
     // 两种逐句循环配置互斥：×N 模式不带倍速表，精听模式带倍速表
     const loopTimesActive = sentenceLoop !== null && !sentenceLoop.rates;
     const loopRatesActive = sentenceLoop !== null && !!sentenceLoop.rates;
+    const canPassThrough = singleRepeat || sentenceLoop !== null || autoPause;
     const trainingActive = sentenceLoop !== null || skipGap || shadowing || rewindOnResume;
     // 模式身份由按钮文字表达（图标固定一颗，不再逐模式换图标、换色），优先级与 tooltip 一致
     const trainingLabel = singleRepeat
@@ -259,7 +280,11 @@ export function PlaybackModeControls({
                                             className="inline-flex items-center justify-center gap-0.5"
                                             style={{ minWidth: progressSlotWidth }}
                                         >
-                                            {loopTimesActive ? (
+                                            {loopPassThrough ? (
+                                                <span className={cn(TRAINING_BADGE_CLASS, 'bg-amber-400/25 text-amber-100 animate-pulse')}>
+                                                    {t('controlBar.badgePassThrough')}
+                                                </span>
+                                            ) : loopTimesActive ? (
                                                 activePlan ? <span className={TRAINING_BADGE_CLASS}>{loopCountText}</span> : null
                                             ) : loopRatesActive ? (
                                                 activePlan ? (
@@ -272,32 +297,51 @@ export function PlaybackModeControls({
                                                 <ShadowCountdown key={shadowingPause.untilTs} untilTs={shadowingPause.untilTs} />
                                             ) : null}
                                         </span>
+                                    ) : loopPassThrough ? (
+                                        <span className={cn(TRAINING_BADGE_CLASS, 'bg-amber-400/25 text-amber-100 animate-pulse')}>
+                                            {t('controlBar.badgePassThrough')}
+                                        </span>
                                     ) : null}
                                 </button>
                             </PopoverTrigger>
                         </TooltipTrigger>
-                        <TooltipContent side="top">
-                            {singleRepeat
-                                ? `${t('controlBar.tooltipSingleRepeat')}${formatShortcut(repeatShortcut)}`
-                                : autoPause
-                                ? `${t('controlBar.tooltipAutoPause')}${formatShortcut(autoPauseShortcut)}`
-                                : shadowing
-                                ? `${t('controlBar.tooltipShadowing')}${shadowingPause ? t('controlBar.tooltipShadowingPausing') : ''}`
-                                : loopTimesActive
-                                ? t('controlBar.tooltipLoopTimes', {
-                                    times: trainingConfig.repeatTimes,
-                                    done: (activePlan?.loopDone ?? 0) + 1,
-                                    total: activePlan?.loopTotal ?? trainingConfig.repeatTimes,
-                                })
-                                : loopRatesActive
-                                ? t('controlBar.tooltipLoopRates', {
-                                    rate: playbackRate,
-                                    done: (activePlan?.loopDone ?? 0) + 1,
-                                    total: activePlan?.loopTotal ?? trainingConfig.progressiveRates.length,
-                                })
-                                : trainingActive
-                                ? t('controlBar.tooltipTrainingActive')
-                                : t('controlBar.tooltipTrainingIdle')}
+                        <TooltipContent side="top" className={canPassThrough && passThroughShortcut ? 'max-w-xs' : undefined}>
+                            {loopPassThrough ? (
+                                passThroughShortcut
+                                    ? t('controlBar.tooltipPassThroughWithKey', { shortcut: passThroughShortcut })
+                                    : t('controlBar.tooltipPassThrough')
+                            ) : (
+                                <>
+                                    <div>
+                                        {singleRepeat
+                                            ? `${t('controlBar.tooltipSingleRepeat')}${formatShortcut(repeatShortcut)}`
+                                            : autoPause
+                                            ? `${t('controlBar.tooltipAutoPause')}${formatShortcut(autoPauseShortcut)}`
+                                            : shadowing
+                                            ? `${t('controlBar.tooltipShadowing')}${shadowingPause ? t('controlBar.tooltipShadowingPausing') : ''}`
+                                            : loopTimesActive
+                                            ? t('controlBar.tooltipLoopTimes', {
+                                                times: trainingConfig.repeatTimes,
+                                                done: (activePlan?.loopDone ?? 0) + 1,
+                                                total: activePlan?.loopTotal ?? trainingConfig.repeatTimes,
+                                            })
+                                            : loopRatesActive
+                                            ? t('controlBar.tooltipLoopRates', {
+                                                rate: playbackRate,
+                                                done: (activePlan?.loopDone ?? 0) + 1,
+                                                total: activePlan?.loopTotal ?? trainingConfig.progressiveRates.length,
+                                            })
+                                            : trainingActive
+                                            ? t('controlBar.tooltipTrainingActive')
+                                            : t('controlBar.tooltipTrainingIdle')}
+                                    </div>
+                                    {canPassThrough && passThroughShortcut && (
+                                        <div className="text-[11px] opacity-80 mt-0.5">
+                                            {t('controlBar.tooltipPassThroughHint', { shortcut: passThroughShortcut })}
+                                        </div>
+                                    )}
+                                </>
+                            )}
                         </TooltipContent>
                     </Tooltip>
                     <PopoverContent
@@ -363,6 +407,20 @@ export function PlaybackModeControls({
                                 );
                             }}
                         />
+                        {canPassThrough ? (
+                            <ControlPopoverRow
+                                checked={loopPassThrough}
+                                icon={<CornerDownRight className={CONTROL_POPOVER_ICON} />}
+                                label={loopPassThrough ? t('controlBar.rowPassThroughCancel') : t('controlBar.rowPassThrough')}
+                                right={passThroughShortcut ? <span className={CONTROL_POPOVER_HINT}>{t('controlBar.shortcutHint', { shortcut: passThroughShortcut })}</span> : undefined}
+                                title={t('controlBar.passThroughTitle')}
+                                onActivate={() => playerActions.toggleLoopPassThrough()}
+                            />
+                        ) : passThroughShortcut ? (
+                            <div className="px-2 py-1 text-[11px] leading-relaxed text-neutral-400">
+                                {t('controlBar.passThroughTip', { shortcut: passThroughShortcut })}
+                            </div>
+                        ) : null}
                         <div className={CONTROL_POPOVER_SEPARATOR} />
                         {/* 辅助播放行为 */}
                         <ControlPopoverRow

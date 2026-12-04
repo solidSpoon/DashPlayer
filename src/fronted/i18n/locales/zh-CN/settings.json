@@ -166,6 +166,10 @@
                 "title": "自动暂停",
                 "description": "播放完一句后自动暂停"
             },
+            "passThroughNextSentence": {
+                "title": "播完本句进下一句",
+                "description": "循环或自动暂停时，暂缓本句并自然播完进入下一句后继续"
+            },
             "toggleEnglishDisplay": {
                 "title": "显示 / 隐藏英文字幕",
                 "description": "切换是否显示英文字幕"

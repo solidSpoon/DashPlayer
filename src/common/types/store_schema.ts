@@ -7,6 +7,7 @@ export const SettingKeyObj = {
     'shortcut.playPause': 'space,up,w',
     'shortcut.repeatSingleSentence': 'r',
     'shortcut.autoPause': 'u',
+    'shortcut.passThroughNextSentence': 'f',
     'shortcut.toggleEnglishDisplay': 'e',
     'shortcut.toggleChineseDisplay': 'c',
     'shortcut.toggleWordLevelDisplay': 'l',

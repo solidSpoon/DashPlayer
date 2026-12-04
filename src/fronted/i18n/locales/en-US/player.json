@@ -64,6 +64,15 @@
         "rowSkipGap": "Skip gaps between sentences",
         "rowRewindOnResume": "Rewind to sentence start on resume",
         "rowSettings": "Customize training parameters...",
+        "rowPassThrough": "Play through to next line",
+        "rowPassThroughCancel": "Cancel play-through",
+        "passThroughTitle": "Suspend current line loop/pause, flow naturally into the next line, then resume",
+        "passThroughTip": "While looping or auto-pausing, press {{shortcut}} to flow naturally into the next line and resume",
+        "badgePassThrough": "Next →",
+        "tooltipPassThrough": "Loop suspended for this line — flowing into the next line",
+        "tooltipPassThroughWithKey": "Loop suspended for this line — flowing into next line (press {{shortcut}} to cancel)",
+        "tooltipPassThroughHint": "Press {{shortcut}} to play through to next line",
+        "nextSentencePassThroughHint": "Jump immediately; press {{shortcut}} to play through naturally",
         "shortcutHint": "Shortcut {{shortcut}}",
         "shadowingRatioHint": "Silence {{ratio}}x",
         "shadowingTitle": "Advance to next sentence after a {{ratio}}x silence at sentence end",
@@ -109,7 +118,8 @@
         "progressiveRatesPlaceholder": "e.g. 0.75, 1.0, 1.25",
         "reset": "Reset",
         "cancel": "Cancel",
-        "save": "Save"
+        "save": "Save",
+        "passThroughHint": "During loop drills, press {{shortcut}} to let the current line finish naturally into the next line, then resume."
     },
     "controlBox": {
         "title": "Playback Controls",
@@ -132,7 +142,9 @@
         "fullScreen": "Fullscreen",
         "podcastMode": "Podcast mode",
         "shortcutHint": "Shortcut `{{shortcut}}`",
+        "singleRepeatHintWithPassThrough": "Loop the current sentence (shortcut `{{shortcut}}`); press `{{passThroughShortcut}}` to play through naturally to the next line.",
         "autoPauseHint": "Automatically pause when current sentence ends (`{{shortcut}}`)",
+        "autoPauseHintWithPassThrough": "Automatically pause at sentence end (`{{shortcut}}`); press `{{passThroughShortcut}}` to play through naturally to the next line.",
         "autoPlayNextHint": "In folder mode, automatically plays the next video when the current one ends.",
         "fullScreenHint": "Click to toggle fullscreen.",
         "podcastModeHint": "Recommended when playing audio-only files.",
@@ -242,6 +254,7 @@
     "sideSentence": {
         "playing": "Playing",
         "singleLoop": "Single-sentence loop",
+        "passThrough": "Playing through to next line",
         "paused": "Paused"
     },
     "sourceLine": {

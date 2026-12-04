@@ -64,6 +64,15 @@
         "rowSkipGap": "跳过句间空隙",
         "rowRewindOnResume": "暂停后回退句首",
         "rowSettings": "自定义训练参数...",
+        "rowPassThrough": "播完本句进下一句",
+        "rowPassThroughCancel": "取消顺播下一句",
+        "passThroughTitle": "暂缓当前句循环或暂停，自然播完进入下一句后自动恢复原模式",
+        "passThroughTip": "循环或自动暂停时，按 {{shortcut}} 可暂缓本句，自然播完进下一句后继续",
+        "badgePassThrough": "→ 下一句",
+        "tooltipPassThrough": "已暂缓当前句循环，播完后自然进入下一句并继续",
+        "tooltipPassThroughWithKey": "已暂缓当前句循环，播完后自然进入下一句（再按 {{shortcut}} 取消）",
+        "tooltipPassThroughHint": "按 {{shortcut}} 播完本句后自然进入下一句",
+        "nextSentencePassThroughHint": "立即切句；按 {{shortcut}} 可播完本句自然进下一句",
         "shortcutHint": "快捷键 {{shortcut}}",
         "shadowingRatioHint": "留白 {{ratio}}x",
         "shadowingTitle": "句末留白 {{ratio}}x 时长后自动下一句",
@@ -109,7 +118,8 @@
         "progressiveRatesPlaceholder": "例如: 0.75, 1.0, 1.25",
         "reset": "恢复默认",
         "cancel": "取消",
-        "save": "保存配置"
+        "save": "保存配置",
+        "passThroughHint": "循环精听期间，按快捷键 {{shortcut}} 可暂缓本句循环，自然播完进入下一句后继续。"
     },
     "controlBox": {
         "title": "播放控制",
@@ -132,7 +142,9 @@
         "fullScreen": "全屏模式",
         "podcastMode": "播客模式",
         "shortcutHint": "快捷键 `{{shortcut}}`",
+        "singleRepeatHintWithPassThrough": "当前句子循环播放（快捷键 `{{shortcut}}`）；循环中按 `{{passThroughShortcut}}` 可播完本句自然进入下一句",
         "autoPauseHint": "当前句子结束后自动暂停（快捷键 `{{shortcut}}`）",
+        "autoPauseHintWithPassThrough": "当前句子结束后自动暂停（快捷键 `{{shortcut}}`）；按 `{{passThroughShortcut}}` 可播完本句自然进入下一句",
         "autoPlayNextHint": "文件夹播放模式下，当前视频结束后自动播放下一个视频。",
         "fullScreenHint": "点击进入或退出全屏。",
         "podcastModeHint": "播放纯音频文件时建议开启播客模式。",
@@ -242,6 +254,7 @@
     "sideSentence": {
         "playing": "正在播放",
         "singleLoop": "单句循环中",
+        "passThrough": "播完本句进入下一句后继续",
         "paused": "已暂停"
     },
     "sourceLine": {

@@ -16,6 +16,8 @@ export interface ShortcutSettingDetailVO {
     repeatSingleSentence: string;
     /** 自动暂停快捷键。 */
     autoPause: string;
+    /** 播完本句进下一句快捷键（暂缓循环/句末暂停，自然进入下一句后继续原模式）。 */
+    passThroughNextSentence: string;
     /** 切换英文显示快捷键。 */
     toggleEnglishDisplay: string;
     /** 切换中文显示快捷键。 */
