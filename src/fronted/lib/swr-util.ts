@@ -14,23 +14,27 @@ export const SWR_KEY = {
     REPAIR_GROUPS: 'REPAIR_GROUPS_SWR',
 }
 
+/**
+ * 按前缀或首元素匹配并触发 SWR 缓存刷新。
+ * @param swrKey 目标缓存键前缀。
+ */
 export const swrMutate = async (swrKey: string) => {
-    // mutate start with key
+    let matchedCount = 0;
     await mutate(
-        key => {
-            if (typeof key === 'string') {
-                logger.debug('SWR mutate string key', { key });
-                return key.startsWith(swrKey);
+        (key) => {
+            const matched = typeof key === 'string'
+                ? key.startsWith(swrKey)
+                : Array.isArray(key) && key.length > 0 && key[0] === swrKey;
+            if (matched) {
+                matchedCount += 1;
             }
-            if (Array.isArray(key)) {
-                logger.debug('SWR mutate array key', { key });
-                return key.length > 0 && key[0] === swrKey;
-            }
+            return matched;
         },
         (currentData) => currentData,
-        {revalidate: true}
-    )
-}
+        { revalidate: true },
+    );
+    logger.debug('SWR mutate completed', { swrKey, matchedCount });
+};
 
 export const swrApiMutate = async<K extends keyof ApiMap> (path: K) => {
     await swrMutate(path);

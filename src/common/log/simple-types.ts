@@ -1,6 +1,32 @@
 /** 日志级别。 */
 export type SimpleLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/** 日志级别严重度排序，供 main 与 renderer 共用阈值比较。 */
+export const SIMPLE_LEVEL_ORDER: Record<SimpleLevel, number> = {
+    debug: 20,
+    info: 30,
+    warn: 40,
+    error: 50,
+};
+
+/**
+ * 判断任意值是否为受支持的日志级别。
+ * @param value 待校验值。
+ * @returns 合法级别返回 true。
+ */
+export function isSimpleLevel(value: unknown): value is SimpleLevel {
+    return value === 'debug' || value === 'info' || value === 'warn' || value === 'error';
+}
+
+/**
+ * 将环境变量或外部配置解析为受支持的日志级别。
+ * @param level 候选日志级别。
+ * @returns 合法级别；无法识别时返回 null。
+ */
+export function normalizeSimpleLevel(level: string | undefined): SimpleLevel | null {
+    return isSimpleLevel(level) ? level : null;
+}
+
 /**
  * 跨进程传递的日志事件。
  *

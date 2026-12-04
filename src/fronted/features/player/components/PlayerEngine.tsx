@@ -20,6 +20,7 @@ import {
 import { audioEnhanceEngine } from '@/fronted/features/player/audioEnhanceEngine';
 import { shallow } from 'zustand/shallow';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
+import { isUserCancellation } from '@/common/utils/cancellation';
 
 const logger = getRendererLogger('PlayerEngine');
 
@@ -146,11 +147,15 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
       const promise = video.play();
       if (promise && typeof promise.catch === 'function') {
         promise.catch((err) => {
-          logger.warn('native play() rejected', { error: String(err) });
+          if (isUserCancellation(err)) {
+            logger.debug('native play() interrupted', { error: err });
+            return;
+          }
+          logger.warn('native play() rejected', { error: err });
         });
       }
     } catch (error) {
-      logger.warn('native play() threw', { error: String(error) });
+      logger.warn('native play() threw', { error });
     }
   }, []);
 

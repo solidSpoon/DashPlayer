@@ -1,4 +1,5 @@
-import type { SimpleLevel } from '@/common/log/simple-types';
+import { sanitizeLogData } from '@/common/log/sanitize';
+import { normalizeSimpleLevel, SIMPLE_LEVEL_ORDER, type SimpleLevel } from '@/common/log/simple-types';
 import { writeRendererLog } from '@/fronted/infrastructure/electron/logWriter';
 
 /** renderer 日志器；跨进程关联由 IPC 边界自动附加的 trace ID 负责。 */
@@ -9,38 +10,30 @@ export interface RendererLogger {
     error: (msg: string, data?: unknown) => void;
 }
 
-const levelOrder: Record<SimpleLevel, number> = {
-    debug: 20,
-    info: 30,
-    warn: 40,
-    error: 50,
-};
-
-/**
- * 将环境变量中的日志级别解析为受支持值。
- * @param level 候选日志级别。
- * @returns 合法级别；无法识别时返回 null。
- */
-function normalizeLevel(level?: string): SimpleLevel | null {
-    if (level === 'debug' || level === 'info' || level === 'warn' || level === 'error') {
-        return level;
-    }
-    return null;
-}
-
 /**
  * 获取 renderer 的默认日志级别。
  * @returns Vite 配置值；未配置时返回 info。
  */
 function getDefaultLevel(): SimpleLevel {
-    return normalizeLevel(import.meta.env.VITE_DP_LOG_LEVEL) ?? 'info';
+    return normalizeSimpleLevel(import.meta.env.VITE_DP_LOG_LEVEL) ?? 'info';
 }
 
-const CURRENT_LEVEL = getDefaultLevel();
+let CURRENT_LEVEL: SimpleLevel = getDefaultLevel();
 const RENDERER_LOGGER_CACHE = new Map<string, RendererLogger>();
 
 /**
+ * 动态调整 renderer 进程最低日志级别。
+ * @param level 新的最低日志级别。
+ */
+export function setRendererLogLevel(level: SimpleLevel): void {
+    CURRENT_LEVEL = level;
+}
+
+/**
  * 输出 renderer 日志到开发控制台并发送给 main 进程落盘。
+ *
+ * 发送跨进程 IPC 前先经 `sanitizeLogData` 清洗，保证 DOM 元素、函数、Proxy
+ * 或不可克隆对象不会触发 `DataCloneError` 而导致关键异常证据丢失。
  * @param moduleName 日志模块名。
  * @param level 日志级别。
  * @param msg 事件描述。
@@ -49,7 +42,6 @@ const RENDERER_LOGGER_CACHE = new Map<string, RendererLogger>();
 function write(moduleName: string, level: SimpleLevel, msg: string, data?: unknown): void {
     if (import.meta.env.DEV) {
         const method = level === 'error' ? 'error' : level === 'warn' ? 'warn' : level === 'debug' ? 'debug' : 'log';
-        // eslint-disable-next-line no-console
         console[method](`[renderer|${moduleName}|${level}]`, msg, data ?? '');
     }
 
@@ -60,11 +52,10 @@ function write(moduleName: string, level: SimpleLevel, msg: string, data?: unkno
             process: 'renderer',
             module: moduleName,
             msg,
-            data,
+            data: sanitizeLogData(data),
         });
     } catch (error) {
         // 日志通道故障必须显式可见，否则整条证据链会静默断裂；仍不向上抛以免打断用户操作。
-        // eslint-disable-next-line no-console
         console.error(`[dp-log] renderer log write failed (module=${moduleName}, msg=${msg})`, error);
     }
 }
@@ -76,7 +67,7 @@ function write(moduleName: string, level: SimpleLevel, msg: string, data?: unkno
  */
 function createLogger(moduleName: string): RendererLogger {
     const at = (level: SimpleLevel, msg: string, data?: unknown): void => {
-        if (levelOrder[level] < levelOrder[CURRENT_LEVEL]) {
+        if (SIMPLE_LEVEL_ORDER[level] < SIMPLE_LEVEL_ORDER[CURRENT_LEVEL]) {
             return;
         }
         write(moduleName, level, msg, data);
