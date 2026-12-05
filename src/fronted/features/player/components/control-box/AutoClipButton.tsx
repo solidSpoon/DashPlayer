@@ -257,9 +257,13 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
         className="h-full rounded-l-[7px] rounded-r-none border-0 bg-transparent hover:bg-muted/70 pl-3 pr-2.5 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none"
       />
 
-      {!autoClipOnWatch && (
-        <span className="h-3.5 w-px bg-border/70 shrink-0" aria-hidden />
-      )}
+      <span
+        className={cn(
+          'h-3.5 w-px shrink-0 transition-colors',
+          autoClipOnWatch ? 'bg-transparent' : 'bg-border/70',
+        )}
+        aria-hidden
+      />
 
       <TooltipProvider delayDuration={250}>
         <Tooltip>
@@ -270,10 +274,10 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
               aria-label={t('autoClip.autoToggleAria')}
               onClick={handleToggleAutoClipOnWatch}
               className={cn(
-                'h-full rounded-r-[7px] rounded-l-none px-2.5 text-xs transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
+                'h-full rounded-r-[7px] rounded-l-none px-2.5 text-xs font-medium transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
                 autoClipOnWatch
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 font-medium'
-                  : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/70 font-normal',
+                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/70',
               )}
             >
               {t('autoClip.autoToggleLabel')}

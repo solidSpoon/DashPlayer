@@ -9,8 +9,13 @@ type Props = {
   clipKey: string;
   lines: ClipSrtLine[];
   activeIndex: number;
-  /** 自定义交互行渲染（用于目标句及当前播放句的单词级查词与生词高亮）。 */
-  renderInteractiveLine?: (line: ClipSrtLine, idx: number, isTargetLine: boolean) => React.ReactNode;
+  /** 自定义交互行渲染（所有行共用同一渲染路径，避免切句时切换组件造成高度跳变）。 */
+  renderInteractiveLine?: (
+    line: ClipSrtLine,
+    idx: number,
+    isTargetLine: boolean,
+    isActive: boolean,
+  ) => React.ReactNode;
   /** 鼠标点击某一句时的跳转回调。 */
   onPickLine?: (idx: number) => void;
 };
@@ -19,9 +24,10 @@ type Props = {
  * 渲染词汇工坊右侧极简上下文双语字幕列表。
  *
  * 行为说明：
- * - 静态展示前后文与目标句，无缩放、模糊或弹簧位移干扰；
- * - 中间目标句（`line.isClip`）始终保持大字加粗与中文译文，作为视觉主角；
- * - 当前播放行仅通过极浅底色作清亮提示，非当前非目标行只展示弱化英文，点击任意行可跳转播放。
+ * - 所有行保持恒定的 DOM 结构、字号、字重、内边距与双语显隐，仅通过背景色与文字色区分当前播放行，
+ *   彻底杜绝切换播放句时列表下移或布局抖动；
+ * - 中间目标句（`line.isClip`）始终保持大字加粗，作为视觉主角；
+ * - 切入新片段时自动居中定位；同一片段内切换句子仅在超出可视区时平滑滚入视野（`nearest`）。
  */
 export default function SubtitleList({
   clipKey,
@@ -34,7 +40,7 @@ export default function SubtitleList({
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const lastClipKeyRef = useRef<string | null>(null);
 
-  // 订阅词表版本号以同步非交互行的生词下划线提示
+  // 订阅词表版本号以同步备用纯文本渲染的生词下划线提示
   useVocabularyState((state) => state.version);
   const isVocabularyWord = useVocabularyState((state) => state.isVocabularyWord);
 
@@ -48,12 +54,12 @@ export default function SubtitleList({
     lastClipKeyRef.current = clipKey;
     el.scrollIntoView({
       behavior: isClipChanged ? 'auto' : 'smooth',
-      block: 'center',
+      block: isClipChanged ? 'center' : 'nearest',
     });
   }, [clipKey, activeIndex]);
 
   /**
-   * 按 token 渲染非交互行里的生词轻提示。
+   * 未传自定义渲染器时的兜底文本渲染。
    *
    * @param text 英文字幕文本。
    * @param keyPrefix 列表行级唯一前缀。
@@ -90,8 +96,7 @@ export default function SubtitleList({
         {lines.map((line, idx) => {
           const isActive = idx === activeIndex;
           const isTarget = Boolean(line.isClip);
-          const showInteractive = isTarget || isActive;
-          const showZh = Boolean(line.contentZh) && (isTarget || isActive);
+          const hasZh = Boolean(line.contentZh);
 
           return (
             <div
@@ -110,32 +115,34 @@ export default function SubtitleList({
               }}
               className={cn(
                 'rounded-xl px-3.5 cursor-pointer transition-colors',
-                isTarget ? 'py-3' : 'py-2',
-                isActive ? 'bg-primary/[0.06]' : 'hover:bg-muted/45'
+                isTarget ? 'py-2.5' : 'py-2',
+                isActive ? 'bg-primary/[0.07]' : 'hover:bg-muted/45'
               )}
             >
               <div
                 className={cn(
-                  'leading-relaxed break-words whitespace-normal',
+                  'leading-relaxed break-words whitespace-normal select-text',
                   isTarget
-                    ? 'text-base sm:text-[17px] font-semibold text-foreground select-text'
+                    ? 'text-base sm:text-[17px] font-semibold text-foreground'
                     : isActive
-                      ? 'text-sm font-medium text-foreground select-text'
-                      : 'text-sm text-muted-foreground/70 hover:text-foreground'
+                      ? 'text-sm font-normal text-foreground'
+                      : 'text-sm font-normal text-muted-foreground/75 hover:text-foreground'
                 )}
               >
-                {showInteractive && renderInteractiveLine
-                  ? renderInteractiveLine(line, idx, isTarget)
+                {renderInteractiveLine
+                  ? renderInteractiveLine(line, idx, isTarget, isActive)
                   : renderHighlightedText(line.contentEn, `${idx}-${line.index}`)}
               </div>
 
-              {showZh && (
+              {hasZh && (
                 <div
                   className={cn(
-                    'leading-relaxed break-words whitespace-normal',
+                    'leading-relaxed break-words whitespace-normal mt-1 transition-colors',
                     isTarget
-                      ? 'text-sm text-muted-foreground mt-1'
-                      : 'text-xs text-muted-foreground/85 mt-1'
+                      ? 'text-sm text-muted-foreground'
+                      : isActive
+                        ? 'text-xs text-muted-foreground/90'
+                        : 'text-xs text-muted-foreground/50'
                   )}
                 >
                   {line.contentZh}

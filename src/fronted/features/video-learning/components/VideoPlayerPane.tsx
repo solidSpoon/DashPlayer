@@ -411,7 +411,7 @@ export default function VideoPlayerPane({
               clipKey={clip.key}
               lines={clip.clipContent}
               activeIndex={activeLineIndex}
-              renderInteractiveLine={(_line, idx, isTargetLine) => {
+              renderInteractiveLine={(_line, idx, isTargetLine, isActive) => {
                 const sentence = getSentenceForLine(idx);
                 if (!sentence) return null;
                 return (
@@ -422,7 +422,9 @@ export default function VideoPlayerPane({
                       'w-full max-w-full p-0 text-left leading-relaxed break-words whitespace-normal',
                       isTargetLine
                         ? 'text-base sm:text-[17px] font-semibold text-foreground'
-                        : 'text-sm font-medium text-foreground'
+                        : isActive
+                          ? 'text-sm font-normal text-foreground'
+                          : 'text-sm font-normal text-muted-foreground/75'
                     )}
                     wordClassNames={{
                       hover: wordHoverClass,
