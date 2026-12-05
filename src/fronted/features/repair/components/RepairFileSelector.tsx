@@ -1,13 +1,20 @@
 import React from 'react';
-import {Button} from '@/fronted/components/ui/button';
+import { Button } from '@/fronted/components/ui/button';
 import { MediaFormats } from '@/common/utils/MediaUtil';
+import { cn } from '@/fronted/lib/utils';
+import { FilePlus2 } from 'lucide-react';
 import { repairApi } from '../repairApi';
 import { useTranslation } from 'react-i18next';
 
+/**
+ * 本地单文件选择器按钮，供修复页面导入尚未打开过的媒体文件。
+ */
 export default function RepairFileSelector({
-                                         onSelected
-                                     }: {
+    onSelected,
+    className,
+}: {
     onSelected: (ps: string[]) => Promise<void>;
+    className?: string;
 }) {
     const { t } = useTranslation('common');
     const handleClick = async () => {
@@ -20,9 +27,12 @@ export default function RepairFileSelector({
 
     return (
         <Button
-            onClick={() => handleClick()}
-            variant={'outline'}
-            className="w-28"
-        >{t('addFile')}</Button>
+            onClick={() => void handleClick()}
+            variant="outline"
+            className={cn('w-full gap-1.5 text-xs h-8', className)}
+        >
+            <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t('addFile')}</span>
+        </Button>
     );
 }

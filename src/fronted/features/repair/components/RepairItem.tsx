@@ -1,25 +1,44 @@
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
-import { Film, Music } from 'lucide-react';
+import {
+    Check,
+    ChevronDown,
+    Film,
+    Folder,
+    Music,
+    Play,
+    RotateCcw,
+    Trash2,
+    Wrench,
+    X,
+} from 'lucide-react';
 import TimeUtil from '@/common/utils/TimeUtil';
 import { Progress } from '@/fronted/components/ui/progress';
 import {
     ContextMenu,
     ContextMenuContent,
     ContextMenuItem,
-    ContextMenuTrigger
+    ContextMenuSeparator,
+    ContextMenuTrigger,
 } from '@/fronted/components/ui/context-menu';
 import { Button } from '@/fronted/components/ui/button';
 import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/fronted/components/ui/dropdown-menu';
-import { type RepairRecipe, type RepairTask, RepairTaskState } from '@/common/contracts/playback-repair';
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from '@/fronted/components/ui/popover';
+import { Separator } from '@/fronted/components/ui/separator';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
+import {
+    type AudioTrackInfo,
+    type PlaybackRepairDiagnosis,
+    type RepairRecipe,
+    type RepairTask,
+    RepairTaskState,
+} from '@/common/contracts/playback-repair';
 import useRepairEventStore from '@/fronted/features/repair/repairEvents';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { repairApi } from '../repairApi';
@@ -51,90 +70,257 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 /**
- * 判断这条记录能不能就地预览播放：只有已经确认可播（或已修出产物）的才行。
- *
- * @param task 修复记录。
- * @returns 可以预览时返回待播放的路径。
+ * 将缓存字节数格式化为紧凑文本（例如 `420 MB`、`1.6 GB`）。
+ */
+export function formatRepairBytes(bytes?: number): string {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
+        return '';
+    }
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let unitIndex = 0;
+    while (value >= 1024 && unitIndex < units.length - 1) {
+        value /= 1024;
+        unitIndex += 1;
+    }
+    const decimals = unitIndex <= 1 ? 0 : value >= 100 ? 0 : 1;
+    return `${value.toFixed(decimals)} ${units[unitIndex]}`;
+}
+
+/**
+ * 格式化音轨展示文案。
+ */
+/**
+ * 将音轨信息整理为普通人易懂的展示文案，不暴露底层编解码参数。
+ */
+export function formatAudioTrackLabel(track: AudioTrackInfo, indexLabel: string): string {
+    const parts: string[] = [];
+    if (track.language) {
+        parts.push(track.language.toUpperCase());
+    }
+    if (track.title) {
+        parts.push(track.title);
+    }
+    return parts.length > 0 ? parts.join(' · ') : indexLabel;
+}
+
+/**
+ * 判断这条记录能不能就地预览播放：已有有效受管缓存或本身可播时才行。
  */
 const previewSource = (task: RepairTask): string | null => {
-    if (task.status !== RepairTaskState.DONE) {
-        return null;
-    }
-    // 修过且有产物的，预览产物；本来就无需修复的，预览源文件。
-    if (task.recipe && task.outputPath) {
+    if (task.hasFreshCache && task.outputPath) {
         return task.outputPath;
     }
-    return task.reason === 'playable' ? task.file : null;
+    if (task.status === RepairTaskState.DONE && task.reason === 'playable') {
+        return task.file;
+    }
+    return null;
 };
 
 /**
- * 展示一条修复记录：缩略图（悬停时就地静音预览）、状态、原因与操作按钮。
- *
- * 状态读记录表；正在修复时用修复事件的实时进度渲染进度条与百分比。
+ * 兜底重修与切换音轨浮层：
+ * - 多音轨媒体允许切换目标音轨并快速重修；
+ * - 兜底仅提供唯一的「深度修复」，不再暴露底层容器/重封装/编码选项。
  */
-const RepairItem = ({ task, className, buttonVariant, onRepair, onForceRepair, onRemove }: {
-    task: RepairTask,
-    className?: string,
-    buttonVariant?: 'default' | 'small';
+export function ReRepairPopover({
+    file,
+    isAudio,
+    trigger,
+    onSelect,
+}: {
+    file: string;
+    isAudio: boolean;
+    trigger: React.ReactNode;
+    onSelect: (recipe: RepairRecipe, audioStreamIndex?: number) => void;
+}) {
+    const { t: tPages } = useI18nTranslation('pages');
+    const { t: tPlayer } = useI18nTranslation('player');
+    const [open, setOpen] = useState(false);
+    const [diagnosis, setDiagnosis] = useState<PlaybackRepairDiagnosis | null>(null);
+    const [selectedAudioStream, setSelectedAudioStream] = useState<number | undefined>(undefined);
+
+    useEffect(() => {
+        if (!open || diagnosis) {
+            return;
+        }
+        let cancelled = false;
+        void repairApi.diagnose(file)
+            .then((result) => {
+                if (cancelled) {
+                    return;
+                }
+                setDiagnosis(result);
+                if (result.selectedAudioStreamIndex !== undefined) {
+                    setSelectedAudioStream(result.selectedAudioStreamIndex);
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [open, file, diagnosis]);
+
+    const audioTracks = diagnosis?.audioTracks ?? [];
+
+    const handleTrigger = (recipe: RepairRecipe) => {
+        setOpen(false);
+        onSelect(recipe, selectedAudioStream);
+    };
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                {trigger}
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 p-3 text-xs" onClick={(e) => e.stopPropagation()}>
+                <div className="space-y-2.5">
+                    {audioTracks.length > 1 && (
+                        <>
+                            <div className="space-y-1.5">
+                                <div className="font-medium text-foreground/90">
+                                    {tPlayer('repair.audioTrackLabel')}
+                                </div>
+                                <div className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
+                                    {audioTracks.map((track) => {
+                                        const selected = selectedAudioStream === track.streamIndex;
+                                        return (
+                                            <button
+                                                key={track.streamIndex}
+                                                type="button"
+                                                onClick={() => setSelectedAudioStream(track.streamIndex)}
+                                                className={cn(
+                                                    'flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-left text-[11px] transition-colors',
+                                                    selected
+                                                        ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                                        : 'border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                                                )}
+                                            >
+                                                <span className="truncate">
+                                                    {formatAudioTrackLabel(
+                                                        track,
+                                                        tPlayer('repair.trackNumber', { index: track.audioOrdinal + 1 }),
+                                                    )}
+                                                </span>
+                                                {selected && <Check className="h-3 w-3 shrink-0 text-primary" />}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {!isAudio && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        className="h-7 w-full text-[11px] font-medium"
+                                        onClick={() => handleTrigger('video-copy-audio-transcode')}
+                                    >
+                                        {tPages('playbackRepair.applyAudioTrack')}
+                                    </Button>
+                                )}
+                            </div>
+                            <Separator />
+                        </>
+                    )}
+
+                    <div className="space-y-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7.5 w-full justify-center gap-1.5 text-xs font-medium"
+                            onClick={() => handleTrigger(isAudio ? 'audio-transcode' : 'full-transcode')}
+                        >
+                            <Wrench className="h-3 w-3" />
+                            <span>{tPages('playbackRepair.deepRepair')}</span>
+                        </Button>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                            {tPages('playbackRepair.deepRepairDesc')}
+                        </p>
+                    </div>
+                </div>
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+/**
+ * 展示一条修复记录：缩略图（悬停时静音预览）、受管缓存状态/体积、按状态分发的清晰主动作，
+ * 并明确区分「移出列表」与「清除缓存（恢复原文件）」。
+ */
+const RepairItem = ({
+    id,
+    task,
+    className,
+    highlighted,
+    onRepair,
+    onForceRepair,
+    onRemove,
+    onClearCache,
+    onPlay,
+}: {
+    id?: string;
+    task: RepairTask;
+    className?: string;
+    highlighted?: boolean;
     onRepair: () => void;
-    /** 指定配方强制重做；不想走自动配方的记录（已取消、失败、已丢弃、已判定无需修复）都可选用。 */
-    onForceRepair: (recipe: RepairRecipe) => void;
+    onForceRepair: (recipe: RepairRecipe, audioStreamIndex?: number) => void;
     onRemove: () => void;
+    onClearCache?: () => void;
+    onPlay?: () => void;
 }) => {
     const { t } = useI18nTranslation('pages');
     const file = task.file;
-    // 纯音频不请求缩略图（判定收口在 requestVideoThumbnail），这里只负责显示音符图标。
     const isAudio = MediaUtil.isAudio(file);
     const [hover, setHover] = useState(false);
+
     const { data: url } = useSWR(
         file ? [SWR_KEY.SPLIT_VIDEO_THUMBNAIL, file, 5] : null,
-        async ([, path, time]) => {
-            return await repairApi.getThumbnail(path, time);
-        },
-        // 记录可能指向已被改名或删除的文件，反复重试只会持续刷日志。
-        { shouldRetryOnError: false }
+        async ([, path, time]) => repairApi.getThumbnail(path, time),
+        { shouldRetryOnError: false },
     );
-    const { data: videoLength } = useSWR(file ? ['duration', file] : null, async ([, f]) => {
-        return await repairApi.getDuration(f);
-    }, { revalidateOnFocus: false });
-    // 实时进度来自修复事件缓存；还没收到事件（如刚刷新页面）时不显示百分比。
+    const { data: videoLength } = useSWR(
+        file ? ['duration', file] : null,
+        async ([, f]) => repairApi.getDuration(f),
+        { revalidateOnFocus: false, shouldRetryOnError: false },
+    );
+
     const event = useRepairEventStore((state) => state.events.get(file));
     const progress = event?.progress ?? 0;
 
     const isProbing = task.status === RepairTaskState.INIT;
-    // 已经得出结论的行（无需修复 / 已修复）不再走自动配方：重复点只会被判成「无需修复」，
-    // 所以主按钮禁用，改由「强制修复」让用户自己选做法。
-    const isSettled = task.status === RepairTaskState.DONE;
-    const forceRecipes: Array<{ recipe: RepairRecipe; label: string }> = isAudio
-        ? [{ recipe: 'audio-transcode', label: t('playbackRepair.recipe.audioTranscode') }]
-        : [
-            { recipe: 'remux-copy', label: t('playbackRepair.recipe.remuxCopy') },
-            { recipe: 'video-copy-audio-transcode', label: t('playbackRepair.recipe.videoCopyAudioTranscode') },
-            { recipe: 'full-transcode', label: t('playbackRepair.recipe.fullTranscode') },
-        ];
     const isRunning = task.status === RepairTaskState.IN_PROGRESS
         || event?.status === RepairTaskState.IN_PROGRESS;
-    // 强制修复入口对一切可发起修复的行开放：取消（含应用重启中断）、失败或丢弃之后，
-    // 用户可能想换个配方重做，而不是重复刚才那条路径。
-    const canForceRepair = !isRunning && !isProbing;
+    const hasFreshCache = Boolean(task.hasFreshCache && task.outputPath);
+    const cacheSizeText = hasFreshCache ? formatRepairBytes(task.cachedSizeBytes) : '';
+    const isTodo = task.status === RepairTaskState.TODO;
+    const isRetryable = task.status === RepairTaskState.FAILED
+        || task.status === RepairTaskState.CANCELLED
+        || task.status === RepairTaskState.DISCARDED;
+    const isPlayableOriginal = task.status === RepairTaskState.DONE && !hasFreshCache;
+    const canPlay = !isRunning && !isProbing;
     const preview = previewSource(task);
 
     /**
-     * 生成状态文案：完成态用诊断原因区分「已修复」与「本来就无需修复」。
-     *
-     * @returns 状态文案。
+     * 生成状态徽章文案。
      */
     const statusText = (): string => {
+        if (isRunning) {
+            return event?.status === RepairTaskState.IN_PROGRESS
+                ? `${t('playbackRepair.status.inProgress')} ${Math.round(progress)}%`
+                : t('playbackRepair.status.inProgress');
+        }
+        if (hasFreshCache) {
+            return cacheSizeText
+                ? `${t('playbackRepair.status.cached')} · ${cacheSizeText}`
+                : t('playbackRepair.status.cached');
+        }
         switch (task.status) {
             case RepairTaskState.INIT:
                 return t('playbackRepair.status.init');
             case RepairTaskState.TODO:
                 return t('playbackRepair.status.todo');
-            case RepairTaskState.IN_PROGRESS:
-                return t('playbackRepair.status.inProgress');
             case RepairTaskState.DONE:
-                // 修过且有产物的算「已修复」；没跑过修复就说不用修的，算「无需修复」。
-                return task.recipe || task.reason !== 'playable'
+                return task.recipe || (task.reason !== undefined && task.reason !== 'playable')
                     ? t('playbackRepair.status.done')
                     : t('playbackRepair.status.playable');
             case RepairTaskState.CANCELLED:
@@ -149,25 +335,23 @@ const RepairItem = ({ task, className, buttonVariant, onRepair, onForceRepair, o
     };
 
     /**
-     * 取状态配色键：已完成的行按「无需修复 / 已修复」分开配色。
-     *
-     * @returns 配色键。
+     * 取状态配色键。
      */
     const statusKey = (): string => {
-        if (task.status !== RepairTaskState.DONE) {
-            return task.status ?? 'init';
-        }
         if (isRunning) {
             return RepairTaskState.IN_PROGRESS;
         }
-        return task.recipe || task.reason !== 'playable' ? 'done' : 'playable';
+        if (hasFreshCache) {
+            return 'done';
+        }
+        if (task.status !== RepairTaskState.DONE) {
+            return task.status ?? 'init';
+        }
+        return task.recipe || (task.reason !== undefined && task.reason !== 'playable') ? 'done' : 'playable';
     };
 
     /**
-     * 生成第二行说明：失败显示错误，取消显示原因（如「应用重启导致修复中断」），
-     * 待修复显示原因，其余显示路径。
-     *
-     * @returns 说明文案。
+     * 生成第二行说明文本。
      */
     const detailText = (): string => {
         if ((task.status === RepairTaskState.FAILED || task.status === RepairTaskState.CANCELLED) && task.error) {
@@ -180,18 +364,21 @@ const RepairItem = ({ task, className, buttonVariant, onRepair, onForceRepair, o
     };
 
     return (
-        <ContextMenu>
-            <ContextMenuTrigger asChild>
+        <TooltipProvider delayDuration={300}>
+            <ContextMenu>
+                <ContextMenuTrigger asChild>
                 <div
+                    id={id}
                     onMouseEnter={() => setHover(true)}
                     onMouseLeave={() => setHover(false)}
                     className={cn(
-                        'group flex gap-4 p-3.5 relative rounded-xl overflow-hidden transition-all text-foreground select-none',
-                        className
+                        'group flex gap-3.5 p-3 relative rounded-xl overflow-hidden transition-all text-foreground select-none',
+                        highlighted && 'ring-2 ring-primary/60 bg-primary/5',
+                        className,
                     )}
                 >
-                    {/* 缩略图：已确认可播的媒体在悬停时就地静音预览 */}
-                    <div className="relative w-36 sm:w-40 shrink-0 rounded-lg overflow-hidden bg-muted/60 border border-border/40 aspect-video flex items-center justify-center">
+                    {/* 缩略图：已有受管缓存或确认可播的媒体支持悬停静音预览 */}
+                    <div className="relative w-32 sm:w-36 shrink-0 rounded-lg overflow-hidden bg-muted/60 border border-border/40 aspect-video flex items-center justify-center">
                         {hover && preview && !isAudio ? (
                             <video
                                 className="w-full h-full object-cover pointer-events-none"
@@ -213,95 +400,154 @@ const RepairItem = ({ task, className, buttonVariant, onRepair, onForceRepair, o
                             <Film className="w-6 h-6 text-muted-foreground/60" />
                         )}
                         {videoLength !== undefined && (
-                            <div className="absolute bottom-1.5 right-1.5 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[11px] font-mono leading-none">
+                            <div className="absolute bottom-1 right-1 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
                                 {TimeUtil.secondToTimeStrCompact(videoLength)}
                             </div>
                         )}
                     </div>
 
-                    {/* 文件名及操作区 */}
+                    {/* 信息与动作区 */}
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
-                        <div className="flex flex-col gap-1">
-                            <span className="text-xs font-medium text-foreground line-clamp-2 break-all leading-snug" title={file}>
-                                {file.split(/[/\\]/).pop() || file}
-                            </span>
-                            <span className="text-[11px] text-muted-foreground truncate" title={detailText()}>
-                                {detailText()}
-                            </span>
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                                <span className="text-xs font-medium text-foreground line-clamp-1 break-all leading-snug" title={file}>
+                                    {file.split(/[/\\]/).pop() || file}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground truncate" title={detailText()}>
+                                    {detailText()}
+                                </span>
+                            </div>
+
+                            {canPlay && onPlay && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-6.5 w-6.5 shrink-0 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                onPlay();
+                                            }}
+                                        >
+                                            <Play className="h-3.5 w-3.5 fill-current" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom">{t('playbackRepair.playAction')}</TooltipContent>
+                                </Tooltip>
+                            )}
                         </div>
 
-                        <div className="w-full flex items-center justify-between mt-2 pt-1">
-                            {/* 状态与进度：绿色=没问题，琥珀=要处理，红色=失败 */}
+                        <div className="w-full flex items-center justify-between gap-2 mt-2 pt-1">
+                            {/* 状态徽章 */}
                             <div
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium truncate max-w-[55%]',
+                                    'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium truncate min-w-0',
                                     STATUS_STYLE[statusKey()] ?? STATUS_STYLE.init,
                                 )}
                                 title={statusText()}
                             >
                                 <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', STATUS_DOT[statusKey()] ?? STATUS_DOT.init)} />
-                                <span className="truncate">
-                                    {isRunning && event?.status === RepairTaskState.IN_PROGRESS
-                                        ? `${statusText()} ${Math.round(progress)}%`
-                                        : statusText()}
-                                </span>
+                                <span className="truncate">{statusText()}</span>
                             </div>
 
-                            <div className="flex items-center gap-1.5">
-                                {canForceRepair && (
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button
-                                                onClick={(e) => e.stopPropagation()}
-                                                className={cn(
-                                                    buttonVariant === 'small' ? 'px-2 py-0 text-xs h-6.5' : 'h-7 px-2.5 text-xs'
-                                                )}
-                                                size="sm"
-                                                variant="outline"
-                                            >
-                                                {t('playbackRepair.forceFix')}
-                                            </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
-                                            {forceRecipes.map((item) => (
-                                                <DropdownMenuItem
-                                                    key={item.recipe}
-                                                    onClick={() => onForceRepair(item.recipe)}
+                            {/* 右侧动作区：依据当前状态提供真实主动作，不再出现灰掉的禁用主按钮 */}
+                            <div className="flex items-center gap-1 shrink-0">
+                                {isRunning ? (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6.5 px-2.5 text-xs"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onRemove();
+                                        }}
+                                    >
+                                        {t('playbackRepair.cancel')}
+                                    </Button>
+                                ) : isProbing ? (
+                                    <Button type="button" size="sm" variant="secondary" disabled className="h-6.5 px-2.5 text-xs">
+                                        {t('playbackRepair.status.init')}
+                                    </Button>
+                                ) : (
+                                    <>
+                                        {/* 移出列表 */}
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-6.5 w-6.5 text-muted-foreground hover:text-foreground"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onRemove();
+                                                    }}
                                                 >
-                                                    {item.label}
-                                                </DropdownMenuItem>
-                                            ))}
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                                    <X className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="bottom">
+                                                {t('playbackRepair.removeFromList')}
+                                            </TooltipContent>
+                                        </Tooltip>
+
+                                        {/* 根据状态决定主操作 */}
+                                        {hasFreshCache ? (
+                                            <ReRepairPopover
+                                                file={file}
+                                                isAudio={isAudio}
+                                                onSelect={onForceRepair}
+                                                trigger={(
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-6.5 px-2.5 text-xs gap-1"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <RotateCcw className="h-3 w-3" />
+                                                        <span>{t('playbackRepair.reRepair')}</span>
+                                                        <ChevronDown className="h-3 w-3 opacity-60" />
+                                                    </Button>
+                                                )}
+                                            />
+                                        ) : isPlayableOriginal ? (
+                                            <ReRepairPopover
+                                                file={file}
+                                                isAudio={isAudio}
+                                                onSelect={onForceRepair}
+                                                trigger={(
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-6.5 px-2.5 text-xs gap-1"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <Wrench className="h-3 w-3" />
+                                                        <span>{t('playbackRepair.deepRepair')}</span>
+                                                    </Button>
+                                                )}
+                                            />
+                                        ) : (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="default"
+                                                className="h-6.5 px-2.5 text-xs font-medium"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onRepair();
+                                                }}
+                                            >
+                                                {isTodo ? t('playbackRepair.fix') : isRetryable ? t('playbackRepair.retry') : t('playbackRepair.fix')}
+                                            </Button>
+                                        )}
+                                    </>
                                 )}
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onRemove();
-                                    }}
-                                    className={cn(
-                                        buttonVariant === 'small' ? 'px-2 py-0 text-xs h-6.5' : 'h-7 px-2.5 text-xs'
-                                    )}
-                                    size="sm"
-                                    variant="ghost"
-                                >
-                                    {isRunning ? t('playbackRepair.cancel') : t('playbackRepair.delete')}
-                                </Button>
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onRepair();
-                                    }}
-                                    disabled={isRunning || isProbing || isSettled}
-                                    title={isSettled ? t('playbackRepair.fixDisabled') : undefined}
-                                    className={cn(
-                                        buttonVariant === 'small' ? 'px-2.5 py-0 text-xs h-6.5 font-medium' : 'h-7 px-3 text-xs font-medium'
-                                    )}
-                                    size="sm"
-                                    variant={isRunning || isProbing ? 'secondary' : 'default'}
-                                >
-                                    {t('playbackRepair.fix')}
-                                </Button>
                             </div>
                         </div>
                     </div>
@@ -316,15 +562,38 @@ const RepairItem = ({ task, className, buttonVariant, onRepair, onForceRepair, o
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
+                {canPlay && onPlay && (
+                    <ContextMenuItem onClick={onPlay}>
+                        <Play className="mr-2 h-3.5 w-3.5" />
+                        {t('playbackRepair.playAction')}
+                    </ContextMenuItem>
+                )}
+                {hasFreshCache && onClearCache && (
+                    <ContextMenuItem onClick={onClearCache}>
+                        <Trash2 className="mr-2 h-3.5 w-3.5" />
+                        {cacheSizeText
+                            ? t('playbackRepair.clearItemCacheWithSize', { size: cacheSizeText })
+                            : t('playbackRepair.clearItemCache')}
+                    </ContextMenuItem>
+                )}
+                {!isRunning && (
+                    <ContextMenuItem onClick={onRemove}>
+                        <X className="mr-2 h-3.5 w-3.5" />
+                        {t('playbackRepair.removeFromList')}
+                    </ContextMenuItem>
+                )}
+                <ContextMenuSeparator />
                 <ContextMenuItem
                     onClick={async () => {
                         await repairApi.openFolder(file);
                     }}
                 >
+                    <Folder className="mr-2 h-3.5 w-3.5" />
                     {i18n.t('common:showInExplorer')}
                 </ContextMenuItem>
             </ContextMenuContent>
-        </ContextMenu>
+            </ContextMenu>
+        </TooltipProvider>
     );
 };
 

@@ -104,7 +104,7 @@ const ProjectListItem = ({ video, onSelected }: {
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
                         <div className="text-sm font-medium text-foreground truncate group-hover:text-foreground/85 transition-colors" title={video.fileName}>
-                            {video.displayFileName ?? video.fileName}
+                            {video.fileName}
                         </div>
                         <div className="text-xs text-muted-foreground/80 truncate">
                             {TimeUtil.dateToRelativeTime(video?.updatedAt ?? new Date())}

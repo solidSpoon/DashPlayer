@@ -4,7 +4,7 @@
  * 术语约定：
  * - 诊断（diagnose）：判断一个媒体文件在当前播放器里会不会出问题；
  * - 配方（recipe）：诊断出问题后实际执行的 ffmpeg 处理方式；
- * - 修复产物：处理结果文件，命名规则为「原文件名 + `.html5` + 容器后缀」，与源文件同目录。
+ * - 修复产物：处理结果统一落入应用受管缓存目录 `repair_cache/`，不污染用户源目录。
  */
 
 /**
@@ -18,7 +18,7 @@ export type Mp3BitrateMode = 'vbr' | 'cbr' | 'unknown';
 /**
  * 修复配方。
  *
- * - `remux-copy`：只换容器，音视频流原样搬运；
+ * - `remux-copy`：只换容器或补齐封装标签，音视频流原样搬运；
  * - `video-copy-audio-transcode`：视频流原样搬运，音频重编码为 AAC；
  * - `full-transcode`：整片重编码为 H.264 + AAC；
  * - `audio-transcode`：纯音频文件重编码为 AAC + M4A 容器。
@@ -28,6 +28,35 @@ export type RepairRecipe =
     | 'video-copy-audio-transcode'
     | 'full-transcode'
     | 'audio-transcode';
+
+/**
+ * 修复工作量分级，用于在执行前向用户透明传达预期等待时间。
+ *
+ * - `fast`：纯换容器或纯音频重编码（通常数秒内完成）；
+ * - `medium`：视频流搬运 + 音频重编码（通常十余秒内完成）；
+ * - `heavy`：整片视频重编码（需要数分钟，取决于是否可用硬件加速）。
+ */
+export type RepairEffortTier = 'fast' | 'medium' | 'heavy';
+
+/**
+ * 媒体文件中的一条音轨信息。
+ */
+export interface AudioTrackInfo {
+    /** FFmpeg 全局流索引（用于 `-map 0:<streamIndex>` 精准选流）。 */
+    streamIndex: number;
+    /** 音频流在所有音轨中的 0-based 序号。 */
+    audioOrdinal: number;
+    /** 音轨编码（如 `aac`、`ac3`、`dts`）。 */
+    codec: string;
+    /** 语言标签（来自容器 tags.language，如 `eng`、`chi`、`jpn`）。 */
+    language?: string;
+    /** 容器标注的轨道标题（如 `Commentary`、`English 5.1`）。 */
+    title?: string;
+    /** 声道数。 */
+    channels?: number;
+    /** 是否在源容器中被标记为默认音轨。 */
+    isDefault?: boolean;
+}
 
 /**
  * 诊断结论的原因，界面据此选择文案。
@@ -149,6 +178,12 @@ export interface RepairEnqueueRequest {
     path?: string;
     /** 组内媒体绝对路径列表。 */
     filePaths: string[];
+    /**
+     * 为 `true` 时直接归入未分组的单文件队列（不新建独立分组卡片）。
+     *
+     * 用于从「最近浏览」中逐个点选单文件，避免每点一个文件就多出一张卡片。
+     */
+    mergeIntoUngrouped?: boolean;
 }
 
 /**
@@ -160,10 +195,16 @@ export interface PlaybackRepairStartRequest {
     /**
      * 强制使用指定配方，跳过「需不需要修」的判断。
      *
-     * 用于用户认为文件仍有问题、而诊断判定「无需修复」的场景（如卡顿、音画不同步）。
+     * 用于用户认为文件仍有问题、而诊断判定「无需修复」的场景（如卡顿、音画不同步或切换音轨）。
      * 不传时按诊断结果自动选配方。
      */
     forceRecipe?: RepairRecipe;
+    /**
+     * 显式指定要保留的音频流绝对索引（来自 `AudioTrackInfo.streamIndex`）。
+     *
+     * 未传时按「英语音轨优先 → 默认轨 → 首条音轨」自动挑选。
+     */
+    audioStreamIndex?: number;
 }
 
 /**
@@ -196,6 +237,10 @@ export interface RepairTask {
     reason?: RepairReason;
     /** 失败原因。 */
     error?: string;
+    /** 磁盘受管缓存中是否存在有效且未过期的修复副本。 */
+    hasFreshCache?: boolean;
+    /** 有效受管缓存占用的字节数；无有效缓存时缺省。 */
+    cachedSizeBytes?: number;
     /** 入队时间（UTC 数据库时间字符串）。 */
     created_at: string;
     /** 最近更新时间（UTC 数据库时间字符串）。 */
@@ -212,18 +257,44 @@ export interface PlaybackRepairDiagnosis {
     needsRepair: boolean;
     /** 诊断结论原因。 */
     reason: RepairReason;
-    /** 需要修复时给出的配方；已修复时为空。 */
+    /** 需要修复时给出的配方；已修复或无需修复时为空。 */
     recipe?: RepairRecipe;
-    /** 修复产物路径；需要修复时为将要生成的路径，已修复时为既有产物路径。 */
+    /** 修复工作量分级，供前端展示预计耗时预期。 */
+    effortTier?: RepairEffortTier;
+    /** 预计产物大小（字节），用于动手前透明告知用户存储占用。 */
+    estimatedOutputBytes?: number;
+    /** 本次重编码是否预计使用硬件加速。 */
+    hardwareAccelerated?: boolean;
+    /** 修复产物路径；需要修复时为将要生成的缓存路径，已修复时为既有缓存产物路径。 */
     outputPath?: string;
+    /** 是否已有生效中的受管缓存产物（已切到缓存播放）。 */
+    usingCachedOutput?: boolean;
+    /** 源文件时长（秒）。 */
+    durationSeconds?: number;
+    /** 视频画面宽度（像素）。 */
+    videoWidth?: number;
+    /** 视频画面高度（像素）。 */
+    videoHeight?: number;
     /** 探测到的视频编码，便于界面与日志排障。 */
     videoCodec?: string;
     /** 探测到的音频编码。 */
     audioCodec?: string;
+    /** 规范化视频能力签名（如 `h264:high:yuv420p`）。 */
+    videoSignature?: string;
+    /** 规范化音频能力签名（如 `aac:stereo`）。 */
+    audioSignature?: string;
+    /** 供 `MediaCapabilities.decodingInfo` 查询的视频 MIME + RFC 6381 字符串。 */
+    videoContentType?: string;
+    /** 供 `MediaCapabilities.decodingInfo` 查询的音频 MIME 字符串。 */
+    audioContentType?: string;
     /** 源文件是否包含视频流；修复后验收时用来判断应该解出画面。 */
     hasVideoStream: boolean;
     /** 源文件是否包含音轨；修复后验收时用来判断应该解出声音。 */
     hasAudioStream: boolean;
+    /** 源文件全部音轨清单，用于多音轨切换与偏好选择。 */
+    audioTracks?: AudioTrackInfo[];
+    /** 自动选中的音轨流索引（英语优先）。 */
+    selectedAudioStreamIndex?: number;
     /** MP3 的码率模式；非 MP3 文件为空。 */
     mp3BitrateMode?: Mp3BitrateMode;
 }
@@ -267,16 +338,54 @@ export type LearnedCodecVerdict = 'playable' | 'unplayable';
  * 渲染端上报的一次结论性播放证据。
  */
 export interface PlaybackEvidenceInput {
-    /** ffprobe 报告的编码名（如 hevc、aac）。 */
-    codec: string;
+    /** 完整流能力签名（如 `h264:high 10:yuv420p10le` 或 `aac:multich`）。 */
+    signature: string;
     /** 证据所属的流类型。 */
     kind: 'video' | 'audio';
-    /** 实测该编码是否解出了画面/声音。 */
+    /** 实测该签名是否可解。 */
     playable: boolean;
-    /** 证据是否结论性：容器已解析且播放确实推进；非结论性证据会被忽略。 */
+    /** 证据是否结论性；非结论性证据会被忽略。 */
     conclusive: boolean;
-    /** 产生证据的媒体文件绝对路径，用于排障与将来的同源去重。 */
+    /** 产生证据的媒体文件绝对路径，用于排障与去重。 */
     sourceFile: string;
+}
+
+/**
+ * 播放修复缓存目录统计摘要。
+ */
+export interface RepairCacheSummary {
+    /** 已缓存文件数量（不含临时写入中的 `.part` 文件）。 */
+    fileCount: number;
+    /** 占用磁盘总字节数。 */
+    totalBytes: number;
+}
+
+/**
+ * 清理播放修复缓存的结果。
+ */
+export interface RepairCacheClearResult {
+    /** 本次删除的缓存文件数量。 */
+    deletedCount: number;
+    /** 本次释放的磁盘字节数。 */
+    freedBytes: number;
+}
+
+/**
+ * 当前生效的播放修复版条目（用于总账列表与按片移除）。
+ */
+export interface RepairedMediaItem {
+    /** 源媒体绝对路径（缺少元数据的历史遗留产物可能为空字符串）。 */
+    filePath: string;
+    /** 修复版产物在受管目录中的绝对路径。 */
+    outputPath: string;
+    /** 生成该修复版所采用的配方（若有）。 */
+    recipe?: RepairRecipe;
+    /** 修复版在磁盘上的总字节数（含伴生提取字幕）。 */
+    sizeBytes: number;
+    /** 最近更新时间戳（毫秒）。 */
+    updatedAt: number;
+    /** 对应的原始媒体文件当前是否仍存在于磁盘上。 */
+    sourceExists: boolean;
 }
 
 /**

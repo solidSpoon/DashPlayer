@@ -121,6 +121,8 @@
     "clipGridProcessing": "Processing",
     "clipGridDone": "Done",
     "audioPlayer": "Audio player",
+    "repairedBadge": "Repaired",
+    "repairedBadgeTooltip": "Plays using its repaired copy (original file untouched)",
     "aiTool": {
         "approvalRequested": "Awaiting approval",
         "approvalResponded": "Approved",

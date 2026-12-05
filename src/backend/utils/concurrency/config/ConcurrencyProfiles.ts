@@ -67,6 +67,8 @@ export const defaultConcurrencyProfiles: ConcurrencyProfiles = {
         localMt: { capacity: 1 },
         transcription: { capacity: 1 },
         ffmpeg: { capacity: 5 },
+        // 重度视频修复转码独立串行队列，避免批量修复抢光 CPU 并饿死缩略图/转录/片段裁剪。
+        ffmpegRepair: { capacity: 1 },
         ffprobe: { capacity: 5 },
         whisper: { capacity: 10 },
         tts: { capacity: 1 },

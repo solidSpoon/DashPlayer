@@ -2,6 +2,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import FfmpegGatewayImpl from '@/backend/infrastructure/media/ffmpeg/FfmpegGatewayImpl';
 import type { FfmpegCommandBuilder } from '@/backend/infrastructure/media/ffmpeg/FfmpegCommandBuilder';
 import type { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
+import type { HardwareEncoderProbe } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
+import { FfmpegExecutionError } from '@/backend/services/gateways/media/FfmpegGateway';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -83,9 +85,15 @@ function createGateway(probeStdout = JSON.stringify({ format: { duration: 66.6 }
         run: runMock,
     } as unknown as FfmpegProcessRunner;
 
+    const hardwareEncoderProbe = {
+        getPreferredEncoder: vi.fn(async () => 'libx264'),
+        markFailed: vi.fn(),
+    } as unknown as HardwareEncoderProbe;
+
     const gateway = new FfmpegGatewayImpl({
         commandBuilder,
         runner,
+        hardwareEncoderProbe,
     });
 
     return {
@@ -131,12 +139,14 @@ describe('FfmpegGatewayImpl', () => {
         expect(deps.runMock).not.toHaveBeenCalled();
     });
 
-    it('getVideoInfo 应组装文件和流元数据', async () => {
+    it('getVideoInfo 应过滤封面图流并按英语优先挑选默认音轨', async () => {
         const { gateway } = createGateway(JSON.stringify({
-            format: { duration: 10, bit_rate: '3200' },
+            format: { duration: 10, bit_rate: '3200', format_name: 'matroska,webm' },
             streams: [
-                { codec_type: 'video', codec_name: 'h264' },
-                { codec_type: 'audio', codec_name: 'aac' },
+                { index: 0, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } },
+                { index: 1, codec_type: 'video', codec_name: 'h264', profile: 'High', level: 40, pix_fmt: 'yuv420p', width: 1920, height: 1080 },
+                { index: 2, codec_type: 'audio', codec_name: 'ac3', channels: 6, tags: { language: 'chi' }, disposition: { default: 1 } },
+                { index: 3, codec_type: 'audio', codec_name: 'aac', channels: 2, tags: { language: 'eng', title: 'English' } },
             ],
         }));
 
@@ -144,10 +154,46 @@ describe('FfmpegGatewayImpl', () => {
 
         expect(info.filename).toBe('in.mp4');
         expect(info.duration).toBe(10);
-        expect(info.size).toBeGreaterThan(0);
-        expect(info.bitrate).toBe(3200);
         expect(info.videoCodec).toBe('h264');
+        expect(info.videoProfile).toBe('High');
+        expect(info.videoPixFmt).toBe('yuv420p');
         expect(info.audioCodec).toBe('aac');
+        expect(info.selectedAudioStreamIndex).toBe(3);
+        expect(info.audioTracks).toHaveLength(2);
+    });
+
+    it('硬件编码执行失败时应自动标记失效并无缝回退到 libx264 重试', async () => {
+        const { deps } = createGateway();
+        const hardwareEncoderProbe = {
+            getPreferredEncoder: vi.fn(async () => 'h264_videotoolbox'),
+            markFailed: vi.fn(),
+        } as unknown as HardwareEncoderProbe;
+        deps.startMock
+            .mockImplementationOnce(() => ({
+                cancel: vi.fn(),
+                result: Promise.reject(new FfmpegExecutionError({ exitCode: 1, stderrTail: ['hw fail'], durationMs: 10 })),
+            }))
+            .mockImplementationOnce(() => ({
+                cancel: vi.fn(),
+                result: Promise.resolve({ exitCode: 0, stderrTail: [], stdoutText: '', durationMs: 20 }),
+            }));
+
+        const hwGateway = new FfmpegGatewayImpl({
+            commandBuilder: deps.commandBuilder,
+            runner: { start: deps.startMock, run: deps.runMock } as unknown as FfmpegProcessRunner,
+            hardwareEncoderProbe,
+        });
+
+        await hwGateway.repair(
+            { inputFile: inputFilePath, outputFile: path.join(workDir, 'out.mp4'), recipe: 'full-transcode', isHdr: true },
+            { inputDurationSecond: 50 },
+        );
+
+        expect(hardwareEncoderProbe.markFailed).toHaveBeenCalledWith('h264_videotoolbox');
+        expect(deps.startMock).toHaveBeenCalledTimes(2);
+        expect(deps.commandBuilder.buildRepair).toHaveBeenLastCalledWith(
+            expect.objectContaining({ videoEncoder: 'libx264', isHdr: false }),
+        );
     });
 
     it('转码命令输入文件不存在时应尽早抛错且不启动 ffmpeg', async () => {

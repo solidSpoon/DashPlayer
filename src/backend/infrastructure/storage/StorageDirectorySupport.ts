@@ -308,6 +308,8 @@ export function resolveStorageDirectory(rootPath: string, target: StorageDirecto
             return path.join(rootPath, 'learning_workspace');
         case StorageDirectoryTarget.DUBBING:
             return path.join(rootPath, 'dubbing');
+        case StorageDirectoryTarget.REPAIR_CACHE:
+            return path.join(rootPath, 'repair_cache');
         default:
             throw new Error(`未知的外部目录目标：${target satisfies never}`);
     }

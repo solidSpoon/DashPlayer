@@ -15,9 +15,13 @@ export interface ProjectListCompProps {
     backEle?: (root: boolean, currentPath: string, handleClick: () => void) => React.JSX.Element;
     className?: string;
     enterProj?: string;
+    /** 当前展示的列表数据变化时回调（用于外部按可见路径查询附加状态）。 */
+    onItemsChange?: (items: WatchHistoryVO[]) => void;
+    /** 当前浏览路径变化时回调（根目录为空字符串）。 */
+    onPathChange?: (currentPath: string) => void;
 }
 
-const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = '' }: ProjectListCompProps) => {
+const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = '', onItemsChange, onPathChange }: ProjectListCompProps) => {
     const [basePath, setBasePath] = React.useState<string|null>(null);
     const finalPath = basePath ?? enterProj;
     logger.debug('Project list final path', { finalPath });
@@ -28,6 +32,12 @@ const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = ''
     const [fullData, setFullData] = React.useState<typeof basicData>(undefined);
     const data = fullData ?? basicData;
     const isRoot = StrUtil.isBlank(finalPath);
+    React.useEffect(() => {
+        onPathChange?.(isRoot ? '' : finalPath);
+    }, [finalPath, isRoot, onPathChange]);
+    React.useEffect(() => {
+        onItemsChange?.(data ?? []);
+    }, [data, onItemsChange]);
     React.useEffect(() => {
         let cancelled = false;
         window.setTimeout(() => setFullData(undefined), 0);

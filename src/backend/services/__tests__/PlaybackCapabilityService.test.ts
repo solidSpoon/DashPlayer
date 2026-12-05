@@ -40,86 +40,74 @@ describe('播放能力学习缓存', () => {
     beforeEach(() => {
         memoryDb = createMemoryDb();
         sysConfRepository = new SysConfRepositoryImpl(memoryDb.db);
-        service = new FixedVersionCapabilityService(sysConfRepository, '44.0.0');
+        service = new FixedVersionCapabilityService(sysConfRepository, '45.0.0');
     });
 
     afterEach(() => {
         memoryDb.close();
     });
 
-    const videoEvidence = (overrides: Partial<PlaybackEvidenceInput> = {}) => ({
-        codec: 'hevc',
-        kind: 'video' as const,
+    const videoEvidence = (overrides: Partial<PlaybackEvidenceInput> = {}): PlaybackEvidenceInput => ({
+        signature: 'hevc:main:yuv420p',
+        kind: 'video',
         playable: false,
         conclusive: true,
         sourceFile: '/media/a.mp4',
         ...overrides,
     });
 
-    it('初始没有任何学习结论，需要探测且覆盖层为空', async () => {
-        expect(await service.shouldProbeCapability('h264', 'aac')).toBe(true);
-        expect(await service.getOverlay('h264', 'aac')).toEqual({});
+    it('初始没有任何学习结论时，覆盖层为空', async () => {
+        expect(await service.getOverlay('h264:high:yuv420p', 'aac:stereo')).toEqual({});
     });
 
-    it('记录结论性负面证据后，诊断覆盖层返回不可解，且不再重复探测', async () => {
-        await service.recordEvidence(videoEvidence());
+    it('10-bit H.264 不可解的负面证据不会污染同机器 8-bit H.264', async () => {
+        await service.recordEvidence(videoEvidence({ signature: 'h264:high 10:yuv420p10le' }));
 
-        expect(await service.getOverlay('hevc')).toEqual({ video: 'unplayable' });
-        expect(await service.shouldProbeCapability('hevc', null)).toBe(false);
+        expect(await service.getOverlay('h264:high 10:yuv420p10le')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('h264:high:yuv420p')).toEqual({});
     });
 
     it('非结论性证据被忽略，不下任何结论', async () => {
         await service.recordEvidence(videoEvidence({ conclusive: false }));
 
-        expect(await service.getOverlay('hevc')).toEqual({});
-        expect(await service.shouldProbeCapability('hevc', null)).toBe(true);
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({});
     });
 
-    it('正面证据只用于避免重复探测，不影响诊断结论', async () => {
-        await service.recordEvidence(videoEvidence({ codec: 'h264', playable: true }));
+    it('正面证据不影响诊断结论，也不翻案已有不可解签名', async () => {
+        await service.recordEvidence(videoEvidence({ signature: 'h264:high:yuv420p', playable: true }));
+        expect(await service.getOverlay('h264:high:yuv420p')).toEqual({});
 
-        expect(await service.getOverlay('h264')).toEqual({});
-        expect(await service.shouldProbeCapability('h264', null)).toBe(false);
-    });
-
-    it('已定谳不可解的编码不被后续正面证据翻案', async () => {
         await service.recordEvidence(videoEvidence());
         await service.recordEvidence(videoEvidence({ playable: true, sourceFile: '/media/b.mp4' }));
-
-        expect(await service.getOverlay('hevc')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({ video: 'unplayable' });
     });
 
-    it('负面证据覆盖早前的正面结论：宁可保守转码也不放行黑屏', async () => {
-        await service.recordEvidence(videoEvidence({ codec: 'h264', playable: true, sourceFile: '/media/a.mp4' }));
-        await service.recordEvidence(videoEvidence({ codec: 'h264', sourceFile: '/media/b.mp4' }));
+    it('视频与音频签名互不干扰，按各自维度返回覆盖层', async () => {
+        await service.recordEvidence(videoEvidence({ signature: 'hevc:main:yuv420p', kind: 'video' }));
+        await service.recordEvidence(videoEvidence({ signature: 'aac:multich', kind: 'audio', playable: false }));
 
-        expect(await service.getOverlay('h264')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('hevc:main:yuv420p', 'aac:stereo')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('h264:high:yuv420p', 'aac:multich')).toEqual({ audio: 'unplayable' });
     });
 
-    it('视频与音频结论互不干扰，覆盖层按维度返回', async () => {
-        await service.recordEvidence(videoEvidence({ codec: 'hevc', kind: 'video' }));
-        await service.recordEvidence(videoEvidence({ codec: 'aac', kind: 'audio', playable: true }));
-
-        expect(await service.getOverlay('hevc', 'aac')).toEqual({ video: 'unplayable' });
-        expect(await service.getOverlay(undefined, 'aac')).toEqual({});
-    });
-
-    it('Electron 版本变化后条目全部作废，重新学习', async () => {
+    it('Electron 版本变化或手动清理缓存后条目作废', async () => {
         await service.recordEvidence(videoEvidence());
-        expect(await service.getOverlay('hevc')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({ video: 'unplayable' });
 
-        const upgraded = new FixedVersionCapabilityService(sysConfRepository, '45.0.0');
-        expect(await upgraded.getOverlay('hevc')).toEqual({});
-        expect(await upgraded.shouldProbeCapability('hevc', null)).toBe(true);
+        const upgraded = new FixedVersionCapabilityService(sysConfRepository, '46.0.0');
+        expect(await upgraded.getOverlay('hevc:main:yuv420p')).toEqual({});
+
+        await service.clearCache();
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({});
     });
 
     it('缓存内容损坏时重置为空缓存，不抛错也不影响后续写入', async () => {
         await sysConfRepository.setValue(PLAYBACK_CAPABILITY_CACHE_KEY, '{not-json');
 
-        expect(await service.getOverlay('hevc')).toEqual({});
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({});
 
         await service.recordEvidence(videoEvidence());
-        expect(await service.getOverlay('hevc')).toEqual({ video: 'unplayable' });
+        expect(await service.getOverlay('hevc:main:yuv420p')).toEqual({ video: 'unplayable' });
     });
 
     it('同一条证据重复上报不会叠加来源', async () => {
@@ -127,7 +115,7 @@ describe('播放能力学习缓存', () => {
         await service.recordEvidence(videoEvidence());
 
         const raw = JSON.parse(await sysConfRepository.getValue(PLAYBACK_CAPABILITY_CACHE_KEY) as string);
-        expect(raw.entries.hevc.sources).toEqual(['/media/a.mp4']);
-        expect(raw.entries.hevc.votes).toBe(1);
+        expect(raw.entries['hevc:main:yuv420p'].sources).toEqual(['/media/a.mp4']);
+        expect(raw.entries['hevc:main:yuv420p'].votes).toBe(1);
     });
 });

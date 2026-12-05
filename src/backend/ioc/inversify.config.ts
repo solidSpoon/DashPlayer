@@ -70,6 +70,8 @@ import type ModelRoutingService from '@/backend/services/ModelRoutingService';
 import { ModelRoutingServiceImpl } from '@/backend/services/ModelRoutingService';
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
 import { PlaybackRepairServiceImpl } from '@/backend/services/PlaybackRepairService';
+import type RepairCacheService from '@/backend/services/RepairCacheService';
+import { RepairCacheServiceImpl } from '@/backend/services/RepairCacheService';
 import type PlaybackCapabilityService from '@/backend/services/PlaybackCapabilityService';
 import { PlaybackCapabilityServiceImpl } from '@/backend/services/PlaybackCapabilityService';
 import type MediaService from '@/backend/services/MediaService';
@@ -271,6 +273,7 @@ container.bind<FfmpegService>(TYPES.FfmpegService).to(FfmpegServiceImpl).inSingl
 container.bind<DpTaskService>(TYPES.DpTaskService).to(DpTaskServiceImpl).inSingletonScope();
 container.bind<ChatService>(TYPES.ChatService).to(ChatServiceImpl).inSingletonScope();
 container.bind<PlaybackRepairService>(TYPES.PlaybackRepairService).to(PlaybackRepairServiceImpl).inSingletonScope();
+container.bind<RepairCacheService>(TYPES.RepairCacheService).to(RepairCacheServiceImpl).inSingletonScope();
 container.bind<PlaybackCapabilityService>(TYPES.PlaybackCapabilityService).to(PlaybackCapabilityServiceImpl).inSingletonScope();
 container.bind<MediaService>(TYPES.MediaService).to(MediaServiceImpl).inSingletonScope();
 container.bind<TranslateService>(TYPES.TranslateService).to(TranslateServiceImpl).inSingletonScope();

@@ -31,11 +31,13 @@ export interface CtxMenu {
 
 export type BrowserItemVariant = 'highlight' | 'normal' | 'lowlight';
 
-const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick }: {
+const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
     pv: WatchHistoryVO,
     variant?: BrowserItemVariant;
     onClick?: () => void,
-    ctxMenus: CtxMenu[]
+    ctxMenus: CtxMenu[],
+    /** 标题行右侧的状态徽章（如「已优化」）。 */
+    badge?: React.ReactNode;
 }) => {
     const [contextMenu, setContextMenu] = React.useState(false);
     const [thumbnailReady, setThumbnailReady] = React.useState(false);
@@ -156,14 +158,17 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick }: {
                                     )}
                                 </div>
                                 <div className="flex min-w-0 flex-1 flex-col gap-1">
-                                    <div
-                                        className={cn(
-                                            'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground',
-                                            variant === 'highlight' && 'text-primary font-bold'
-                                        )}
-                                        title={pv.displayFileName ?? pv.fileName}
-                                    >
-                                        {pv.displayFileName ?? pv.fileName}
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <div
+                                            className={cn(
+                                                'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground min-w-0',
+                                                variant === 'highlight' && 'text-primary font-bold'
+                                            )}
+                                            title={pv.fileName}
+                                        >
+                                            {pv.fileName}
+                                        </div>
+                                        {badge}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                         {pv?.updatedAt && (

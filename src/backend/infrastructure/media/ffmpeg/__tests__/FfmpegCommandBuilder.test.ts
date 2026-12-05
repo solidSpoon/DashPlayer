@@ -136,14 +136,14 @@ describe('DefaultFfmpegCommandBuilder', () => {
         expect(args).toEqual([
             '-y',
             '-i', '/in.mkv',
-            '-map', '0:v:0',
+            '-map', '0:V:0',
             '-map', '0:a:0?',
             '-c:v', 'libx264',
             '-preset', 'veryfast',
             '-crf', '23',
-            '-vf', 'scale=min(1920\\,iw):-2',
-            '-pix_fmt', 'yuv420p',
             '-profile:v', 'high',
+            '-vf', 'scale=trunc(min(1920\\,iw)/2)*2:-2',
+            '-pix_fmt', 'yuv420p',
             '-ac', '2',
             '-c:a', 'aac',
             '-b:a', '128k',
@@ -153,37 +153,57 @@ describe('DefaultFfmpegCommandBuilder', () => {
         ]);
     });
 
-    it('只换容器配方应原样搬运音视频流', () => {
+    it('只换容器配方应排除封面图，HEVC 时补写 hvc1 标签', () => {
         const args = builder.buildRepair({
             inputFile: '/in.mkv',
             outputFile: '/out.mp4',
             recipe: 'remux-copy',
+            videoCodec: 'hevc',
+            audioStreamIndex: 2,
         });
 
         expect(args).toEqual([
             '-y',
             '-i', '/in.mkv',
-            '-map', '0:v:0',
-            '-map', '0:a:0?',
+            '-map', '0:V:0',
+            '-map', '0:2',
             '-c', 'copy',
+            '-tag:v', 'hvc1',
             '-movflags', '+faststart',
             '-f', 'mp4',
             '/out.mp4',
         ]);
     });
 
-    it('视频原样、音频重编码配方应只对音频使用 AAC', () => {
+    it('视频原样、音频重编码配方应使用可选音轨映射以免无音轨视频报错', () => {
         const args = builder.buildRepair({
             inputFile: '/in.mkv',
             outputFile: '/out.mp4',
             recipe: 'video-copy-audio-transcode',
         });
 
+        expect(args).toContain('0:V:0');
+        expect(args).toContain('0:a:0?');
         expect(args).toContain('-c:v');
         expect(args).toContain('copy');
         expect(args).toContain('-c:a');
         expect(args).toContain('aac');
         expect(args).not.toContain('libx264');
+    });
+
+    it('整片重编码在指定硬件编码器与 HDR 时应输出硬件参数与色调映射滤镜', () => {
+        const args = builder.buildRepair({
+            inputFile: '/hdr.mkv',
+            outputFile: '/out.mp4',
+            recipe: 'full-transcode',
+            videoEncoder: 'h264_videotoolbox',
+            isHdr: true,
+        });
+
+        expect(args).toContain('h264_videotoolbox');
+        expect(args.join(' ')).toContain('tonemap=tonemap=hable');
+        expect(args).toContain('-colorspace');
+        expect(args).toContain('bt709');
     });
 
     it('纯音频修复应只映射第一条音轨、降为立体声并输出 m4a', () => {

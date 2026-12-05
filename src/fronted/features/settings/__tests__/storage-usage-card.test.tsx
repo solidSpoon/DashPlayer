@@ -10,6 +10,7 @@ const mockUsage: StorageUsageVO = {
     items: [
         { category: 'videos', bytes: 1024 * 1024 * 60 },
         { category: 'word_clips', bytes: 1024 * 1024 * 20 },
+        { category: 'repair_cache', bytes: 1024 * 1024 * 12 },
         { category: 'models', bytes: 1024 * 1024 * 10 },
         { category: 'temp', bytes: 1024 * 1024 * 5 },
         { category: 'favorite_clips', bytes: 1024 * 1024 * 5 },
@@ -52,6 +53,7 @@ describe('存储用量卡片', () => {
         expect(screen.getByText('60.00 MB')).toBeInTheDocument();
         expect(screen.getByText('60.0%')).toBeInTheDocument();
         expect(screen.getByText('视频文件')).toBeInTheDocument();
+        expect(screen.getByText('播放修复版')).toBeInTheDocument();
     });
 
     it('加载完成但没有任何文件占用空间时，展示空状态提示', () => {

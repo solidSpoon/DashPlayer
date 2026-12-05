@@ -37,6 +37,7 @@ export default class StorageController implements Controller {
         const videosBytes = await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.VIDEOS);
         const favouriteClipsBytes = await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.FAVORITE_CLIPS);
         const wordClipsBytes = await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.WORD_VIDEO);
+        const repairCacheBytes = await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.REPAIR_CACHE);
         const tempBytes = (await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.TEMP))
             + (await this.queryDirectoryUsage(libraryRoot, StorageDirectoryTarget.TEMP_OSS));
         // 语音模型与本地 AI 模型都存放在 models 目录下（按子目录区分），统一计入「模型」分类。
@@ -46,7 +47,7 @@ export default class StorageController implements Controller {
         // 目录内容在两次遍历之间可能变化，差值为负时按 0 展示。
         const favouriteClipsOnlyBytes = Math.max(favouriteClipsBytes - wordClipsBytes, 0);
         const otherBytes = Math.max(
-            totalBytes - videosBytes - favouriteClipsOnlyBytes - wordClipsBytes - tempBytes - modelsBytes,
+            totalBytes - videosBytes - favouriteClipsOnlyBytes - wordClipsBytes - repairCacheBytes - tempBytes - modelsBytes,
             0,
         );
 
@@ -54,6 +55,7 @@ export default class StorageController implements Controller {
             { category: 'videos', bytes: videosBytes },
             { category: 'favorite_clips', bytes: favouriteClipsOnlyBytes },
             { category: 'word_clips', bytes: wordClipsBytes },
+            { category: 'repair_cache', bytes: repairCacheBytes },
             { category: 'models', bytes: modelsBytes },
             { category: 'temp', bytes: tempBytes },
             { category: 'other', bytes: otherBytes },

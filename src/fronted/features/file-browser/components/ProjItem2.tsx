@@ -29,11 +29,15 @@ import {
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 
-const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal' }: {
+const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraAction }: {
     v: WatchHistoryVO;
     variant?: BrowserItemVariant;
     onClick?: () => void,
-    ctxMenus: CtxMenu[]
+    ctxMenus: CtxMenu[],
+    /** 标题行右侧的状态徽章（如「已优化」）。 */
+    badge?: React.ReactNode;
+    /** 行尾三点菜单前的快捷操作插槽（如「整文件夹加入检查」）。 */
+    extraAction?: React.ReactNode;
 }) => {
     const { t } = useTranslation('common');
     const [contextMenu, setContextMenu] = React.useState(false);
@@ -137,14 +141,17 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal' }: {
                                         )}
                                     </div>
                                     <div className="flex min-w-0 flex-1 flex-col gap-1">
-                                        <div
-                                            className={cn(
-                                                'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground',
-                                                variant === 'highlight' && 'text-primary font-bold'
-                                            )}
-                                            title={isFolder ? PathUtil.parse(v.basePath).base : (v.displayFileName ?? v.fileName)}
-                                        >
-                                            {isFolder ? PathUtil.parse(v.basePath).base : (v.displayFileName ?? v.fileName)}
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <div
+                                                className={cn(
+                                                    'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground min-w-0',
+                                                    variant === 'highlight' && 'text-primary font-bold'
+                                                )}
+                                                title={isFolder ? PathUtil.parse(v.basePath).base : v.fileName}
+                                            >
+                                                {isFolder ? PathUtil.parse(v.basePath).base : v.fileName}
+                                            </div>
+                                            {badge}
                                         </div>
                                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                             {v?.updatedAt && (
@@ -162,6 +169,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal' }: {
                                     </div>
                                 </div>
                             </TooltipTrigger>
+                            {extraAction}
                             {ctxMenus?.length > 0 && (
                                 <DropdownMenu>
                                     <Tooltip>
@@ -212,7 +220,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal' }: {
                             side={'bottom'}
                             align={'start'}
                         >
-                            {v.displayFileName ?? v.fileName}
+                            {v.fileName}
                         </TooltipContent>
                     </Tooltip>
                 </TooltipProvider>

@@ -8,11 +8,6 @@ import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/Stor
 import { ObjUtil } from '@/backend/utils/ObjUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
-import {
-    getHtml5VariantPath,
-    isHtml5VariantFileName,
-    isSourceForHtml5Variant,
-} from '@/backend/services/watch-history-file-rules';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 
 /**
@@ -59,7 +54,7 @@ export default class WatchHistoryLibrary {
                 continue;
             }
             if (MediaUtil.isMedia(filePath) && await this.fileSystemGateway.fileExists(filePath)) {
-                ids.push(...await this.ensureRecord(await this.preferHtml5VideoPath(filePath)));
+                ids.push(...await this.ensureRecord(filePath));
             }
         }
 
@@ -193,84 +188,5 @@ export default class WatchHistoryLibrary {
      */
     private mapId(folder: string, fileName: string, projectType: WatchHistoryProjectType): string {
         return ObjUtil.hash(`${folder}-${fileName}-${projectType}`);
-    }
-
-    /**
-     * 判断 HTML5 修复产物相对于源文件是否仍然有效（未过期）。
-     *
-     * 仅当产物存在，且源文件不存在或修改时间不晚于产物时返回 `true`。
-     * 当用户用新生成的同名文件覆盖了旧源文件时，源文件 mtime 晚于旧产物，
-     * 此时旧产物失效，应重新选用新的源文件。
-     *
-     * @param sourcePath 源媒体文件路径。
-     * @param html5Path HTML5 变体文件路径。
-     * @returns 产物可用且未过期时返回 `true`。
-     */
-    public async isHtml5VariantFresh(sourcePath: string, html5Path: string): Promise<boolean> {
-        if (!await this.fileSystemGateway.fileExists(html5Path)) {
-            return false;
-        }
-        if (!await this.fileSystemGateway.fileExists(sourcePath)) {
-            return true;
-        }
-        const [sourceMtimeMs, variantMtimeMs] = await Promise.all([
-            this.fileSystemGateway.getFileMtimeMs(sourcePath),
-            this.fileSystemGateway.getFileMtimeMs(html5Path),
-        ]);
-        return sourceMtimeMs <= variantMtimeMs;
-    }
-
-    /**
-     * 查找比指定 HTML5 修复产物更新的同组源媒体文件。
-     *
-     * @param html5Path HTML5 修复产物绝对路径。
-     * @returns 存在修改时间晚于该产物的同组源文件时返回最新源文件路径，否则返回 `null`。
-     */
-    public async findFresherSourcePath(html5Path: string): Promise<string | null> {
-        const variantFileName = path.basename(html5Path);
-        if (!isHtml5VariantFileName(variantFileName)) {
-            return null;
-        }
-        if (!await this.fileSystemGateway.fileExists(html5Path)) {
-            return null;
-        }
-
-        const dirPath = path.dirname(html5Path);
-        const [variantMtimeMs, fileNames] = await Promise.all([
-            this.fileSystemGateway.getFileMtimeMs(html5Path),
-            this.fileSystemGateway.listFileNames(dirPath),
-        ]);
-
-        let freshestPath: string | null = null;
-        let freshestMtimeMs = variantMtimeMs;
-        for (const candidateName of fileNames) {
-            if (!isSourceForHtml5Variant(candidateName, variantFileName)) {
-                continue;
-            }
-            const candidatePath = path.join(dirPath, candidateName);
-            const candidateMtimeMs = await this.fileSystemGateway.getFileMtimeMs(candidatePath);
-            if (candidateMtimeMs > freshestMtimeMs) {
-                freshestMtimeMs = candidateMtimeMs;
-                freshestPath = candidatePath;
-            }
-        }
-        return freshestPath;
-    }
-
-    /**
-     * 优先选择视频已生成的未过期 HTML5 变体。
-     *
-     * 若传入源文件：仅当对应的 HTML5 变体存在且修改时间不早于源文件时返回变体路径；
-     * 若传入变体自身：若同目录存在比它更新的源文件，则回退到该源文件。
-     *
-     * @param filePath 原始视频或 HTML5 变体路径。
-     * @returns 实际应使用的媒体路径。
-     */
-    public async preferHtml5VideoPath(filePath: string): Promise<string> {
-        if (isHtml5VariantFileName(path.basename(filePath))) {
-            return await this.findFresherSourcePath(filePath) ?? filePath;
-        }
-        const html5Path = getHtml5VariantPath(filePath);
-        return await this.isHtml5VariantFresh(filePath, html5Path) ? html5Path : filePath;
     }
 }

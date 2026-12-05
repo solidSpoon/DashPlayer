@@ -339,6 +339,21 @@
             "success": "已清理 {{count}} 个多余片段，释放 {{size}} 空间",
             "error": "清理失败：{{message}}"
         },
+        "repairCacheCleanup": {
+            "title": "播放修复版",
+            "description": "用于解决无声、黑屏或跳转不准的修复版统一存放在媒体库受管目录中，不改动您的原始文件夹。",
+            "actionTitle": "已生成的修复版",
+            "calculating": "正在统计已生成的播放修复版...",
+            "unavailable": "媒体库目录不可用，暂无法统计或管理修复版",
+            "empty": "当前没有已生成的播放修复版",
+            "summary": "共 {{count}} 个修复版，占用 {{size}}",
+            "button": "删除全部修复版",
+            "confirmTitle": "删除 {{count}} 个播放修复版（释放 {{size}}）？",
+            "confirmDescription": "不会删除您的原始视频或字幕文件。正在进行中的修复任务会自动跳过；删除后这些视频将恢复使用原文件播放，需要时可随时重新修复。",
+            "confirmOk": "确认删除",
+            "success": "已删除 {{count}} 个修复版，释放 {{size}} 空间",
+            "error": "删除修复版失败：{{message}}"
+        },
         "usage": {
             "title": "存储用量",
             "totalLabel": "总占用",
@@ -349,6 +364,7 @@
                 "videos": "视频文件",
                 "favorite_clips": "收藏片段",
                 "word_clips": "词汇工坊片段",
+                "repair_cache": "播放修复版",
                 "models": "本地模型",
                 "temp": "临时文件",
                 "other": "其他文件"

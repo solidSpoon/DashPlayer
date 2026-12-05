@@ -1,5 +1,6 @@
 import type { VideoInfo } from '@/common/types/video-info';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
+import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
 
 /**
  * FFmpeg 进程非零退出错误。
@@ -244,6 +245,14 @@ export interface RepairArgs {
     outputFile: string;
     /** 修复配方。 */
     recipe: RepairRecipe;
+    /** 源文件视频编码名，用于判断是否需要补写 `hvc1` 标签。 */
+    videoCodec?: string;
+    /** 显式映射的音轨绝对流索引；缺省时使用默认音轨策略。 */
+    audioStreamIndex?: number;
+    /** 整片重编码时采用的视频编码器；未传时由网关自动选择（硬编优先）。 */
+    videoEncoder?: RepairVideoEncoder;
+    /** 源视频是否属于 HDR（PQ/HLG），开启时执行色调映射避免画面发灰。 */
+    isHdr?: boolean;
 }
 
 /**
@@ -307,6 +316,11 @@ export default interface FfmpegGateway {
      * 按配方修复媒体文件，使其在当前播放器上可正常播放。
      */
     repair(args: RepairArgs, options?: FfmpegRunOptions): Promise<void>;
+
+    /**
+     * 查询当前环境偏好的修复视频编码器（硬编优先，不可用时回退 libx264）。
+     */
+    getPreferredRepairVideoEncoder(): Promise<RepairVideoEncoder>;
 
     /**
      * 提取文本字幕；优先匹配 preferLanguage 的文本字幕轨，无匹配时取第一条。

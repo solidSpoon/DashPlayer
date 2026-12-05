@@ -108,6 +108,9 @@ export default interface FfmpegService {
      * @param args.inputFile 输入媒体绝对路径。
      * @param args.outputFile 修复产物绝对路径。
      * @param args.recipe 修复配方。
+     * @param args.videoCodec 源文件视频编码名，用于判断是否补写 hvc1 标签。
+     * @param args.audioStreamIndex 显式指定的音频流索引；未传时按默认策略选流。
+     * @param args.isHdr 是否为 HDR 视频，开启时执行色调映射。
      * @param args.onProgress ffmpeg 进度回调，单位为百分比。
      * @param args.registerCancel 取消句柄注册回调；调用方收到 cancel 后可终止本次执行。
      * @returns 修复产物路径。
@@ -117,6 +120,9 @@ export default interface FfmpegService {
                inputFile,
                outputFile,
                recipe,
+               videoCodec,
+               audioStreamIndex,
+               isHdr,
                onProgress,
                registerCancel
            }: {
@@ -124,9 +130,17 @@ export default interface FfmpegService {
         inputFile: string,
         outputFile: string,
         recipe: RepairRecipe,
+        videoCodec?: string,
+        audioStreamIndex?: number,
+        isHdr?: boolean,
         onProgress?: (progress: number) => void,
         registerCancel?: (cancel: () => void) => void
     }): Promise<string>;
+
+    /**
+     * 查询当前环境是否具备可用硬件加速视频修复编码器。
+     */
+    isHardwareRepairAvailable(): Promise<boolean>;
 
     /**
      * 提取文本字幕；英语学习场景优先英文字幕轨，无匹配时回退第一条文本字幕。
@@ -356,22 +370,28 @@ export class FfmpegServiceImpl implements FfmpegService {
     }
 
     /**
-     * 按配方修复媒体文件。
+     * 按配方修复媒体文件（使用独立串行信号量，防止批量修复打满 CPU 饿死常规缩略图/转录）。
      *
      * @param args.job 日志检索键，把一次修复的子进程日志串起来。
      * @param args.inputFile 输入媒体绝对路径。
      * @param args.outputFile 修复产物绝对路径。
      * @param args.recipe 修复配方。
+     * @param args.videoCodec 源文件视频编码名。
+     * @param args.audioStreamIndex 显式指定的音频流索引。
+     * @param args.isHdr 是否为 HDR 视频。
      * @param args.onProgress ffmpeg 进度回调，单位为百分比。
      * @param args.registerCancel 取消句柄注册回调；调用方收到 cancel 后可终止本次执行。
      * @returns 修复产物路径。
      */
-    @WithSemaphore('ffmpeg')
+    @WithSemaphore('ffmpegRepair')
     public async repair({
                             job,
                             inputFile,
                             outputFile,
                             recipe,
+                            videoCodec,
+                            audioStreamIndex,
+                            isHdr,
                             onProgress,
                             registerCancel,
                         }: {
@@ -379,6 +399,9 @@ export class FfmpegServiceImpl implements FfmpegService {
         inputFile: string,
         outputFile: string,
         recipe: RepairRecipe,
+        videoCodec?: string,
+        audioStreamIndex?: number,
+        isHdr?: boolean,
         onProgress?: (progress: number) => void,
         registerCancel?: (cancel: () => void) => void,
     }): Promise<string> {
@@ -387,7 +410,7 @@ export class FfmpegServiceImpl implements FfmpegService {
 
         await this.runCancelableTask(job, registerCancel, async (onCancelable) => {
             await this.ffmpegGateway.repair(
-                { inputFile, outputFile, recipe },
+                { inputFile, outputFile, recipe, videoCodec, audioStreamIndex, isHdr },
                 {
                     onProgress,
                     onCancelable,
@@ -397,6 +420,14 @@ export class FfmpegServiceImpl implements FfmpegService {
         });
 
         return outputFile;
+    }
+
+    /**
+     * 查询当前环境是否具备可用的硬件加速视频修复编码器。
+     */
+    public async isHardwareRepairAvailable(): Promise<boolean> {
+        const encoder = await this.ffmpegGateway.getPreferredRepairVideoEncoder();
+        return encoder !== 'libx264';
     }
 
     /**
