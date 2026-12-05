@@ -28,7 +28,12 @@ import type {Tag} from '@/common/contracts/tag';
 import type {ClipQuery, SimpleClipQuery} from '@/common/api/dto';
 import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
-import type { SourceVideoSummaryVO, VideoLearningClipPage } from '@/common/contracts/video-learning';
+import type {
+    PruneClipsPreviewVO,
+    PruneClipsResultVO,
+    SourceVideoSummaryVO,
+    VideoLearningClipPage,
+} from '@/common/contracts/video-learning';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import type {
     ServiceCredentialSettingDetailVO,
@@ -468,6 +473,14 @@ interface VideoLearningDef {
             triggered: boolean;
             reason: 'started' | 'already_triggered' | 'no_pending' | 'already_in_progress';
         }
+    };
+    'video-learning/preview-prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsPreviewVO }
+    };
+    'video-learning/prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsResultVO }
     };
 }
 

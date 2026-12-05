@@ -79,5 +79,15 @@ export default class VideoLearningApiController implements Controller {
         registerRoute('video-learning/try-auto-clip-on-watch', async (params) => {
             return await this.videoLearningService.tryAutoClipOnWatch(params.videoPath, params.srtKey, params.srtPath);
         });
+
+        registerRoute('video-learning/preview-prune-clips', async (params) => {
+            const data = await this.videoLearningService.previewPruneClips(params.maxClipsPerWord);
+            return { success: true, data };
+        });
+
+        registerRoute('video-learning/prune-clips', async (params) => {
+            const data = await this.videoLearningService.pruneClips(params.maxClipsPerWord);
+            return { success: true, data };
+        });
     }
 }

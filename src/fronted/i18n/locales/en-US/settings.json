@@ -320,6 +320,25 @@
             "tooltipDescription": "Rebuild Vocabulary Studio clip records from the word_video folder when data is missing or corrupted."
         },
         "wordClipsHint": "Vocabulary Studio clips are stored under word_video. Use this action to rebuild database records if needed.",
+        "wordClipsCleanup": {
+            "title": "Vocabulary Clips Cleanup",
+            "description": "Safely remove redundant clips when a word has accumulated too many examples to reclaim disk space.",
+            "limitTitle": "Max clips per word",
+            "limitDescription": "Keeps non-disliked and newest clips first. Clips shared with other words that still need examples are automatically preserved.",
+            "limitOption": "Up to {{count}}",
+            "actionTitle": "Prune excess clips",
+            "unavailable": "Storage directory is unavailable or saving changes; preview is paused.",
+            "calculating": "Calculating prunable clips and disk space...",
+            "previewFailed": "Failed to calculate prunable clips. Please try again later.",
+            "nothingToClean": "All words are within {{limit}} clips. Nothing to clean up.",
+            "previewSummary": "{{removable}} excess clips across {{words}} words can be removed, freeing about {{size}}.",
+            "button": "Clean Up Excess Clips",
+            "confirmTitle": "Delete {{count}} excess clips (free {{size}})?",
+            "confirmDescription": "Up to {{limit}} recent valid clips will be kept for {{words}} words, while clips still needed by rarer words remain untouched. Deleted clip files cannot be recovered.",
+            "confirmOk": "Clean Up",
+            "success": "Removed {{count}} excess clips and freed {{size}}",
+            "error": "Cleanup failed: {{message}}"
+        },
         "usage": {
             "title": "Storage Usage",
             "totalLabel": "Total Used",

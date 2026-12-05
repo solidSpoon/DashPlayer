@@ -6,7 +6,10 @@ import { videoLearningClip } from '@/backend/infrastructure/db/tables/videoLearn
 import { videoLearningClipWord } from '@/backend/infrastructure/db/tables/videoLearningClipWord';
 
 import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
-import { type WordClipStats } from '@/backend/services/repositories/VideoLearningClipWordRepository';
+import {
+    type ClipWordLinkRow,
+    type WordClipStats,
+} from '@/backend/services/repositories/VideoLearningClipWordRepository';
 
 @injectable()
 export default class VideoLearningClipWordRepositoryImpl implements VideoLearningClipWordRepository {
@@ -59,6 +62,25 @@ export default class VideoLearningClipWordRepositoryImpl implements VideoLearnin
         });
 
         return result;
+    }
+
+    /**
+     * 列出全部片段与单词的关联关系，用于全局精简多余片段。
+     */
+    public async listAllClipWordLinks(): Promise<ClipWordLinkRow[]> {
+        const rows = await db
+            .select({
+                clipKey: videoLearningClipWord.clip_key,
+                word: videoLearningClipWord.word,
+            })
+            .from(videoLearningClipWord);
+
+        return rows
+            .map((row) => ({
+                clipKey: row.clipKey,
+                word: typeof row.word === 'string' ? row.word.toLowerCase().trim() : '',
+            }))
+            .filter((row) => Boolean(row.clipKey) && Boolean(row.word));
     }
 
     /**

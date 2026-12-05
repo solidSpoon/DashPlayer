@@ -181,10 +181,17 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
         }
 
         result.push('-crf', `${crf}`);
+        if (typeof args.maxFps === 'number' && args.maxFps > 0) {
+            result.push('-fpsmax', `${args.maxFps}`);
+        }
         result.push('-c:a', audioCodec);
 
         if (typeof args.audioChannels === 'number' && args.audioChannels > 0) {
             result.push('-ac', `${Math.floor(args.audioChannels)}`);
+        }
+
+        if (typeof args.audioSampleRate === 'number' && args.audioSampleRate > 0) {
+            result.push('-ar', `${Math.floor(args.audioSampleRate)}`);
         }
 
         if (args.audioBitrate) {
@@ -192,8 +199,12 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
         }
 
         if (typeof args.outputWidth === 'number' && args.outputWidth > 0) {
+            const width = Math.floor(args.outputWidth);
             // -2 保证高度取偶：libx264/x265 编码 yuv420p 要求宽高均为偶数，奇数高度会直接报错。
-            result.push('-vf', `scale=${Math.floor(args.outputWidth)}:-2`);
+            const scaleExpr = args.preventUpscale
+                ? `scale=min(${width}\\,iw):-2`
+                : `scale=${width}:-2`;
+            result.push('-vf', scaleExpr);
         }
 
         result.push('-movflags', '+faststart');

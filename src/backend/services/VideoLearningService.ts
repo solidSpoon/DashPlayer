@@ -12,6 +12,8 @@ import type { ClipMeta, ClipSrtLine, OssBaseMeta } from '@/common/types/clipMeta
 import type { SrtSentence } from '@/common/types/SentenceC';
 import type {
     ClipVocabularyEntry,
+    PruneClipsPreviewVO,
+    PruneClipsResultVO,
     SourceVideoSummaryVO,
     VideoLearningClipPage,
     VideoLearningClipVO,
@@ -53,6 +55,10 @@ import {
     mapWithConcurrency,
     resolveClipCreatedAtUtc,
 } from '@/backend/services/video-learning/VideoLearningClipMapper';
+import {
+    assertValidMaxClipsPerWord,
+    selectPrunableClipKeys,
+} from '@/backend/services/video-learning/VideoLearningClipPruner';
 import { concurrency } from '@/backend/utils/concurrency';
 
 /** OSS 并发读取/删除及目录大小统计的并发上限。 */
@@ -152,6 +158,20 @@ export interface VideoLearningService {
      * 观看时长达标后保守地触发一次自动生词剪裁。
      */
     tryAutoClipOnWatch(videoPath: string, srtKey: string, srtPath?: string): Promise<AutoClipOnWatchResult>;
+
+    /**
+     * 预览按单卡单词上限精简多余学习片段的统计信息（不删除数据）。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     */
+    previewPruneClips(maxClipsPerWord: number): Promise<PruneClipsPreviewVO>;
+
+    /**
+     * 删除超出单卡单词上限的多余学习片段及磁盘文件。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     */
+    pruneClips(maxClipsPerWord: number): Promise<PruneClipsResultVO>;
 
     /**
      * 应用退出前停止裁切队列并等待正在收尾的子进程退出。
@@ -444,7 +464,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             if (isAudio) {
                 await this.ffmpegService.trimAudio(task.videoPath, trimStart, trimEnd, tempName, job, registerCancel);
             } else {
-                await this.ffmpegService.trimVideo(task.videoPath, trimStart, trimEnd, tempName, job, registerCancel);
+                await this.ffmpegService.trimVideo(task.videoPath, trimStart, trimEnd, tempName, job, registerCancel, 'compact');
             }
 
             await concurrency.withMutex('video-learning-sync', async () => {
@@ -542,6 +562,99 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         }
 
         return deletedKeys.length;
+    }
+
+    /**
+     * 统计多个片段目录当前占用的总磁盘字节数。
+     */
+    private async measureClipDirectoriesBytes(keys: string[]): Promise<number> {
+        if (keys.length === 0) {
+            return 0;
+        }
+        const wordVideoBasePath = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.WORD_VIDEO);
+        const sizes = await mapWithConcurrency(keys, IO_CONCURRENCY_LIMIT, async (key) => {
+            try {
+                return await this.fileSystemGateway.getDirectorySizeIfExists(path.join(wordVideoBasePath, key));
+            } catch {
+                return 0;
+            }
+        });
+        return sizes.reduce((sum, size) => sum + size, 0);
+    }
+
+    /**
+     * 预览按每个单词保留上限清理多余片段的可回收统计，不实际删除任何数据。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 可清理片段数量、涉及词数及预计可释放字节数。
+     */
+    public async previewPruneClips(maxClipsPerWord: number): Promise<PruneClipsPreviewVO> {
+        const limit = assertValidMaxClipsPerWord(maxClipsPerWord);
+        const [clips, links] = await Promise.all([
+            this.videoLearningClipRepository.listAllForPruning(),
+            this.videoLearningClipWordRepository.listAllClipWordLinks(),
+        ]);
+
+        const { removableKeys, affectedWordCount } = selectPrunableClipKeys(clips, links, limit);
+        const reclaimableBytes = await this.measureClipDirectoriesBytes(removableKeys);
+
+        return {
+            maxClipsPerWord: limit,
+            totalClipCount: clips.length,
+            removableClipCount: removableKeys.length,
+            affectedWordCount,
+            reclaimableBytes,
+        };
+    }
+
+    /**
+     * 在同步互斥锁内安全清理超出每个单词保留上限的多余学习片段及磁盘目录。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 实际删除片段数与释放字节数。
+     */
+    public async pruneClips(maxClipsPerWord: number): Promise<PruneClipsResultVO> {
+        const limit = assertValidMaxClipsPerWord(maxClipsPerWord);
+
+        return await concurrency.withMutex('video-learning-sync', async () => {
+            const [clips, links] = await Promise.all([
+                this.videoLearningClipRepository.listAllForPruning(),
+                this.videoLearningClipWordRepository.listAllClipWordLinks(),
+            ]);
+
+            const { removableKeys } = selectPrunableClipKeys(clips, links, limit);
+            if (removableKeys.length === 0) {
+                return {
+                    maxClipsPerWord: limit,
+                    deletedClipCount: 0,
+                    freedBytes: 0,
+                };
+            }
+
+            const freedBytes = await this.measureClipDirectoriesBytes(removableKeys);
+            const deletedClipCount = await this.videoLearningClipRepository.deleteByKeys(removableKeys);
+
+            await mapWithConcurrency(removableKeys, IO_CONCURRENCY_LIMIT, async (key) => {
+                try {
+                    await this.videoLearningOssService.delete(key);
+                } catch (error) {
+                    this.logger.error('清理多余片段磁盘目录失败', { key, error });
+                }
+            });
+            this.statusTracker.clear();
+
+            this.logger.info('pruned redundant word clips', {
+                maxClipsPerWord: limit,
+                deletedClipCount,
+                freedBytes,
+            });
+
+            return {
+                maxClipsPerWord: limit,
+                deletedClipCount,
+                freedBytes,
+            };
+        });
     }
 
     /**

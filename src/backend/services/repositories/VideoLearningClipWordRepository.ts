@@ -8,9 +8,19 @@ export interface WordClipStats {
     lastAddedAt: string;
 }
 
+/** 片段与单词的关联关系条目。 */
+export interface ClipWordLinkRow {
+    clipKey: string;
+    word: string;
+}
+
 export default interface VideoLearningClipWordRepository {
     findClipKeysByWord(word: string): Promise<string[]>;
     getWordsMapByClipKeys(keys: string[]): Promise<Map<string, string[]>>;
+    /**
+     * 列出全部片段与单词的关联关系，用于全局清理计算。
+     */
+    listAllClipWordLinks(): Promise<ClipWordLinkRow[]>;
     /**
      * 按单词聚合片段统计。
      *

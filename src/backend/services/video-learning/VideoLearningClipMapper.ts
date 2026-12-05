@@ -5,6 +5,9 @@ import type { SrtSentence } from '@/common/types/SentenceC';
 import TimeUtil from '@/common/utils/TimeUtil';
 import { buildClipContext } from '@/common/utils/subtitle';
 
+/** 词汇工坊学习片段在目标句前后各取的上下文句数（共 7 句）。 */
+export const LEARNING_CLIP_CONTEXT_RANGE = 3;
+
 /**
  * 单次片段上下文构造结果：同时给出落盘元数据和媒体裁切区间，避免重复计算。
  */
@@ -15,7 +18,7 @@ export interface ClipMetaAndRange {
 }
 
 /**
- * 一次调用 `buildClipContext` 同时生成片段元数据与起止裁切时间。
+ * 一次调用 `buildClipContext` 同时生成片段元数据与起止裁切时间（前后各取 3 句上下文）。
  *
  * @param videoPath 源视频绝对路径。
  * @param srt 已加载的字幕内容。
@@ -27,7 +30,11 @@ export function buildClipMetaAndRange(
     srt: SrtSentence,
     indexInSrt: number,
 ): ClipMetaAndRange {
-    const { clipLines, startTime, endTime } = buildClipContext(srt.sentences, indexInSrt);
+    const { clipLines, startTime, endTime } = buildClipContext(
+        srt.sentences,
+        indexInSrt,
+        LEARNING_CLIP_CONTEXT_RANGE,
+    );
     return {
         metaData: {
             clip_file: '',

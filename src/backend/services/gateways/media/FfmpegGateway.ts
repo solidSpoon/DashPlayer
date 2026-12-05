@@ -156,10 +156,16 @@ export interface TrimVideoArgs {
     audioCodec?: string;
     /** 输出宽度。 */
     outputWidth?: number;
+    /** 为 true 时使用 min(width,iw) 限制只降不升，防止低清源被放大浪费体积。 */
+    preventUpscale?: boolean;
+    /** 视频帧率上限（fps），对应 -fpsmax。 */
+    maxFps?: number;
     /** 视频 crf 参数。 */
     crf?: number;
     /** 音频声道。 */
     audioChannels?: number;
+    /** 音频采样率（Hz），对应 -ar。 */
+    audioSampleRate?: number;
     /** 音频码率。 */
     audioBitrate?: string;
 }

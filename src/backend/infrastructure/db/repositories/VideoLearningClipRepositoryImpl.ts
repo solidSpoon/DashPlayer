@@ -12,6 +12,7 @@ import {
     type SourceVideoStatsRow,
     type VideoLearningClipCountQuery,
     type VideoLearningClipPageQuery,
+    type VideoLearningClipPruneRow,
     type VideoLearningClipRecord,
 } from '@/backend/services/repositories/VideoLearningClipRepository';
 
@@ -52,6 +53,25 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
             .where(eq(videoLearningClip.disliked, true));
 
         return new Set(rows.map((r) => r.key));
+    }
+
+    /**
+     * 读取全部片段的精简排序摘要。
+     */
+    public async listAllForPruning(): Promise<VideoLearningClipPruneRow[]> {
+        const rows = await db
+            .select({
+                key: videoLearningClip.key,
+                disliked: videoLearningClip.disliked,
+                created_at: videoLearningClip.created_at,
+            })
+            .from(videoLearningClip);
+
+        return rows.map((row) => ({
+            key: row.key,
+            disliked: Boolean(row.disliked),
+            created_at: row.created_at,
+        }));
     }
 
     public async count(query: VideoLearningClipCountQuery = {}): Promise<number> {
@@ -233,6 +253,29 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
                 tx.delete(videoLearningClip).where(inArray(videoLearningClip.key, chunk)).run();
             }
             return keys;
+        });
+    }
+
+    /**
+     * 原子地按片段键集合批量删除学习片段及单词关联。
+     *
+     * @param keys 待删除的片段键集合。
+     * @returns 实际从片段主表删除的行数。
+     */
+    public async deleteByKeys(keys: string[]): Promise<number> {
+        if (keys.length === 0) {
+            return 0;
+        }
+
+        return db.transaction((tx) => {
+            let deletedCount = 0;
+            for (let i = 0; i < keys.length; i += SQLITE_IN_CHUNK_SIZE) {
+                const chunk = keys.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+                tx.delete(videoLearningClipWord).where(inArray(videoLearningClipWord.clip_key, chunk)).run();
+                const res = tx.delete(videoLearningClip).where(inArray(videoLearningClip.key, chunk)).run();
+                deletedCount += res.changes;
+            }
+            return deletedCount;
         });
     }
 

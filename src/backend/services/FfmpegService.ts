@@ -8,7 +8,47 @@ import type { VideoInfo } from '@/common/types/video-info';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
 import type FfmpegGateway from '@/backend/services/gateways/media/FfmpegGateway';
-import { FfmpegExecutionError, type SlicePcmToWavArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
+import { FfmpegExecutionError, type SlicePcmToWavArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
+
+/**
+ * 视频裁剪编码档位：
+ * - `standard`：收藏片段默认档位（640px 宽、crf 28、64k 音频、24fps 上限）；
+ * - `compact`：词汇工坊紧凑档位（480px 宽、crf 30、40k/24kHz 音频、24fps 上限）。
+ */
+export type TrimVideoProfile = 'standard' | 'compact';
+
+const TRIM_VIDEO_PRESETS: Record<
+    TrimVideoProfile,
+    Pick<
+        TrimVideoArgs,
+        'videoCodec' | 'videoPreset' | 'audioCodec' | 'outputWidth' | 'preventUpscale' | 'maxFps' | 'crf' | 'audioChannels' | 'audioSampleRate' | 'audioBitrate'
+    >
+> = {
+    standard: {
+        videoCodec: 'libx265',
+        // x265 默认 medium 预设极慢；短片段用 veryfast 提速明显且质量差异不可感知。
+        videoPreset: 'veryfast',
+        audioCodec: 'aac',
+        outputWidth: 640,
+        preventUpscale: true,
+        maxFps: 24,
+        crf: 28,
+        audioChannels: 1,
+        audioBitrate: '64k',
+    },
+    compact: {
+        videoCodec: 'libx265',
+        videoPreset: 'veryfast',
+        audioCodec: 'aac',
+        outputWidth: 480,
+        preventUpscale: true,
+        maxFps: 24,
+        crf: 30,
+        audioChannels: 1,
+        audioSampleRate: 24000,
+        audioBitrate: '40k',
+    },
+};
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 
@@ -116,6 +156,7 @@ export default interface FfmpegService {
         outputPath: string,
         job?: string,
         registerCancel?: (cancel: () => void) => void,
+        profile?: TrimVideoProfile,
     ): Promise<void>;
 
     /**
@@ -405,6 +446,8 @@ export class FfmpegServiceImpl implements FfmpegService {
      * @param endTime 结束时间（秒）。
      * @param outputPath 输出视频绝对路径。
      * @param job 所属后台任务身份标识，如 `clip:<clipKey>`。
+     * @param registerCancel 取消句柄注册回调。
+     * @param profile 编码档位，默认 `standard`。
      */
     @WithSemaphore('ffmpeg')
     public async trimVideo(
@@ -414,24 +457,19 @@ export class FfmpegServiceImpl implements FfmpegService {
         outputPath: string,
         job?: string,
         registerCancel?: (cancel: () => void) => void,
+        profile: TrimVideoProfile = 'standard',
     ): Promise<void> {
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
         const taskJob = job ?? `trim:${outputPath}`;
+        const preset = TRIM_VIDEO_PRESETS[profile];
         await this.runCancelableTask(taskJob, registerCancel, async (onCancelable) => {
             await this.ffmpegGateway.trimVideo({
                 inputFile: inputPath,
                 outputFile: outputPath,
                 startSecond: startTime,
                 endSecond: endTime,
-                videoCodec: 'libx265',
-                // x265 默认 medium 预设极慢；短片段用 veryfast 提速明显且质量差异不可感知。
-                videoPreset: 'veryfast',
-                audioCodec: 'aac',
-                outputWidth: 640,
-                crf: 28,
-                audioChannels: 1,
-                audioBitrate: '64k',
+                ...preset,
             }, { job: taskJob, onCancelable });
         });
     }

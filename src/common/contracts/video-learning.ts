@@ -66,3 +66,31 @@ export type VideoLearningClipPage = {
     page: number;
     pageSize: number;
 };
+
+/**
+ * 精简多余词汇片段前的预览统计结果。
+ */
+export interface PruneClipsPreviewVO {
+    /** 每个单词保留的最大片段数上限。 */
+    maxClipsPerWord: number;
+    /** 当前库中词汇学习片段总数量。 */
+    totalClipCount: number;
+    /** 预计可安全删除的多余片段数量。 */
+    removableClipCount: number;
+    /** 实际会产生删减的单词数量。 */
+    affectedWordCount: number;
+    /** 预计可释放的磁盘空间（字节）。 */
+    reclaimableBytes: number;
+}
+
+/**
+ * 精简多余词汇片段的执行结果。
+ */
+export interface PruneClipsResultVO {
+    /** 本次清理使用的单卡单词保留上限。 */
+    maxClipsPerWord: number;
+    /** 实际删除的片段数量。 */
+    deletedClipCount: number;
+    /** 实际释放的磁盘空间（字节）。 */
+    freedBytes: number;
+}

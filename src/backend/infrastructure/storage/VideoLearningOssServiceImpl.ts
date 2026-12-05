@@ -100,6 +100,8 @@ export default class VideoLearningOssServiceImpl extends AbstractOssServiceImpl<
                 outputFileName: thumbnailFileName,
                 outputFolder: tempFolder,
                 time: thumbnailTime,
+                // 底部胶片条卡片宽 176px，使用 low 档（320px）即可清晰展示并显著减小缩略图体积
+                options: { quality: 'low' },
             });
             await this.moveFileIntoClip(key, this.THUMBNAIL_FILE, tempThumbnailPath);
             await this.moveFileIntoClip(key, clipFileName, sourcePath);

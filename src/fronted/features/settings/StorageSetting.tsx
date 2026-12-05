@@ -2,6 +2,7 @@ import * as React from 'react';
 import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
 import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import StorageUsageCard from '@/fronted/features/settings/components/StorageUsageCard';
+import WordClipsCleanupCard from '@/fronted/features/settings/components/WordClipsCleanupCard';
 import { Button } from '@/fronted/components/ui/button';
 import {
     AlertDialog,
@@ -293,6 +294,12 @@ const StorageSetting = () => {
                     usage={usage}
                     loading={usageLoading}
                     onRefresh={handleRefreshUsage}
+                />
+
+                {/* 词汇工坊片段精简卡片 */}
+                <WordClipsCleanupCard
+                    enabled={canSyncCollections}
+                    onCleaned={handleRefreshUsage}
                 />
 
                 {/* 资源同步卡片 */}
