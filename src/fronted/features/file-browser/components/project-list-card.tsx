@@ -12,7 +12,7 @@ import {
     ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
-import UrlUtil from '@/common/utils/UrlUtil';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import PathUtil from '@/common/utils/PathUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
@@ -76,39 +76,36 @@ import i18n from '@/fronted/i18n';
                 >
                     <div
                         className={cn(
-                            'relative w-full rounded-2xl overflow-hidden bg-muted/60 border border-border/60 shadow-2xs transition-shadow duration-200 group-hover:shadow-md group-hover:border-border'
+                            'relative aspect-video w-full rounded-2xl overflow-hidden bg-muted/60 border border-border/60 shadow-2xs transition-shadow duration-200 group-hover:shadow-md group-hover:border-border'
                         )}
                     >
-                        {/* 3. 判断如果是 mp3，优先展示 Music 图标，否则还是原先逻辑 */}
+                        {/* 3. 判断如果是 mp3，优先展示 Music 图标，否则使用支持悬停预览的通用缩略图 */}
                         {isAudio ? (
                             <MusicCard fileName={video.fileName}/>
-                        ) : url ? (
-                            <img
-                                src={UrlUtil.toUrl(url)}
-                                style={{
-                                    aspectRatio: '16/9'
-                                }}
-                                className={cn(
-                                    'w-full object-cover transition-transform duration-300 group-hover:scale-105',
-                                    (hover || contextMenu) && 'brightness-90'
-                                )}
-                                alt={video.fileName}
-                            />
                         ) : (
-                            <div
-                                style={{
-                                    aspectRatio: '16/9'
-                                }}
-                                className="w-full bg-muted/80 flex items-center justify-center text-muted-foreground/60"
-                            >
-                                <Film className="w-8 h-8 stroke-1" />
-                            </div>
+                            <HoverVideoThumbnail
+                                hovered={hover && !contextMenu}
+                                previewPath={video.playbackPath || PathUtil.join(video.basePath, video.fileName)}
+                                thumbnailPath={url}
+                                thumbnailTime={video.current_position}
+                                alt={video.fileName}
+                                className="absolute inset-0 h-full w-full"
+                                mediaClassName={cn(
+                                    'transition-transform duration-300 group-hover:scale-105',
+                                    contextMenu && 'brightness-90'
+                                )}
+                                fallback={
+                                    <div className="absolute inset-0 bg-muted/80 flex items-center justify-center text-muted-foreground/60">
+                                        <Film className="w-8 h-8 stroke-1" />
+                                    </div>
+                                }
+                            />
                         )}
 
                         {(showDuration || video.isFolder) && (
                             <div
                                 className={cn(
-                                    'absolute bottom-2.5 right-2.5 text-white/95 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 text-xs font-medium flex items-center gap-1 shadow-2xs'
+                                    'z-10 absolute bottom-2.5 right-2.5 text-white/95 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 text-xs font-medium flex items-center gap-1 shadow-2xs'
                                 )}
                             >
                                 {/* 如果是文件夹，就用 ListVideo 图标；如果不是文件夹，就展示时长 */}
@@ -123,7 +120,7 @@ import i18n from '@/fronted/i18n';
                         {/* 进度条 */}
                         {showDuration && (
                             <Progress
-                                className={cn('absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
+                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
                                 value={Math.floor(
                                     ((video?.current_position || 0) / (video?.duration || 1)) * 100
                                 )}
@@ -133,7 +130,7 @@ import i18n from '@/fronted/i18n';
                         {/* 悬浮时展示删除按钮 */}
                         {hover && (
                             <Button
-                                className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-black/60 hover:bg-destructive text-white backdrop-blur-sm transition-colors shadow-2xs"
+                                className="z-20 absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-black/60 hover:bg-destructive text-white backdrop-blur-sm transition-colors shadow-2xs"
                                 size="icon"
                                 variant="ghost"
                                 onClick={async (e) => {

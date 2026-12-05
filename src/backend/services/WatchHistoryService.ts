@@ -297,7 +297,22 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     }
 
     /**
-     * 读取包含时长和字幕匹配结果的完整观看历史列表。
+     * 为观看历史展示项附带有效受管修复路径 `playbackPath`；无有效修复版时原样返回。
+     *
+     * @param item 观看历史展示数据。
+     * @returns 附带或保留 `playbackPath` 的展示数据。
+     */
+    private async attachPlaybackPath(item: WatchHistoryVO): Promise<WatchHistoryVO> {
+        const sourcePath = path.join(item.basePath, item.fileName);
+        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
+        return {
+            ...item,
+            playbackPath: cachedPlaybackPath ?? undefined,
+        };
+    }
+
+    /**
+     * 读取包含时长和字幕匹配结果的完整观看历史列表，并附带有效的修复版路径。
      *
      * @param basePath 目录路径或目录记录 ID；空字符串表示根列表。
      * @returns 完整观看历史展示数据。
@@ -306,7 +321,10 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         await this.watchHistoryLibrary.sync();
         return this.listItems(
             basePath,
-            (history) => this.watchHistoryViewBuilder.buildFull(history),
+            async (history) => {
+                const item = await this.watchHistoryViewBuilder.buildFull(history);
+                return item ? this.attachPlaybackPath(item) : null;
+            },
             true,
         );
     }
@@ -370,11 +388,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         if (!item) {
             return null;
         }
-        const sourcePath = path.join(record.base_path, record.file_name);
-        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
-            ...item,
-            playbackPath: cachedPlaybackPath ?? undefined,
+            ...(await this.attachPlaybackPath(item)),
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
@@ -398,11 +413,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         if (!item) {
             return null;
         }
-        const sourcePath = path.join(record.base_path, record.file_name);
-        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
-            ...item,
-            playbackPath: cachedPlaybackPath ?? undefined,
+            ...(await this.attachPlaybackPath(item)),
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
@@ -446,11 +458,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         }
 
         const item = await this.watchHistoryViewBuilder.buildBasic(record);
-        const sourcePath = path.join(record.base_path, record.file_name);
-        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
-            ...item,
-            playbackPath: cachedPlaybackPath ?? undefined,
+            ...(await this.attachPlaybackPath(item)),
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
@@ -644,12 +653,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             if (!item) {
                 return null;
             }
-            const sourcePath = path.join(nextRecord.base_path, nextRecord.file_name);
-            const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
-            return {
-                ...item,
-                playbackPath: cachedPlaybackPath ?? undefined,
-            };
+            return this.attachPlaybackPath(item);
         }
 
         return null;

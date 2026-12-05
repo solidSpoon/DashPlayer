@@ -15,10 +15,9 @@ import PathUtil from '@/common/utils/PathUtil';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import TimeUtil from '@/common/utils/TimeUtil';
-import UrlUtil from '@/common/utils/UrlUtil';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
 import MusicCard from '@/fronted/features/file-browser/components/music-card';
-import { motion } from 'framer-motion';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 
@@ -40,8 +39,7 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
     badge?: React.ReactNode;
 }) => {
     const [contextMenu, setContextMenu] = React.useState(false);
-    const [thumbnailReady, setThumbnailReady] = React.useState(false);
-    const [thumbnailError, setThumbnailError] = React.useState(false);
+    const [hover, setHover] = React.useState(false);
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const inView = useInView(containerRef);
     const isAudio = MediaUtil.isAudio(pv.fileName);
@@ -56,14 +54,6 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
         }
     );
 
-    // 缩略图路径变化时同步重置加载状态，避免 setTimeout 与 onLoad 的竞态导致图片透明
-    const [lastThumbnail, setLastThumbnail] = React.useState(thumbnail);
-    if (thumbnail !== lastThumbnail) {
-        setLastThumbnail(thumbnail);
-        setThumbnailReady(false);
-        setThumbnailError(false);
-    }
-
     const progress = pv?.duration ? Math.min(100, Math.floor(((pv?.current_position ?? 0) / pv.duration) * 100)) : 0;
     const actionButtons = ctxMenus?.length ? ctxMenus : [];
     const renderMenuIcon = (icon: React.ReactNode) => {
@@ -74,7 +64,6 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
         }
         return icon;
     };
-    const showThumbnail = Boolean(thumbnail) && !thumbnailError;
     return (
         <ContextMenu
             onOpenChange={(open) => {
@@ -89,6 +78,8 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                 ref={containerRef}
                                 role="button"
                                 tabIndex={0}
+                                onMouseEnter={() => setHover(true)}
+                                onMouseLeave={() => setHover(false)}
                                 onKeyDown={(e) => {
                                     // 仅处理容器自身的按键，避免拦截子按钮的 Enter/Space
                                     if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {
@@ -112,47 +103,34 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                             <MusicCard fileName={pv.fileName} />
                                         </div>
                                     ) : shouldLoadThumbnail ? (
-                                        showThumbnail ? (
-                                            <div className="absolute inset-0">
-                                                {!thumbnailReady && (
-                                                    <div className="absolute inset-0 bg-muted/50 pointer-events-none" />
-                                                )}
-                                                <motion.img
-                                                    key={UrlUtil.toUrl(thumbnail ?? '')}
-                                                    src={UrlUtil.toUrl(thumbnail ?? '')}
-                                                    alt={pv.fileName}
-                                                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover/file-item:scale-105"
-                                                    initial={{ opacity: 0 }}
-                                                    animate={{ opacity: thumbnailReady ? 1 : 0 }}
-                                                    transition={{ duration: 0.25, ease: 'easeOut' }}
-                                                    onLoad={() => {
-                                                        setThumbnailReady(true);
-                                                    }}
-                                                    onError={() => {
-                                                        setThumbnailError(true);
-                                                    }}
-                                                />
-                                            </div>
-                                        ) : thumbnailLoading ? (
-                                            <div className="absolute inset-0 bg-muted/50" />
-                                        ) : (
-                                            <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-                                                <FileVideo2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
-                                            </div>
-                                        )
+                                        <HoverVideoThumbnail
+                                            hovered={hover && !contextMenu}
+                                            previewPath={pv.playbackPath || PathUtil.join(pv.basePath, pv.fileName)}
+                                            thumbnailPath={thumbnail}
+                                            thumbnailLoading={thumbnailLoading}
+                                            thumbnailTime={pv.current_position}
+                                            alt={pv.fileName}
+                                            className="absolute inset-0 h-full w-full"
+                                            mediaClassName="transition-transform duration-200 group-hover/file-item:scale-105"
+                                            fallback={
+                                                <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+                                                    <FileVideo2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
+                                                </div>
+                                            }
+                                        />
                                     ) : (
                                         <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
                                             <FileAudio2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
                                         </div>
                                     )}
                                     {!isAudio && pv?.duration > 0 && (
-                                        <div className="pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
+                                        <div className="z-10 pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
                                             {TimeUtil.secondToTimeStrCompact(pv.duration)}
                                         </div>
                                     )}
                                     {progress > 0 && (
                                         <Progress
-                                            className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-full rounded-none bg-black/20"
+                                            className="z-10 pointer-events-none absolute bottom-0 left-0 h-0.5 w-full rounded-none bg-black/20"
                                             value={progress}
                                         />
                                     )}
