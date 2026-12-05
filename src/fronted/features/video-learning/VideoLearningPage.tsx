@@ -411,7 +411,7 @@ export default function VideoLearningPage() {
   }, [fetchWords, invalidateAllClipSearches]);
 
   /**
-   * 切换单词“已掌握”状态，并同步生词高亮与当前学习焦点。
+   * 切换单词“已掌握”状态，并同步生词高亮；保持停留在当前词以便误触时直接取消。
    */
   const handleToggleMastered = useCallback(async (word: WordItem, nextMastered: boolean) => {
     if (togglingMastered) return;
@@ -435,18 +435,7 @@ export default function VideoLearningPage() {
       );
       setWords(updatedWords);
 
-      if (nextMastered && statusFilter === 'learning' && selectedWord?.id === word.id) {
-        const remainingPool = sortWordItems(
-          updatedWords.filter((item) => !item.mastered && (item.activeVideoCount ?? 0) > 0),
-          sortMode,
-        );
-        const nextWord = pickNextWanderWord(remainingPool, word.id);
-        if (nextWord) {
-          jumpToWordRandomClip(nextWord);
-        } else {
-          handleClearSelection();
-        }
-      } else if (selectedWord?.id === word.id) {
+      if (selectedWord?.id === word.id) {
         setSelectedWord({ ...word, mastered: nextMastered });
       }
 
@@ -460,12 +449,7 @@ export default function VideoLearningPage() {
     togglingMastered,
     words,
     setWords,
-    statusFilter,
     selectedWord,
-    sortMode,
-    pickNextWanderWord,
-    jumpToWordRandomClip,
-    handleClearSelection,
     invalidateAllClipSearches,
     t,
   ]);
