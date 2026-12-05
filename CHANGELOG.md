@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.25.0](https://github.com/solidSpoon/DashPlayer/compare/v6.24.0...v6.25.0) (2026-12-05)
+
+
+### Features
+
+* **video-learning:** 压缩词汇片段编码与上下文并在存储设置新增多余片段清理 ([2cda0e4](https://github.com/solidSpoon/DashPlayer/commit/2cda0e48ab3a035910611a7a3a6025d43f8a6c90))
+* 重构词汇工坊沉浸浏览体验并新增已掌握、片段不喜欢与观看自动剪裁 ([9219c31](https://github.com/solidSpoon/DashPlayer/commit/9219c311bcf0f0fdb36cef9c3c28e7f584b6f792))
+* 重构词汇工坊沉浸浏览体验并新增已掌握、片段不喜欢与观看自动剪裁 ([33adc5d](https://github.com/solidSpoon/DashPlayer/commit/33adc5da4a9f5e3c41f7112166e700c3985b7a1d))
+
+
+### Bug Fixes
+
+* **video-learning:** 修复词汇工坊同步与分页缺陷并优化剪裁存储效率与模块结构 ([771dfc7](https://github.com/solidSpoon/DashPlayer/commit/771dfc7332ed1a4b6851cef61460380a9dd03ecd))
+* **video-learning:** 消除字幕切句与自动剪裁开关跳变并美化词表下拉模板 ([959df56](https://github.com/solidSpoon/DashPlayer/commit/959df56886c828d7a8a2e1500c0d3ff45e1d05bd))
+
 ## [6.24.0](https://github.com/solidSpoon/DashPlayer/compare/v6.23.0...v6.24.0) (2026-12-04)
 
 
