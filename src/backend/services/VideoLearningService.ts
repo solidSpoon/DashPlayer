@@ -1,38 +1,62 @@
 import path from 'path';
-import type { InsertVideoLearningClip, VideoLearningClip } from '@/backend/infrastructure/db/tables/videoLearningClip';
-import type { InsertVideoLearningClipWord } from '@/backend/infrastructure/db/tables/videoLearningClipWord';
-import type VideoLearningClipRepository from '@/backend/services/repositories/VideoLearningClipRepository';
-import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
-import { type WordClipStats } from '@/backend/services/repositories/VideoLearningClipWordRepository';
-import ErrorConstants from '@/common/constants/error-constants';
-import TimeUtil from '@/common/utils/TimeUtil';
-import StrUtil from '@/common/utils/str-util';
-import { buildClipContext } from '@/common/utils/subtitle';
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import type { SimpleClipQuery } from '@/common/api/dto';
-import type CacheService from '@/backend/services/CacheService';
-import type { ClipOssService } from '@/backend/services/OssService';
-import type FfmpegService from '@/backend/services/FfmpegService';
-import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
-import type SubtitleService from '@/backend/services/SubtitleService';
+import ErrorConstants from '@/common/constants/error-constants';
+import { isUserCancellation } from '@/common/utils/cancellation';
+import MediaUtil from '@/common/utils/MediaUtil';
+import StrUtil from '@/common/utils/str-util';
+import TimeUtil from '@/common/utils/TimeUtil';
 import type { ClipMeta, ClipSrtLine, OssBaseMeta } from '@/common/types/clipMeta';
-import type { ClipVocabularyEntry, SourceVideoSummaryVO, VideoLearningClipVO, VideoLearningClipPage } from '@/common/types/vo/VideoLearningClipVO';
-import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
-import type { WordMatchService } from '@/backend/services/WordMatchService';
 import type { SrtSentence } from '@/common/types/SentenceC';
-import { concurrency } from '@/backend/utils/concurrency';
+import type {
+    ClipVocabularyEntry,
+    SourceVideoSummaryVO,
+    VideoLearningClipPage,
+    VideoLearningClipVO,
+} from '@/common/contracts/video-learning';
+import type {
+    GlobalVideoLearningClipQueueStatusVO,
+    VideoLearningClipStatusVO,
+} from '@/common/types/vo/VideoLearningClipStatusVO';
+import type CacheService from '@/backend/services/CacheService';
+import type FfmpegService from '@/backend/services/FfmpegService';
+import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
+import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
+import type { ClipOssService } from '@/backend/services/OssService';
+import type VideoLearningClipRepository from '@/backend/services/repositories/VideoLearningClipRepository';
+import type {
+    NewVideoLearningClip,
+    NewVideoLearningClipWord,
+    VideoLearningClipRecord,
+} from '@/backend/services/repositories/VideoLearningClipRepository';
+import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
+import { type WordClipStats } from '@/backend/services/repositories/VideoLearningClipWordRepository';
 import type SysConfRepository from '@/backend/services/repositories/SysConfRepository';
-import VideoLearningClipAnalysis, { type ClipCandidate } from '@/backend/services/VideoLearningClipAnalysis';
+import type SubtitleService from '@/backend/services/SubtitleService';
 import type { SubtitleVocabularyAnalysisService } from '@/backend/services/SubtitleVocabularyAnalysisService';
+import VideoLearningClipAnalysis, { type ClipCandidate } from '@/backend/services/VideoLearningClipAnalysis';
 import VideoLearningClipTaskQueue, {
     type LearningClipTask,
     type LearningClipTaskResult,
 } from '@/backend/services/VideoLearningClipTaskQueue';
+import type { WordMatchService } from '@/backend/services/WordMatchService';
+import AutoClipTriggerRegistry from '@/backend/services/video-learning/AutoClipTriggerRegistry';
+import VideoLearningClipStatusTracker from '@/backend/services/video-learning/VideoLearningClipStatusTracker';
+import {
+    buildClipMetaAndRange,
+    buildVocabularyEntriesFromMatchedWords,
+    convertToVideoLearningClipVO,
+    mapWithConcurrency,
+    resolveClipCreatedAtUtc,
+} from '@/backend/services/video-learning/VideoLearningClipMapper';
+import { concurrency } from '@/backend/utils/concurrency';
+
+/** OSS 并发读取/删除及目录大小统计的并发上限。 */
+const IO_CONCURRENCY_LIMIT = 16;
 
 /**
  * 观看触发自动剪裁的结果状态。
@@ -45,30 +69,29 @@ export interface AutoClipOnWatchResult {
 }
 
 /**
- * VideoLearningService
+ * 视频学习服务接口。
  */
 export interface VideoLearningService {
-
     /**
-     * 自动根据单词表裁切视频片段
-     * @param videoPath - 视频文件路径
-     * @param srtKey - 字幕文件键
-     * @returns Promise<void>
+     * 自动根据单词表裁切视频片段。
+     *
+     * @param videoPath 视频文件路径。
+     * @param srtKey 字幕文件键。
+     * @param srtPath 可选字幕路径。
      */
     autoClip(videoPath: string, srtKey: string, srtPath?: string): Promise<void>;
 
     /**
-     * 删除学习片段
-     * @param key - 片段键
-     * @returns Promise<void>
+     * 删除学习片段。
+     *
+     * @param key 片段键。
      */
     deleteLearningClip(key: string): Promise<void>;
 
-
     /**
-     * 搜索学习片段
-     * @param query - 查询参数
-     * @returns Promise<VideoLearningClipPage>
+     * 搜索学习片段。
+     *
+     * @param query 查询参数。
      */
     search(query: SimpleClipQuery): Promise<VideoLearningClipPage>;
 
@@ -77,15 +100,11 @@ export interface VideoLearningService {
      *
      * @param lines 当前片段字幕行。
      * @param words 片段关联的基础词列表。
-     * @returns 词汇映射结果。
      */
     resolveClipVocabulary(lines: ClipSrtLine[], words: string[]): Promise<ClipVocabularyEntry[]>;
 
-
-
     /**
-     * 从 OSS 同步数据
-     * @returns Promise<void>
+     * 从本地存储目录重建学习片段索引。
      */
     syncFromOss(): Promise<void>;
 
@@ -95,66 +114,50 @@ export interface VideoLearningService {
     getWordClipStats(): Promise<Record<string, WordClipStats>>;
 
     /**
-     * 检测视频裁切状态
-     * @param videoPath - 视频文件路径
-     * @param srtKey - 字幕文件键
-     * @returns Promise<{status: 'pending' | 'in_progress' | 'completed', pendingCount?: number, inProgressCount?: number, completedCount?: number}>
+     * 检测视频裁切状态。
      */
     detectClipStatus(videoPath: string, srtKey: string, srtPath?: string): Promise<VideoLearningClipStatusVO>;
 
     /**
      * 获取全局自动裁切队列状态。
-     * @returns 当前全局自动裁切队列快照
      */
     getGlobalClipQueueStatus(): Promise<GlobalVideoLearningClipQueueStatusVO>;
 
     /**
-     * 清空全局队列中尚未开始的自动裁切任务。
-     *
-     * 已经开始执行的任务会继续完成，不计入返回数量。
-     *
-     * @returns 被清理的等待任务数量
+     * 清空全局队列中尚未开始的自动裁切任务并中止当前运行任务。
      */
     cancelAllAutoClipTasks(): Promise<number>;
 
     /**
-     * 词库更新后清理分析缓存
+     * 词库更新后清理分析缓存。
      */
     invalidateClipAnalysisCache(): void;
 
     /**
      * 设置学习片段的“不喜欢”状态。
-     *
-     * @param key 片段键。
-     * @param disliked 是否标为不喜欢。
-     * @returns 是否找到并更新了片段记录。
      */
     setClipDisliked(key: string, disliked: boolean): Promise<boolean>;
 
     /**
-     * 按来源视频聚合已添加的学习片段摘要，按最近添加时间倒序排列。
+     * 按来源视频聚合已添加的学习片段摘要（含磁盘空间占用），按最近添加时间倒序排列。
      */
     listSourceVideos(): Promise<SourceVideoSummaryVO[]>;
 
     /**
      * 按来源视频批量删除学习片段，并记录该视频不再自动剪裁。
-     *
-     * @param videoName 源视频名称或路径。
-     * @returns 实际删除的片段数量。
      */
     deleteClipsByVideoName(videoName: string): Promise<number>;
 
     /**
      * 观看时长达标后保守地触发一次自动生词剪裁。
-     *
-     * @param videoPath 视频绝对路径。
-     * @param srtKey 字幕缓存键。
-     * @param srtPath 可选字幕文件路径。
-     * @returns 本次是否触发及原因。
      */
     tryAutoClipOnWatch(videoPath: string, srtKey: string, srtPath?: string): Promise<AutoClipOnWatchResult>;
-}
 
+    /**
+     * 应用退出前停止裁切队列并等待正在收尾的子进程退出。
+     */
+    shutdown(): Promise<void>;
+}
 
 /** 视频学习流程使用的字幕缓存。 */
 type SrtCache = SrtSentence;
@@ -165,73 +168,63 @@ type SrtCache = SrtSentence;
 @injectable()
 export class VideoLearningServiceImpl implements VideoLearningService {
     private readonly logger = getMainLogger('VideoLearningServiceImpl');
-    @inject(TYPES.VideoLearningOssService)
-    private videoLearningOssService!: ClipOssService;
+    private readonly clipAnalysis: VideoLearningClipAnalysis;
+    private readonly clipTaskQueue: VideoLearningClipTaskQueue;
+    private readonly triggerRegistry: AutoClipTriggerRegistry;
+    private readonly statusTracker: VideoLearningClipStatusTracker;
 
-    @inject(TYPES.CacheService)
-    private cacheService!: CacheService;
-
-    @inject(TYPES.StorageDirectoryProvider)
-    private storageDirectoryProvider!: StorageDirectoryProvider;
-
-    @inject(TYPES.FileSystemGateway)
-    private fileSystemGateway!: FileSystemGateway;
-
-    @inject(TYPES.FfmpegService)
-    private ffmpegService!: FfmpegService;
-
-    @inject(TYPES.RendererGateway)
-    private rendererGateway!: RendererGateway;
-
-    @inject(TYPES.WordMatchService)
-    private wordMatchService!: WordMatchService;
-
-    @inject(TYPES.SubtitleService)
-    private subtitleService!: SubtitleService;
-
-    @inject(TYPES.VideoLearningClipRepository)
-    private videoLearningClipRepository!: VideoLearningClipRepository;
-
-    @inject(TYPES.VideoLearningClipWordRepository)
-    private videoLearningClipWordRepository!: VideoLearningClipWordRepository;
+    public constructor(
+        @inject(TYPES.VideoLearningOssService)
+        private readonly videoLearningOssService: ClipOssService,
+        @inject(TYPES.CacheService)
+        private readonly cacheService: CacheService,
+        @inject(TYPES.StorageDirectoryProvider)
+        private readonly storageDirectoryProvider: StorageDirectoryProvider,
+        @inject(TYPES.FileSystemGateway)
+        private readonly fileSystemGateway: FileSystemGateway,
+        @inject(TYPES.FfmpegService)
+        private readonly ffmpegService: FfmpegService,
+        @inject(TYPES.RendererGateway)
+        private readonly rendererGateway: RendererGateway,
+        @inject(TYPES.WordMatchService)
+        private readonly wordMatchService: WordMatchService,
+        @inject(TYPES.SubtitleService)
+        private readonly subtitleService: SubtitleService,
+        @inject(TYPES.VideoLearningClipRepository)
+        private readonly videoLearningClipRepository: VideoLearningClipRepository,
+        @inject(TYPES.VideoLearningClipWordRepository)
+        private readonly videoLearningClipWordRepository: VideoLearningClipWordRepository,
+        @inject(TYPES.SubtitleVocabularyAnalysisService)
+        private readonly subtitleVocabularyAnalysisService: SubtitleVocabularyAnalysisService,
+        @inject(TYPES.SysConfRepository)
+        sysConfRepository: SysConfRepository,
+    ) {
+        this.clipAnalysis = new VideoLearningClipAnalysis(() => this.subtitleVocabularyAnalysisService);
+        this.clipTaskQueue = new VideoLearningClipTaskQueue({
+            execute: (task, registerCancel) => this.addLearningClip(task, registerCancel),
+            onTaskFinished: (result) => this.handleClipTaskFinished(result),
+            onQueueError: (error) => {
+                this.logger.error('视频学习片段队列消费异常', { error });
+            },
+        });
+        this.triggerRegistry = new AutoClipTriggerRegistry(sysConfRepository);
+        this.statusTracker = new VideoLearningClipStatusTracker(
+            this.videoLearningClipRepository,
+            this.clipTaskQueue,
+            this.rendererGateway,
+            this.logger,
+        );
+    }
 
     /**
-     * 共享字幕生词分析服务。
+     * 应用关闭前取消尚未执行的裁切任务并等待运行中的转码子进程结束。
      */
-    @inject(TYPES.SubtitleVocabularyAnalysisService)
-    private subtitleVocabularyAnalysisService!: SubtitleVocabularyAnalysisService;
-
-    @inject(TYPES.SysConfRepository)
-    private sysConfRepository!: SysConfRepository;
-
-    /**
-     * 按字幕管理的候选片段转换器。
-     *
-     * 通过延迟回调读取属性注入的共享分析服务，避免字段初始化早于依赖注入。
-     */
-    private readonly clipAnalysis = new VideoLearningClipAnalysis(
-        () => this.subtitleVocabularyAnalysisService,
-    );
-    /**
-     * 管理实际裁切任务的等待与串行消费。
-     */
-    private readonly clipTaskQueue = new VideoLearningClipTaskQueue({
-        execute: (task) => this.addLearningClip(task),
-        onTaskFinished: (result) => this.handleClipTaskFinished(result),
-        onQueueError: (error) => {
-            this.logger.error('视频学习片段队列消费异常', { error });
-        },
-    });
-    /** 各字幕最近一次片段状态。 */
-    private clipStatusCache: Map<string, VideoLearningClipStatusVO> = new Map();
-    /** 各字幕状态通知的递增序号。 */
-    private clipStatusSeq: Map<string, number> = new Map();
+    public async shutdown(): Promise<void> {
+        await this.clipTaskQueue.shutdown();
+    }
 
     /**
      * 从缓存读取字幕。
-     *
-     * @param srtKey 字幕缓存键。
-     * @returns 缓存中的字幕；不存在时返回 null。
      */
     private getSrtFromCache(srtKey: string): SrtCache | null {
         return (this.cacheService.get('cache:srt', srtKey) as SrtCache) ?? null;
@@ -250,12 +243,24 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             throw new Error(ErrorConstants.CACHE_NOT_FOUND);
         }
 
+        const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
+        await this.enqueueCandidates(videoPath, srtKey, srt, srtPath, candidates);
+    }
+
+    /**
+     * 将已分析好的候选片段差量写入队列并启动消费。
+     */
+    private async enqueueCandidates(
+        videoPath: string,
+        srtKey: string,
+        srt: SrtCache,
+        srtPath: string | undefined,
+        candidates: ClipCandidate[],
+    ): Promise<void> {
         const resolvedSrtPath = srt.filePath || srtPath || undefined;
 
-        const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
-
         if (candidates.length === 0) {
-            await this.notifyClipStatus(videoPath, srtKey, 'completed', 0, 0, 0, 100);
+            await this.statusTracker.notifyClipStatus(videoPath, srtKey, 'completed', 0, 0, 0, 100);
             return;
         }
 
@@ -273,11 +278,9 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                 completedCount++;
                 continue;
             }
-
             if (queuedKeySet.has(candidate.clipKey)) {
                 continue;
             }
-
             tasks.push({
                 videoPath,
                 srtKey,
@@ -290,10 +293,9 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
         this.clipTaskQueue.enqueue(tasks);
         const inProgressCount = this.clipTaskQueue.getTasksBySrt(srtKey).length;
-
         const status: 'in_progress' | 'completed' = inProgressCount > 0 ? 'in_progress' : 'completed';
 
-        await this.notifyClipStatus(
+        await this.statusTracker.notifyClipStatus(
             videoPath,
             srtKey,
             status,
@@ -307,8 +309,6 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
     /**
      * 返回全局自动裁切队列的实时状态。
-     *
-     * @returns 全局自动裁切队列快照。
      */
     public async getGlobalClipQueueStatus(): Promise<GlobalVideoLearningClipQueueStatusVO> {
         const queuedCount = this.clipTaskQueue.getTaskCount();
@@ -319,31 +319,18 @@ export class VideoLearningServiceImpl implements VideoLearningService {
     }
 
     /**
-     * 清空尚未开始处理的自动裁切队列。
-     *
-     * 已经开始的 ffmpeg 任务会继续执行。
-     *
-     * @returns 被移除的排队任务数量。
+     * 清空尚未开始处理的自动裁切队列，并中止当前正在运行的裁切任务。
      */
     public async cancelAllAutoClipTasks(): Promise<number> {
         const cancelled = this.clipTaskQueue.cancelPendingTasks();
-        if (cancelled.count === 0) {
-            return 0;
-        }
-
         for (const srtKey of cancelled.srtKeys) {
-            this.clipStatusCache.delete(srtKey);
+            this.statusTracker.delete(srtKey);
         }
-
         return cancelled.count;
     }
 
     /**
      * 读取字幕缓存，必要时通过字幕服务重新加载。
-     *
-     * @param srtKey 字幕缓存键。
-     * @param srtPath 缓存缺失时可用于重新解析的字幕路径。
-     * @returns 已加载的字幕；路径缺失或解析失败时返回 null。
      */
     private async ensureSrtCached(srtKey: string, srtPath?: string): Promise<SrtCache | null> {
         let srt = this.getSrtFromCache(srtKey);
@@ -358,10 +345,10 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         try {
             await this.subtitleService.parseSrt(srtPath);
         } catch (error) {
-            this.logger.error('[VideoLearningServiceImpl] failed to parse srt for cache', {
+            this.logger.error('重新解析字幕缓存失败', {
                 srtKey,
                 srtPath,
-                error
+                error,
             });
             return null;
         }
@@ -373,32 +360,40 @@ export class VideoLearningServiceImpl implements VideoLearningService {
     /**
      * 在单个任务结束后更新对应字幕的裁切状态。
      *
-     * @param result 刚结束的任务及其执行结果。
+     * 用户主动取消或应用退出引起的取消仅记 info 日志，不弹错误提示；
+     * 真实错误使用固定 toast id 合并，避免连续失败刷屏。
      */
     private async handleClipTaskFinished(result: LearningClipTaskResult): Promise<void> {
         const { task, error } = result;
         if (error !== undefined) {
-            this.logger.error('视频学习片段任务失败，已跳过', {
-                clipKey: task.clipKey,
-                srtKey: task.srtKey,
-                videoPath: task.videoPath,
-                error,
-            });
-            this.notifyClipTaskFailed(error);
+            if (isUserCancellation(error)) {
+                this.logger.info('clip task cancelled', {
+                    job: `clip:${task.clipKey}`,
+                    srtKey: task.srtKey,
+                    videoPath: task.videoPath,
+                });
+            } else {
+                this.logger.error('clip task failed', {
+                    job: `clip:${task.clipKey}`,
+                    clipKey: task.clipKey,
+                    srtKey: task.srtKey,
+                    videoPath: task.videoPath,
+                    error,
+                });
+                this.notifyClipTaskFailed(error);
+            }
         }
 
         const candidates = this.clipAnalysis.getCachedCandidates(task.srtKey);
         if (!candidates) {
-            this.clipStatusCache.delete(task.srtKey);
+            this.statusTracker.delete(task.srtKey);
             return;
         }
-        await this.computeStatusFromCandidates(task.videoPath, task.srtKey, candidates);
+        await this.statusTracker.computeStatusFromCandidates(task.videoPath, task.srtKey, candidates);
     }
 
     /**
-     * 通知渲染进程当前裁切任务失败。
-     *
-     * @param error 失败原因。
+     * 通知渲染进程当前裁切任务失败，使用固定 id 避免批量失败时 toast 叠满屏幕。
      */
     private notifyClipTaskFailed(error: unknown): void {
         const reason = error instanceof Error ? error.message?.trim() : '';
@@ -406,6 +401,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             ? `裁切任务失败，已跳过：${reason.length > 200 ? `${reason.slice(0, 200)}…` : reason}`
             : '裁切任务失败，已跳过';
         this.rendererGateway.fireAndForget('ui/show-toast', {
+            id: 'video-learning-clip-failed',
             message,
             variant: 'error',
             duration: 5000,
@@ -413,11 +409,18 @@ export class VideoLearningServiceImpl implements VideoLearningService {
     }
 
     /**
-     * 裁切视频片段并写入对象存储和本地索引。
+     * 裁切媒体片段并写入存储与本地索引。
+     *
+     * 耗时转码阶段不占用 `video-learning-sync` 锁，仅在落盘归档与写库阶段加锁，
+     * 保证重型转码不会阻塞导入、恢复或删除操作。
      *
      * @param task 待新增的片段任务。
+     * @param registerCancel 取消句柄注册回调。
      */
-    private async addLearningClip(task: LearningClipTask): Promise<void> {
+    private async addLearningClip(
+        task: LearningClipTask,
+        registerCancel: (cancel: () => void) => void,
+    ): Promise<void> {
         if (await this.clipInDb(task.clipKey)) {
             return;
         }
@@ -427,122 +430,115 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             throw new Error(ErrorConstants.CACHE_NOT_FOUND);
         }
 
-        const metaData = this.mapToMetaData(task.videoPath, srt, task.indexInSrt);
+        const { metaData, trimStart, trimEnd } = buildClipMetaAndRange(task.videoPath, srt, task.indexInSrt);
         const key = task.clipKey;
 
+        const isAudio = MediaUtil.isAudio(task.videoPath);
         const folder = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.TEMP);
-        const tempName = path.join(folder, key + '.mp4');
+        const tempName = path.join(folder, `${key}${isAudio ? '.mp3' : '.mp4'}`);
         /** 片段身份检索键，与 ffmpeg/存储日志共用同一个值。 */
         const job = `clip:${key}`;
 
         try {
-            const [trimStart, trimEnd] = this.mapTrimRange(srt, task.indexInSrt);
-            this.logger.info('clip trim started', { job, videoPath: task.videoPath, trimStart, trimEnd });
-            await this.ffmpegService.trimVideo(task.videoPath, trimStart, trimEnd, tempName, job);
-
-            await this.videoLearningOssService.putClip(key, tempName, metaData);
-            const meta = await this.videoLearningOssService.get(key);
-            if (!meta) {
-                throw new Error('上传学习片段后未找到片段元数据');
+            this.logger.info('clip trim started', { job, videoPath: task.videoPath, trimStart, trimEnd, isAudio });
+            if (isAudio) {
+                await this.ffmpegService.trimAudio(task.videoPath, trimStart, trimEnd, tempName, job, registerCancel);
+            } else {
+                await this.ffmpegService.trimVideo(task.videoPath, trimStart, trimEnd, tempName, job, registerCancel);
             }
-            await this.addToDb(meta);
-            this.logger.info('clip ready', { job, clipFile: meta.clip_file });
+
+            await concurrency.withMutex('video-learning-sync', async () => {
+                // 等待锁期间片段可能已被取消、删视频或由其他途径写入；写库前二次确认。
+                if (await this.clipInDb(key)) {
+                    return;
+                }
+                const meta = await this.videoLearningOssService.putClip(key, tempName, metaData);
+                await this.addToDb(meta);
+                this.logger.info('clip ready', { job, clipFile: meta.clip_file });
+            });
         } finally {
             await this.fileSystemGateway.removeFileIfExists(tempName);
         }
     }
 
     /**
-     * 计算目标字幕行及其上下文的裁切时间范围。
-     *
-     * @param srt 字幕内容。
-     * @param indexInSrt 目标字幕行序号。
-     * @returns 裁切开始和结束时间。
-     */
-    private mapTrimRange(srt: SrtCache, indexInSrt: number): [number, number] {
-        const { startTime, endTime } = buildClipContext(srt.sentences, indexInSrt);
-        return [startTime, endTime];
-    }
-
-    /**
-     * 生成片段上传所需的字幕和视频元数据。
-     *
-     * 字幕时间转换为相对片段起点的时间。
-     *
-     * @param videoPath 源视频绝对路径。
-     * @param srt 字幕内容。
-     * @param indexInSrt 目标字幕行序号。
-     * @returns 片段元数据。
-     */
-    private mapToMetaData(videoPath: string, srt: SrtCache, indexInSrt: number): ClipMeta {
-        const { clipLines } = buildClipContext(srt.sentences, indexInSrt);
-
-        return {
-            clip_file: '',
-            thumbnail_file: '',
-            tags: [],
-            video_name: videoPath,
-            created_at: Date.now(),
-            clip_content: clipLines
-        };
-    }
-
-    /**
-     * 删除片段的本地索引（含单词关联）和远端文件。
-     *
-     * @param key 片段键。
+     * 删除单个片段的本地索引（含单词关联）和磁盘文件。
      */
     public async deleteLearningClip(key: string): Promise<void> {
-        await this.videoLearningClipRepository.deleteClipWithWords(key);
-        await this.videoLearningOssService.delete(key);
+        await concurrency.withMutex('video-learning-sync', async () => {
+            await this.videoLearningClipRepository.deleteClipWithWords(key);
+            await this.videoLearningOssService.delete(key);
+            this.statusTracker.clear();
+        });
     }
 
     /**
      * 更新片段的“不喜欢”标记；不喜欢片段在列表中沉底且不参与随机推荐。
-     *
-     * @param key 片段键。
-     * @param disliked 是否不喜欢。
-     * @returns 是否更新成功。
      */
     public async setClipDisliked(key: string, disliked: boolean): Promise<boolean> {
         return await this.videoLearningClipRepository.setDisliked(key, Boolean(disliked));
     }
 
     /**
-     * 列出所有来源视频及其生成片段/命中生词汇总（按最近添加倒序）。
-     *
-     * @returns 来源视频聚合列表。
+     * 列出所有来源视频及其生成片段、命中生词与实际磁盘占用摘要（按最近添加倒序）。
      */
     public async listSourceVideos(): Promise<SourceVideoSummaryVO[]> {
-        return await this.videoLearningClipRepository.listSourceVideos();
+        const [rows, keysByVideo, wordVideoBasePath] = await Promise.all([
+            this.videoLearningClipRepository.listSourceVideos(),
+            this.videoLearningClipRepository.listClipKeysByVideoNames(),
+            this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.WORD_VIDEO),
+        ]);
+
+        if (rows.length === 0) {
+            return [];
+        }
+
+        return await mapWithConcurrency(rows, IO_CONCURRENCY_LIMIT, async (row) => {
+            const clipKeys = keysByVideo.get(row.videoName) ?? [];
+            const clipSizes = await mapWithConcurrency(clipKeys, IO_CONCURRENCY_LIMIT, async (key) => {
+                try {
+                    return await this.fileSystemGateway.getDirectorySizeIfExists(path.join(wordVideoBasePath, key));
+                } catch {
+                    return 0;
+                }
+            });
+            const totalBytes = clipSizes.reduce((sum, size) => sum + size, 0);
+            return {
+                ...row,
+                totalBytes,
+            };
+        });
     }
 
     /**
      * 批量删除指定来源视频的全部学习片段及磁盘文件，并标记该视频不再自动触发剪裁。
-     *
-     * @param videoName 源视频名称/路径。
-     * @returns 删除的片段数量。
      */
     public async deleteClipsByVideoName(videoName: string): Promise<number> {
-        const deletedKeys = await this.videoLearningClipRepository.deleteByVideoName(videoName);
-        if (deletedKeys.length === 0) {
-            return 0;
+        const cancelled = this.clipTaskQueue.cancelTasksByVideoPath(videoName);
+        for (const srtKey of cancelled.srtKeys) {
+            this.statusTracker.delete(srtKey);
         }
 
-        await Promise.all(
-            deletedKeys.map(async (key) => {
+        const deletedKeys = await concurrency.withMutex('video-learning-sync', async () => {
+            const keys = await this.videoLearningClipRepository.deleteByVideoName(videoName);
+            if (keys.length === 0) {
+                return [];
+            }
+
+            await mapWithConcurrency(keys, IO_CONCURRENCY_LIMIT, async (key) => {
                 try {
                     await this.videoLearningOssService.delete(key);
                 } catch (error) {
                     this.logger.error('批量删除远端片段文件失败', { key, videoName, error });
                 }
-            }),
-        );
-        this.clipStatusCache.clear();
+            });
+            this.statusTracker.clear();
+            return keys;
+        });
 
-        const nameToken = this.buildVideoNameToken(videoName);
-        if (nameToken) {
-            await this.recordAutoClipTriggeredTokens([nameToken]);
+        const pathToken = this.triggerRegistry.buildVideoPathToken(videoName);
+        if (pathToken) {
+            await this.triggerRegistry.recordTokens([pathToken]);
         }
 
         return deletedKeys.length;
@@ -550,194 +546,68 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
     /**
      * 当真实观看时长达到阈值时，保守地为视频触发一次自动生词剪裁。
-     *
-     * 行为说明：
-     * - 通过字幕键与视频文件名的持久化集合去重，同一视频仅自动触发一次；
-     * - 若该视频当前已有排队中的裁切任务或无待裁切候选片段，则直接跳过而不占用唯一触发名额；
-     * - 在启动队列前先写入持久化记录，防止中途反复触发。
-     *
-     * @param videoPath 视频绝对路径。
-     * @param srtKey 字幕缓存键。
-     * @param srtPath 可选字幕绝对路径。
-     * @returns 本次检查与触发结果。
      */
     public async tryAutoClipOnWatch(
         videoPath: string,
         srtKey: string,
         srtPath?: string,
     ): Promise<AutoClipOnWatchResult> {
-        const srtToken = this.buildSrtToken(srtKey);
-        const nameToken = this.buildVideoNameToken(videoPath);
-        const tokensToCheck = [srtToken, nameToken].filter(Boolean);
-
-        const existingTokens = await this.loadAutoClipTriggeredTokens();
-        if (tokensToCheck.some((token) => existingTokens.includes(token))) {
-            return { triggered: false, reason: 'already_triggered' };
-        }
-
         if (this.clipTaskQueue.getTasksBySrt(srtKey).length > 0) {
             return { triggered: false, reason: 'already_in_progress' };
         }
 
-        const srt = await this.ensureSrtCached(srtKey, srtPath);
-        if (!srt) {
-            return { triggered: false, reason: 'no_pending' };
-        }
+        const tokensToCheck = this.triggerRegistry.buildVideoTokens(videoPath, srtKey);
+        let loadedSrt: SrtCache | null = null;
+        let loadedCandidates: ClipCandidate[] = [];
 
-        const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
-        if (candidates.length === 0) {
-            return { triggered: false, reason: 'no_pending' };
-        }
-
-        const existingKeySet = await this.videoLearningClipRepository.findExistingKeys(
-            candidates.map((candidate) => candidate.clipKey),
-        );
-        const hasPending = candidates.some((candidate) => !existingKeySet.has(candidate.clipKey));
-        if (!hasPending) {
-            return { triggered: false, reason: 'no_pending' };
-        }
-
-        await this.recordAutoClipTriggeredTokens(tokensToCheck);
-        await this.autoClip(videoPath, srtKey, srtPath);
-        return { triggered: true, reason: 'started' };
-    }
-
-    /** 生成字幕级自动剪裁去重标识。 */
-    private buildSrtToken(srtKey: string): string {
-        const normalized = srtKey.trim();
-        return normalized ? `srt:${normalized}` : '';
-    }
-
-    /** 生成视频文件名级自动剪裁去重标识。 */
-    private buildVideoNameToken(videoPathOrName: string): string {
-        const normalized = path.basename(videoPathOrName.trim()).toLowerCase();
-        return normalized ? `name:${normalized}` : '';
-    }
-
-    /** 读取已自动触发过剪裁的视频标识列表。 */
-    private async loadAutoClipTriggeredTokens(): Promise<string[]> {
-        const raw = await this.sysConfRepository.getValue(AUTO_CLIP_TRIGGERED_CONF_KEY);
-        if (!raw) {
-            return [];
-        }
-        const parsed = JSON.parse(raw) as unknown;
-        if (!Array.isArray(parsed)) {
-            throw new Error(`系统配置 ${AUTO_CLIP_TRIGGERED_CONF_KEY} 格式无效`);
-        }
-        return parsed.filter((item): item is string => typeof item === 'string');
-    }
-
-    /** 互斥追加已自动触发或手动批量清除的视频标识，按 FIFO 上限裁剪。 */
-    private async recordAutoClipTriggeredTokens(tokens: string[]): Promise<void> {
-        const cleanTokens = tokens.map((token) => token.trim()).filter(Boolean);
-        if (cleanTokens.length === 0) {
-            return;
-        }
-        await concurrency.withMutex('video-learning-auto-clip-registry', async () => {
-            const current = await this.loadAutoClipTriggeredTokens();
-            const merged = [...current];
-            for (const token of cleanTokens) {
-                if (!merged.includes(token)) {
-                    merged.push(token);
-                }
+        const claimOutcome = await this.triggerRegistry.tryClaim(tokensToCheck, async () => {
+            if (this.clipTaskQueue.getTasksBySrt(srtKey).length > 0) {
+                return false;
             }
-            const trimmed = merged.slice(-AUTO_CLIP_TRIGGERED_MAX_ENTRIES);
-            await this.sysConfRepository.setValue(
-                AUTO_CLIP_TRIGGERED_CONF_KEY,
-                JSON.stringify(trimmed),
+            const srt = await this.ensureSrtCached(srtKey, srtPath);
+            if (!srt) {
+                return false;
+            }
+            const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
+            if (candidates.length === 0) {
+                return false;
+            }
+            const existingKeySet = await this.videoLearningClipRepository.findExistingKeys(
+                candidates.map((candidate) => candidate.clipKey),
             );
+            const hasPending = candidates.some((candidate) => !existingKeySet.has(candidate.clipKey));
+            if (!hasPending) {
+                return false;
+            }
+            loadedSrt = srt;
+            loadedCandidates = candidates;
+            return true;
         });
-    }
 
-    /**
-     * 将片段元数据转换为前端视图对象。
-     *
-     * 本地排队任务使用原视频和绝对字幕时间，远端片段使用片段文件和相对时间。
-     *
-     * @param clip 本地任务或远端片段元数据。
-     * @param vocabularyEntries 片段关联的词汇。
-     * @param disliked 是否已被标为不喜欢。
-     * @returns 视频学习片段视图对象。
-     */
-    private convertToVideoLearningClipVO(
-        clip: OssBaseMeta & ClipMeta & { sourceType: 'oss' | 'local' },
-        vocabularyEntries: ClipVocabularyEntry[],
-        disliked = false
-    ): VideoLearningClipVO {
-        const videoPath = clip.sourceType === 'local' ? clip.video_name :
-                        (clip.baseDir && clip.clip_file ? `${clip.baseDir}/${clip.clip_file}` : clip.video_name);
-
-        const clipBeginAt = clip.sourceType === 'local'
-            ? (clip as (typeof clip & { clipBeginAt?: number })).clipBeginAt ?? 0
-            : 0;
-
-        const processedClipContent = (clip.clip_content ?? []).map(item => ({
-            index: item.index,
-            start: clip.sourceType === 'local' ? (clipBeginAt + item.start) : item.start,
-            end: clip.sourceType === 'local' ? (clipBeginAt + item.end) : item.end,
-            contentEn: item.contentEn,
-            contentZh: item.contentZh,
-            isClip: item.isClip
-        }));
-        const normalizedVocabulary = this.normalizeVocabularyEntries(vocabularyEntries);
-
-        return {
-            key: clip.key,
-            sourceType: clip.sourceType,
-            videoName: clip.video_name,
-            videoPath: videoPath,
-            createdAt: clip.created_at,
-            disliked: Boolean(disliked),
-            clipContent: processedClipContent,
-            vocabulary: normalizedVocabulary
-        };
-    }
-
-    /**
-     * 规范化词汇及其命中词形。
-     *
-     * @param entries 原始词汇条目。
-     * @returns 去除空值并统一为小写的词汇条目。
-     */
-    private normalizeVocabularyEntries(entries: ClipVocabularyEntry[] | undefined | null): ClipVocabularyEntry[] {
-        if (!entries || entries.length === 0) {
-            return [];
+        if (claimOutcome === 'already_triggered') {
+            return { triggered: false, reason: 'already_triggered' };
+        }
+        if (claimOutcome === 'skipped' || !loadedSrt) {
+            return {
+                triggered: false,
+                reason: this.clipTaskQueue.getTasksBySrt(srtKey).length > 0
+                    ? 'already_in_progress'
+                    : 'no_pending',
+            };
         }
 
-        return entries
-            .map((entry) => {
-                const word = typeof entry.word === 'string' ? entry.word.toLowerCase().trim() : '';
-                if (!word) {
-                    return null;
-                }
-                const matchedForms = new Set<string>();
-                (entry.matchedForms || []).forEach((form) => {
-                    const normalizedForm = typeof form === 'string' ? form.toLowerCase().trim() : '';
-                    if (normalizedForm) {
-                        matchedForms.add(normalizedForm);
-                    }
-                });
-                if (!matchedForms.size) {
-                    matchedForms.add(word);
-                }
-                return {
-                    word,
-                    matchedForms: Array.from(matchedForms)
-                };
-            })
-            .filter((entry): entry is ClipVocabularyEntry => entry !== null);
+        await this.enqueueCandidates(videoPath, srtKey, loadedSrt, srtPath, loadedCandidates);
+        return { triggered: true, reason: 'started' };
     }
 
     /**
      * 基于片段字幕与基础词列表，生成播放器高亮所需的词形映射。
      *
-     * @param lines 片段字幕行。
-     * @param baseWords 片段关联的基础词。
-     * @returns 词汇映射结果。
+     * 使用 `includeMastered: true` 确保已掌握标签页中的例句同样能高亮变体词形。
      */
     private async buildVocabularyEntriesFromLines(
         lines: ClipSrtLine[] | undefined | null,
-        baseWords: string[]
+        baseWords: string[],
     ): Promise<ClipVocabularyEntry[]> {
         if (!lines || lines.length === 0) {
             return [];
@@ -747,8 +617,8 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             new Set(
                 baseWords
                     .map((word) => (typeof word === 'string' ? word.toLowerCase().trim() : ''))
-                    .filter((word): word is string => !!word)
-            )
+                    .filter((word): word is string => Boolean(word)),
+            ),
         );
 
         if (normalizedBaseWords.length === 0) {
@@ -763,11 +633,11 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         if (englishLines.length === 0) {
             return normalizedBaseWords.map((word) => ({
                 word,
-                matchedForms: [word]
+                matchedForms: [word],
             }));
         }
 
-        const matchResults = await this.wordMatchService.matchWordsInTexts(englishLines);
+        const matchResults = await this.wordMatchService.matchWordsInTexts(englishLines, { includeMastered: true });
         const entryMap = new Map<string, Set<string>>();
 
         matchResults.forEach((matches) => {
@@ -794,63 +664,21 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
         return Array.from(entryMap.entries()).map(([word, matchedForms]) => ({
             word,
-            matchedForms: Array.from(matchedForms)
+            matchedForms: Array.from(matchedForms),
         }));
     }
 
     /**
      * 为单个片段生成词汇高亮映射。
-     *
-     * @param lines 片段字幕行。
-     * @param words 片段关联的基础词。
-     * @returns 词汇映射结果。
      */
     public async resolveClipVocabulary(lines: ClipSrtLine[], words: string[]): Promise<ClipVocabularyEntry[]> {
         return await this.buildVocabularyEntriesFromLines(lines, words);
     }
 
     /**
-     * 将任务中的命中单词转换为基础词汇条目。
-     *
-     * @param baseWords 任务命中的单词。
-     * @returns 去重并统一为小写的词汇条目。
-     */
-    private buildVocabularyEntriesFromMatchedWords(baseWords: string[] | undefined | null): ClipVocabularyEntry[] {
-        if (!baseWords || baseWords.length === 0) {
-            return [];
-        }
-
-        const normalizedBaseWords = Array.from(
-            new Set(
-                baseWords
-                    .map((word) => (typeof word === 'string' ? word.toLowerCase().trim() : ''))
-                    .filter((word): word is string => !!word)
-            )
-        );
-
-        return normalizedBaseWords.map((word) => ({
-            word,
-            matchedForms: [word],
-        }));
-    }
-
-    /**
-     * 批量读取片段关联的单词。
-     *
-     * @param keys 片段键列表。
-     * @returns 以片段键索引的单词列表。
-     */
-    private async getClipWordsMap(keys: string[]): Promise<Map<string, string[]>> {
-        return await this.videoLearningClipWordRepository.getWordsMapByClipKeys(keys);
-    }
-
-    /**
      * 分页查询已完成和正在裁切的学习片段。
      *
      * 正在裁切的任务排在已完成片段之前，并与数据库结果共用分页区间。
-     *
-     * @param query 查询词和分页参数。
-     * @returns 学习片段分页结果。
      */
     public async search({ word, page, pageSize }: SimpleClipQuery): Promise<VideoLearningClipPage> {
         const normalizedPageSize = Math.min(Math.max(pageSize ?? 12, 1), 100);
@@ -858,24 +686,19 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         const offset = (normalizedPage - 1) * normalizedPageSize;
         const searchWord = StrUtil.isNotBlank(word) ? word.trim().toLowerCase() : '';
 
-        let dbClipKeys: string[] | undefined;
+        const dbTotal = await this.videoLearningClipRepository.count(
+            searchWord ? { word: searchWord } : {},
+        );
 
-        if (StrUtil.isNotBlank(searchWord)) {
-            dbClipKeys = await this.videoLearningClipWordRepository.findClipKeysByWord(searchWord);
-        }
-        const dbTotal = await this.videoLearningClipRepository.count({ keys: dbClipKeys });
-
-        const inProgressTasks = this.clipTaskQueue.getTasks()
-            .filter((task) => {
-                if (!searchWord) {
-                    return true;
-                }
-                return task.matchedWords.some(matched => matched.toLowerCase() === searchWord);
-            });
+        const inProgressTasks = this.clipTaskQueue.getTasks().filter((task) => {
+            if (!searchWord) {
+                return true;
+            }
+            return task.matchedWords.some((matched) => matched.toLowerCase() === searchWord);
+        });
 
         const start = offset;
         const end = offset + normalizedPageSize;
-
         const inProgressCount = inProgressTasks.length;
 
         const paginatedInProgress: VideoLearningClipVO[] = [];
@@ -890,9 +713,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                         continue;
                     }
 
-                    const metaData = this.mapToMetaData(task.videoPath, srt, task.indexInSrt);
-                    const [clipBeginAt] = this.mapTrimRange(srt, task.indexInSrt);
-
+                    const { metaData, trimStart } = buildClipMetaAndRange(task.videoPath, srt, task.indexInSrt);
                     const clipEntry = {
                         ...metaData,
                         key: task.clipKey,
@@ -901,11 +722,11 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                         clip_file: task.videoPath,
                         thumbnail_file: '',
                         baseDir: '',
-                        clipBeginAt
-                    } as unknown as OssBaseMeta & ClipMeta & { sourceType: 'local' };
+                        clipBeginAt: trimStart,
+                    } as OssBaseMeta & ClipMeta & { sourceType: 'local'; clipBeginAt: number };
 
-                    const vocabulary = this.buildVocabularyEntriesFromMatchedWords(task.matchedWords);
-                    paginatedInProgress.push(this.convertToVideoLearningClipVO(clipEntry, vocabulary));
+                    const vocabulary = buildVocabularyEntriesFromMatchedWords(task.matchedWords);
+                    paginatedInProgress.push(convertToVideoLearningClipVO(clipEntry, vocabulary));
                 } catch (error) {
                     this.logger.error('failed to process in-progress task', { error });
                 }
@@ -917,33 +738,38 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
         let completedVOs: VideoLearningClipVO[] = [];
         if (dbLimit > 0) {
-            const lines: VideoLearningClip[] = await this.videoLearningClipRepository.listPage({
-                keys: dbClipKeys,
+            const lines: VideoLearningClipRecord[] = await this.videoLearningClipRepository.listPage({
+                word: searchWord || undefined,
                 offset: dbOffset,
                 limit: dbLimit,
             });
 
             if (lines.length > 0) {
                 const dislikedByKey = new Map(lines.map((line) => [line.key, Boolean(line.disliked)]));
-                const ossMetas = await Promise.all(
-                    lines.map((line) => this.videoLearningOssService.get(line.key))
+                const ossMetas = await mapWithConcurrency(
+                    lines,
+                    IO_CONCURRENCY_LIMIT,
+                    async (line) => {
+                        try {
+                            return await this.videoLearningOssService.get(line.key);
+                        } catch (error) {
+                            this.logger.error('读取片段元数据失败，已跳过', { key: line.key, error });
+                            return null;
+                        }
+                    },
                 );
                 const completedClips = ossMetas.filter((m): m is OssBaseMeta & ClipMeta => m !== null);
-                const completedWithSourceType = completedClips.map(clip => ({
-                    ...clip,
-                    sourceType: 'oss' as const
-                }));
-                const wordMap = await this.getClipWordsMap(completedWithSourceType.map(clip => clip.key));
-                completedVOs = await Promise.all(
-                    completedWithSourceType.map(async (clip) => {
-                        const vocabulary = this.buildVocabularyEntriesFromMatchedWords(wordMap.get(clip.key) ?? []);
-                        return this.convertToVideoLearningClipVO(
-                            clip,
-                            vocabulary,
-                            dislikedByKey.get(clip.key) ?? false,
-                        );
-                    })
+                const wordMap = await this.videoLearningClipWordRepository.getWordsMapByClipKeys(
+                    completedClips.map((clip) => clip.key),
                 );
+                completedVOs = completedClips.map((clip) => {
+                    const vocabulary = buildVocabularyEntriesFromMatchedWords(wordMap.get(clip.key) ?? []);
+                    return convertToVideoLearningClipVO(
+                        { ...clip, sourceType: 'oss' as const },
+                        vocabulary,
+                        dislikedByKey.get(clip.key) ?? false,
+                    );
+                });
             }
         }
 
@@ -951,48 +777,47 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             items: [...paginatedInProgress, ...completedVOs],
             total: inProgressCount + dbTotal,
             page: normalizedPage,
-            pageSize: normalizedPageSize
+            pageSize: normalizedPageSize,
         };
     }
 
     /**
-     * 将远端片段元数据及其命中单词写入本地数据库。
-     *
-     * @param metaData 远端片段元数据。
+     * 将已归档片段元数据及其命中单词写入本地数据库（含已掌握词以保留统计关联）。
      */
-    private async addToDb(metaData: ClipMeta & OssBaseMeta) {
+    private async addToDb(metaData: ClipMeta & OssBaseMeta): Promise<void> {
         const srtLines = metaData.clip_content ?? [];
-        const srtContext = srtLines.filter(e => !e.isClip).map(e => e.contentEn).join('\n');
-        const srtClip = srtLines.filter(e => e.isClip).map(e => e.contentEn).join('\n');
+        const srtContext = srtLines.filter((e) => !e.isClip).map((e) => e.contentEn).join('\n');
+        const srtClip = srtLines.filter((e) => e.isClip).map((e) => e.contentEn).join('\n');
+        const createdAtUtc = resolveClipCreatedAtUtc(metaData.created_at);
+        const nowUtc = TimeUtil.timeUtc();
 
-        const clip: InsertVideoLearningClip = {
+        const clip: NewVideoLearningClip = {
             key: metaData.key,
             video_name: metaData.video_name,
             srt_clip: srtClip,
             srt_context: srtContext,
-            created_at: TimeUtil.timeUtc(),
-            updated_at: TimeUtil.timeUtc()
+            created_at: createdAtUtc,
+            updated_at: nowUtc,
         };
 
-        // 使用目标字幕重新计算片段关联词。
-        const wordRelations: InsertVideoLearningClipWord[] = [];
+        const wordRelations: NewVideoLearningClipWord[] = [];
         if (StrUtil.isNotBlank(srtClip)) {
-            const matches = await this.wordMatchService.matchWordsInText(srtClip);
+            const matches = await this.wordMatchService.matchWordsInText(srtClip, { includeMastered: true });
             const uniqueWords = Array.from(
-              new Set(
-                matches
-                  .map(m => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
-                  .filter(Boolean)
-              )
+                new Set(
+                    matches
+                        .map((m) => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
+                        .filter(Boolean),
+                ),
             );
 
-            if (uniqueWords.length > 0) {
-                wordRelations.push(...uniqueWords.map(word => ({
+            for (const word of uniqueWords) {
+                wordRelations.push({
                     clip_key: metaData.key,
                     word,
-                    created_at: TimeUtil.timeUtc(),
-                    updated_at: TimeUtil.timeUtc()
-                })));
+                    created_at: createdAtUtc,
+                    updated_at: nowUtc,
+                });
             }
         }
         await this.videoLearningClipRepository.saveClipWithWords(clip, wordRelations);
@@ -1000,70 +825,86 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
     /**
      * 检查片段是否已写入本地数据库。
-     *
-     * @param key 片段键。
-     * @returns 片段存在时返回 true。
      */
-    private async clipInDb(key: string) {
+    private async clipInDb(key: string): Promise<boolean> {
         return await this.videoLearningClipRepository.exists(key);
     }
 
     /**
-     * 使用 OSS 中的片段完整重建本地索引。
+     * 使用本地存储目录中的片段完整重建本地索引。
      *
-     * 同步与裁切任务共用互斥锁，避免重建索引时并发写入。
+     * 行为说明：
+     * - 保留 metadata.json 中的原始 `created_at` 与数据库既有的 `disliked` 状态；
+     * - 使用 `includeMastered: true` 匹配词表，避免已掌握单词在同步后丢失片段关联；
+     * - 与写库/删除操作共用互斥锁，并发读取磁盘元数据并跳过损坏条目。
      */
-    public async syncFromOss() {
+    public async syncFromOss(): Promise<void> {
+        await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.WORD_VIDEO);
         await concurrency.withMutex('video-learning-sync', async () => {
             const dislikedKeys = await this.videoLearningClipRepository.findAllDislikedKeys();
             const keys = await this.videoLearningOssService.list();
-            const clips: InsertVideoLearningClip[] = [];
-            const wordRelations: InsertVideoLearningClipWord[] = [];
-            for (const key of keys) {
-                const clip = await this.videoLearningOssService.get(key);
+            const fetchedClips = await mapWithConcurrency(
+                keys,
+                IO_CONCURRENCY_LIMIT,
+                async (key) => {
+                    try {
+                        return await this.videoLearningOssService.get(key);
+                    } catch (error) {
+                        this.logger.error('同步片段时读取元数据失败，已跳过', { key, error });
+                        return null;
+                    }
+                },
+            );
+
+            const clips: NewVideoLearningClip[] = [];
+            const wordRelations: NewVideoLearningClipWord[] = [];
+            const nowUtc = TimeUtil.timeUtc();
+
+            for (const clip of fetchedClips) {
                 if (!clip) {
                     continue;
                 }
                 const srtLines = clip.clip_content ?? [];
-                const srtContext = srtLines.filter(e => !e.isClip).map(e => e.contentEn).join('\n');
-                const srtClip = srtLines.filter(e => e.isClip).map(e => e.contentEn).join('\n');
+                const srtContext = srtLines.filter((e) => !e.isClip).map((e) => e.contentEn).join('\n');
+                const srtClip = srtLines.filter((e) => e.isClip).map((e) => e.contentEn).join('\n');
+                const createdAtUtc = resolveClipCreatedAtUtc(clip.created_at);
+
                 clips.push({
                     key: clip.key,
                     video_name: clip.video_name,
                     srt_clip: srtClip,
                     srt_context: srtContext,
                     disliked: dislikedKeys.has(clip.key),
-                    created_at: TimeUtil.timeUtc(),
-                    updated_at: TimeUtil.timeUtc(),
+                    created_at: createdAtUtc,
+                    updated_at: nowUtc,
                 });
 
                 if (StrUtil.isNotBlank(srtClip)) {
-                    const matches = await this.wordMatchService.matchWordsInText(srtClip);
+                    const matches = await this.wordMatchService.matchWordsInText(srtClip, { includeMastered: true });
                     const uniqueWords = Array.from(
                         new Set(
                             matches
-                                .map(m => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
-                                .filter(Boolean)
-                        )
+                                .map((m) => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
+                                .filter(Boolean),
+                        ),
                     );
                     for (const word of uniqueWords) {
                         wordRelations.push({
                             clip_key: clip.key,
                             word,
-                            created_at: TimeUtil.timeUtc(),
-                            updated_at: TimeUtil.timeUtc(),
+                            created_at: createdAtUtc,
+                            updated_at: nowUtc,
                         });
                     }
                 }
             }
             await this.videoLearningClipRepository.replaceAll(clips, wordRelations);
+            this.statusTracker.clear();
         });
     }
 
     /**
      * 统计每个单词关联的学习片段数量与最近一次被添加视频的时间。
-     *
-     * @returns 以单词索引的片段统计（数量 + 最近添加视频时间）。
      */
     public async getWordClipStats(): Promise<Record<string, WordClipStats>> {
         return await this.videoLearningClipWordRepository.statsGroupedByWord();
@@ -1071,58 +912,47 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
     /**
      * 清除字幕分析与状态缓存。
-     *
-     * 已经发出的分析请求不会被强制中断，但其结果会被丢弃。
      */
     public invalidateClipAnalysisCache(): void {
         this.clipAnalysis.clear();
-        this.clipStatusCache.clear();
+        this.statusTracker.clear();
     }
 
     /**
      * 检测并返回指定字幕的学习片段状态。
-     *
-     * 优先使用已缓存的状态和候选片段；没有分析结果且没有运行中的分析任务时，
-     * 重新拉起共享分析（词表变化会清空分析缓存但不重启分析），
-     * 并在后台完成后计算并推送最新片段状态。
-     *
-     * @param videoPath 视频路径，用于状态通知。
-     * @param srtKey 字幕缓存键。
-     * @param srtPath 可选字幕路径，用于缓存缺失时补充加载。
-     * @returns 当前片段状态快照。
      */
-    public async detectClipStatus(videoPath: string, srtKey: string, srtPath?: string): Promise<VideoLearningClipStatusVO> {
+    public async detectClipStatus(
+        videoPath: string,
+        srtKey: string,
+        srtPath?: string,
+    ): Promise<VideoLearningClipStatusVO> {
         const srt = await this.ensureSrtCached(srtKey, srtPath);
         if (!srt) {
             throw new Error(ErrorConstants.CACHE_NOT_FOUND);
         }
 
-        const cachedStatus = this.clipStatusCache.get(srtKey);
-        if (cachedStatus && cachedStatus.status !== 'analyzing') {
-            return this.ensureSeq(srtKey, cachedStatus);
+        const cachedStatus = this.statusTracker.getCachedStableStatus(srtKey);
+        if (cachedStatus) {
+            return cachedStatus;
         }
 
         const cachedCandidates = this.clipAnalysis.getCachedCandidates(srtKey);
         if (cachedCandidates) {
-            return await this.computeStatusFromCandidates(videoPath, srtKey, cachedCandidates);
+            return await this.statusTracker.computeStatusFromCandidates(videoPath, srtKey, cachedCandidates);
         }
 
         const cachedProgress = this.clipAnalysis.getCachedProgress(srtKey);
         if (cachedProgress === 100) {
             const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
-            return await this.computeStatusFromCandidates(videoPath, srtKey, candidates);
+            return await this.statusTracker.computeStatusFromCandidates(videoPath, srtKey, candidates);
         }
 
-        // 词表变化会清空分析缓存，但不会重新拉起分析；
-        // 检测时发现没有运行中的分析任务就补上，否则状态会永远停在“分析中 0%”，
-        // 直到用户切换页面触发重新匹配才能看到结果。
-        // analyze 内部会同步登记运行任务，轮询重入不会重复启动。
         if (!this.clipAnalysis.isRunning(srtKey)) {
             void this.clipAnalysis.collectCandidates(
                 srtKey,
                 srt,
                 async (analysisProgress) => {
-                    await this.notifyClipStatus(
+                    await this.statusTracker.notifyClipStatus(
                         videoPath,
                         srtKey,
                         'analyzing',
@@ -1131,13 +961,12 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                         undefined,
                         analysisProgress,
                     );
-                }
+                },
             )
                 .then(async (candidates) => {
-                    await this.computeStatusFromCandidates(videoPath, srtKey, candidates);
+                    await this.statusTracker.computeStatusFromCandidates(videoPath, srtKey, candidates);
                 })
                 .catch((error) => {
-                    // 被其它字幕的分析取代（REPLACED）属正常轮转，其余错误记日志等待下次轮询重试。
                     this.logger.error('重新拉起字幕生词分析失败', { srtKey, error });
                 });
         }
@@ -1145,195 +974,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         const progress = this.clipAnalysis.getProgress(srtKey)
             ?? cachedProgress
             ?? 0;
-        await this.notifyClipStatus(videoPath, srtKey, 'analyzing', undefined, undefined, undefined, progress);
-        return this.ensureSeq(srtKey, { status: 'analyzing', analyzingProgress: progress });
-    }
-
-    /**
-     * 为没有序列号的状态补充当前序号。
-     *
-     * @param srtKey 字幕缓存键。
-     * @param status 当前状态。
-     * @returns 带有序列号的状态。
-     */
-    private ensureSeq(srtKey: string, status: VideoLearningClipStatusVO): VideoLearningClipStatusVO {
-        if (status.seq !== undefined) {
-            return status;
-        }
-        const nextSeq = this.clipStatusSeq.get(srtKey) ?? 1;
-        this.clipStatusSeq.set(srtKey, nextSeq);
-        return { ...status, seq: nextSeq };
-    }
-
-    /**
-     * 根据候选片段、当前任务队列和数据库记录计算指定字幕的裁切状态。
-     *
-     * @param videoPath 源视频绝对路径。
-     * @param srtKey 字幕缓存键。
-     * @param candidates 已完成分析的候选片段。
-     * @returns 最新裁切状态；任务失败但仍未入库的片段会重新显示为待处理。
-     */
-    private async computeStatusFromCandidates(
-        videoPath: string,
-        srtKey: string,
-        candidates: ClipCandidate[]
-    ): Promise<VideoLearningClipStatusVO> {
-        if (candidates.length === 0) {
-            await this.notifyClipStatus(videoPath, srtKey, 'completed', 0, 0, 0, 100);
-            return { status: 'completed' };
-        }
-
-        const candidateKeys = candidates.map((candidate) => candidate.clipKey);
-
-        const existingKeySet = await this.videoLearningClipRepository.findExistingKeys(candidateKeys);
-        const queueSnapshot = this.clipTaskQueue.getTasksBySrt(srtKey);
-        const inQueueKeySet = new Set(queueSnapshot.map((task) => task.clipKey));
-
-        let pendingCount = 0;
-        let inProgressCount = 0;
-        let completedCount = 0;
-
-        for (const candidate of candidates) {
-            if (inQueueKeySet.has(candidate.clipKey)) {
-                inProgressCount++;
-            } else if (existingKeySet.has(candidate.clipKey)) {
-                completedCount++;
-            } else {
-                pendingCount++;
-            }
-        }
-
-        let status: 'pending' | 'in_progress' | 'completed' = 'completed';
-        if (inProgressCount > 0) {
-            status = 'in_progress';
-        } else if (pendingCount > 0) {
-            status = 'pending';
-        }
-
-        this.logger.debug('clip status computed', {
-            srtKey,
-            status,
-            pendingCount,
-            inProgressCount,
-            completedCount,
-            candidates: candidates.length,
-        });
-
-        await this.notifyClipStatus(
-            videoPath,
-            srtKey,
-            status,
-            pendingCount || undefined,
-            inProgressCount || undefined,
-            completedCount || undefined,
-            status === 'completed' ? 100 : undefined,
-        );
-
-        return {
-            status,
-            pendingCount: pendingCount || undefined,
-            inProgressCount: inProgressCount || undefined,
-            completedCount: completedCount || undefined,
-            seq: this.clipStatusSeq.get(srtKey),
-        };
-    }
-
-    /**
-     * 缓存并通知字幕的最新裁切状态。
-     *
-     * 状态内容没有变化时只保留缓存，不重复通知渲染进程。
-     *
-     * @param videoPath 视频路径。
-     * @param srtKey 字幕缓存键。
-     * @param status 当前状态。
-     * @param pendingCount 待裁切数量。
-     * @param inProgressCount 正在裁切数量。
-     * @param completedCount 已完成数量。
-     * @param analyzingProgress 分析进度百分比。
-     */
-    private async notifyClipStatus(
-        videoPath: string,
-        srtKey: string,
-        status: 'pending' | 'in_progress' | 'completed' | 'analyzing',
-        pendingCount?: number,
-        inProgressCount?: number,
-        completedCount?: number,
-        analyzingProgress?: number
-    ): Promise<void> {
-        try {
-            this.logger.debug('clip status notify', {
-                videoPath,
-                srtKey,
-                status,
-                pendingCount: pendingCount ?? null,
-                inProgressCount: inProgressCount ?? null,
-                completedCount: completedCount ?? null,
-                analyzingProgress: analyzingProgress ?? null,
-            });
-
-            let message = '';
-            if (status === 'pending') {
-                message = `发现 ${pendingCount ?? 0} 个需要裁切的学习片段`;
-            } else if (status === 'in_progress') {
-                message = `正在裁切 ${inProgressCount ?? 0} 个学习片段`;
-            } else if (status === 'analyzing') {
-                message = `正在分析视频内容 (${analyzingProgress ?? 0}%)`;
-            } else {
-                message = '所有学习片段已裁切完成';
-            }
-
-            const cachePayload: VideoLearningClipStatusVO = {
-                status,
-            };
-
-            if (typeof pendingCount === 'number') {
-                cachePayload.pendingCount = pendingCount;
-            }
-            if (typeof inProgressCount === 'number') {
-                cachePayload.inProgressCount = inProgressCount;
-            }
-            if (typeof completedCount === 'number') {
-                cachePayload.completedCount = completedCount;
-            }
-            if (typeof analyzingProgress === 'number') {
-                cachePayload.analyzingProgress = analyzingProgress;
-            }
-
-            const cacheKey = srtKey;
-            const prev = this.clipStatusCache.get(cacheKey);
-            const sameStatus =
-                prev?.status === cachePayload.status &&
-                prev?.pendingCount === cachePayload.pendingCount &&
-                prev?.inProgressCount === cachePayload.inProgressCount &&
-                prev?.completedCount === cachePayload.completedCount &&
-                prev?.analyzingProgress === cachePayload.analyzingProgress;
-
-            const nextSeq = sameStatus ? (prev?.seq ?? 0) : (this.clipStatusSeq.get(cacheKey) ?? prev?.seq ?? 0) + 1;
-            this.clipStatusSeq.set(cacheKey, nextSeq);
-            cachePayload.seq = nextSeq;
-            this.clipStatusCache.set(cacheKey, cachePayload);
-
-            if (!sameStatus) {
-                await this.rendererGateway.call('video-learning/clip-status-update', {
-                    videoPath,
-                    srtKey,
-                    status,
-                    pendingCount,
-                    inProgressCount,
-                    completedCount,
-                    message,
-                    analyzingProgress,
-                    seq: nextSeq
-                });
-            }
-        } catch (error) {
-            this.logger.error('failed to notify clip status', { error });
-        }
+        await this.statusTracker.notifyClipStatus(videoPath, srtKey, 'analyzing', undefined, undefined, undefined, progress);
+        return this.statusTracker.ensureSeq(srtKey, { status: 'analyzing', analyzingProgress: progress });
     }
 }
-
-/** 持久化已自动触发过剪裁（或用户显式删除过）的视频标识列表配置键。 */
-const AUTO_CLIP_TRIGGERED_CONF_KEY = 'videoLearning.autoClipTriggeredKeys';
-
-/** 持久化记录上限，按先进先出顺序裁剪，避免无限膨胀。 */
-const AUTO_CLIP_TRIGGERED_MAX_ENTRIES = 2000;

@@ -62,6 +62,36 @@ export default abstract class AbstractOssServiceImpl<T> implements OssService<T>
         }
     }
 
+    /**
+     * 将临时文件零拷贝移入目标片段目录；仅跨文件系统挂载点（EXDEV）时退回复制并清理源文件。
+     *
+     * @param key 片段 key。
+     * @param fileName 目标文件名。
+     * @param sourcePath 临时源文件绝对路径。
+     */
+    protected async moveFileIntoClip(key: string, fileName: string, sourcePath: string): Promise<void> {
+        const clipDir = path.join(await this.getBasePath(), key);
+        const targetPath = path.join(clipDir, fileName);
+        try {
+            await this.fileSystemGateway.ensureDirectory(clipDir);
+            try {
+                await this.fileSystemGateway.moveFile(sourcePath, targetPath);
+            } catch (error) {
+                const code = error instanceof Error && 'code' in error
+                    ? (error as NodeJS.ErrnoException).code
+                    : undefined;
+                if (code !== 'EXDEV') {
+                    throw error;
+                }
+                await this.fileSystemGateway.copyFile(sourcePath, targetPath);
+                await this.fileSystemGateway.removeFileIfExists(sourcePath);
+            }
+        } catch (error) {
+            this.logger.error('failed to move file into clip', { fileName, error });
+            throw error;
+        }
+    }
+
     public async delete(key: string) {
         const clipDir = path.join(await this.getBasePath(), key);
         try {
@@ -96,7 +126,7 @@ export default abstract class AbstractOssServiceImpl<T> implements OssService<T>
                 throw new Error(`片段目录缺少元数据文件：${metadataPath}`);
             }
 
-            const metadataText = await this.fileSystemGateway.readTextFile(metadataPath);
+            const metadataText = await this.fileSystemGateway.readUtf8File(metadataPath);
             let rawMetadata: Record<string, unknown>;
             try {
                 rawMetadata = JSON.parse(metadataText) as Record<string, unknown>;
@@ -127,6 +157,17 @@ export default abstract class AbstractOssServiceImpl<T> implements OssService<T>
      * @param newMetadata 需要合并的新元数据。
      */
     public async updateMetadata(key: string, newMetadata: Partial<T>): Promise<void> {
+        await this.saveMetadata(key, newMetadata);
+    }
+
+    /**
+     * 原子更新并返回最新合并后的完整元数据。
+     *
+     * @param key 片段 key。
+     * @param newMetadata 需要合并的新元数据。
+     * @returns 校验并落盘后的完整元数据。
+     */
+    protected async saveMetadata(key: string, newMetadata: Partial<T>): Promise<OssBaseMeta & T> {
         const clipDir = path.join(await this.getBasePath(), key);
         const metadataPath = path.join(clipDir, this.METADATA_FILE);
         const tempMetadataPath = `${metadataPath}.tmp`;
@@ -134,7 +175,7 @@ export default abstract class AbstractOssServiceImpl<T> implements OssService<T>
             await this.fileSystemGateway.ensureDirectory(clipDir);
             const existingMetadata = await this.fileSystemGateway.pathIsMissing(metadataPath)
                 ? {}
-                : JSON.parse(await this.fileSystemGateway.readTextFile(metadataPath));
+                : JSON.parse(await this.fileSystemGateway.readUtf8File(metadataPath));
             const updatedMetadata = {
                 ...existingMetadata,
                 version: this.getVersion(),
@@ -147,6 +188,7 @@ export default abstract class AbstractOssServiceImpl<T> implements OssService<T>
             }
             await this.fileSystemGateway.writeTextFile(tempMetadataPath, JSON.stringify(updatedMetadata, null, 2));
             await this.fileSystemGateway.moveFile(tempMetadataPath, metadataPath);
+            return updatedMetadata;
         } catch (error) {
             try {
                 await this.fileSystemGateway.removeFileIfExists(tempMetadataPath);

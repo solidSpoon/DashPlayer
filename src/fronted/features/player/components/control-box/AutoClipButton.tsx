@@ -8,20 +8,17 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fron
 import useFile from '@/fronted/features/file-browser/fileStore';
 import useSetting from '@/fronted/features/settings/settingsStore';
 import { cn } from '@/fronted/lib/utils';
-import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
+import type { GlobalVideoLearningClipQueueStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
 import { useVocabularyState } from '@/fronted/features/player/vocabularyStore';
-import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
+import {
+  CLIP_STATUS_SWR_PREFIX,
+  type ClipStatusState,
+} from '@/fronted/features/video-learning/videoLearningEvents';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('AutoClipButton');
-
-type ClipStatus = 'pending' | 'in_progress' | 'completed' | 'analyzing';
-
-interface ClipStatusState extends VideoLearningClipStatusVO {
-  message?: string;
-}
 
 interface AutoClipButtonProps {
   className?: string;
@@ -67,7 +64,7 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   // 使用 SWR 获取当前视频裁切状态
   const { data: clipStatus, mutate: mutateClipStatus } = useSWR<ClipStatusState>(
     videoPath && srtHash && subtitlePath
-      ? ['video-learning/detect-clip-status', videoPath, srtHash, subtitlePath]
+      ? [CLIP_STATUS_SWR_PREFIX, videoPath, srtHash, subtitlePath]
       : null,
     async ([, videoPathParam, srtHashParam, subtitlePathParam]: [string, string, string, string]) => {
       const result = await videoLearningApi.getClipStatus(
@@ -110,59 +107,6 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
     }
     void mutateClipStatus();
   }, [vocabularyVersion, canQuery, mutateClipStatus]);
-
-  /**
-   * 监听当前字幕对应的后端状态推送。
-   */
-  useEffect(() => {
-    const unregister = registerRendererApi(
-      'video-learning/clip-status-update',
-      (params: {
-        videoPath: string;
-        srtKey: string;
-        status: ClipStatus;
-        pendingCount?: number;
-        inProgressCount?: number;
-        completedCount?: number;
-        message?: string;
-        analyzingProgress?: number;
-        seq?: number;
-      }) => {
-        if (params.srtKey === srtHash) {
-          const applyUpdate = (prev: ClipStatusState | undefined): ClipStatusState | undefined => {
-            if (prev?.seq !== undefined && params.seq !== undefined && params.seq <= prev.seq) {
-              return prev;
-            }
-
-            const isAnalyzing = params.status === 'analyzing';
-            const analyzingProgress = isAnalyzing
-              ? params.analyzingProgress ?? prev?.analyzingProgress ?? 0
-              : params.analyzingProgress;
-
-            return {
-              status: params.status,
-              pendingCount:
-                params.status === 'pending'
-                  ? params.pendingCount ?? 0
-                  : params.pendingCount,
-              inProgressCount:
-                params.status === 'in_progress'
-                  ? params.inProgressCount ?? 0
-                  : params.inProgressCount,
-              completedCount: params.completedCount,
-              message: params.message,
-              analyzingProgress,
-              seq: params.seq ?? prev?.seq,
-            };
-          };
-
-          // 单一真相源：SWR cache。push 直接写回 cache，避免“切回复用旧 0%”问题。
-          void mutateClipStatus((prev) => applyUpdate(prev), { revalidate: false });
-        }
-      }
-    );
-    return () => unregister();
-  }, [srtHash, mutateClipStatus]);
 
   const pendingCount = clipStatus?.pendingCount ?? 0;
   const inProgressCount = clipStatus?.inProgressCount ?? 0;
@@ -217,9 +161,9 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
       try {
         toast(t('autoClip.cancelling'), { icon: '🛑' });
         await videoLearningApi.cancelAllAutoClip();
-        await mutateGlobalQueueStatus({ queuedCount: 0, hasQueuedTasks: false }, { revalidate: false });
+        await mutateGlobalQueueStatus();
         await mutateSWRCache(
-          (key) => Array.isArray(key) && key[0] === 'video-learning/detect-clip-status',
+          (key) => Array.isArray(key) && key[0] === CLIP_STATUS_SWR_PREFIX,
           undefined,
           { revalidate: false },
         );

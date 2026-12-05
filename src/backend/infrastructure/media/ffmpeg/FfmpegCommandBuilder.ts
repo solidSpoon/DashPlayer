@@ -162,10 +162,19 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
             '-ss', TimeUtil.secondToTimeStrWithMs(args.startSecond),
             '-i', args.inputFile,
             '-t', `${duration}`,
+            // 显式只映射首条视频流与可选首条音频流，并丢弃内嵌字幕流，避免 PGS 等图形字幕流导致封装失败。
+            '-map', '0:v:0',
+            '-map', '0:a:0?',
+            '-sn',
             '-c:v', videoCodec,
-            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会离出 High10/Main10，浏览器普遍无法播放。
+            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会产出 High10/Main10，浏览器普遍无法播放。
             '-pix_fmt', 'yuv420p',
         ];
+
+        if (videoCodec === 'libx265') {
+            // 标记 hvc1 以兼容 Chromium/Safari/macOS 原生硬解与播放器识别。
+            result.push('-tag:v', 'hvc1');
+        }
 
         if (args.videoPreset) {
             result.push('-preset', args.videoPreset);
@@ -187,6 +196,7 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
             result.push('-vf', `scale=${Math.floor(args.outputWidth)}:-2`);
         }
 
+        result.push('-movflags', '+faststart');
         result.push(args.outputFile);
         return result;
     }

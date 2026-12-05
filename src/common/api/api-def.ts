@@ -28,7 +28,7 @@ import type {Tag} from '@/common/contracts/tag';
 import type {ClipQuery, SimpleClipQuery} from '@/common/api/dto';
 import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
-import type {VideoLearningClipPage} from '@/common/types/vo/VideoLearningClipVO';
+import type { SourceVideoSummaryVO, VideoLearningClipPage } from '@/common/contracts/video-learning';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import type {
     ServiceCredentialSettingDetailVO,
@@ -455,13 +455,7 @@ interface VideoLearningDef {
         params: void,
         return: {
             success: boolean;
-            data: Array<{
-                videoName: string;
-                clipCount: number;
-                dislikedCount: number;
-                wordCount: number;
-                lastAddedAt: string;
-            }>;
+            data: SourceVideoSummaryVO[];
         }
     };
     'video-learning/delete-by-video': {

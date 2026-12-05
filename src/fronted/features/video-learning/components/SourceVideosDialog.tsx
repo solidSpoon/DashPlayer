@@ -14,7 +14,7 @@ import { Button } from '@/fronted/components/ui/button';
 import { Input } from '@/fronted/components/ui/input';
 import ConfirmDeleteButton from '@/fronted/components/shared/common/ConfirmDeleteButton';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
-import type { SourceVideoSummaryVO } from '@/common/types/vo/VideoLearningClipVO';
+import type { SourceVideoSummaryVO } from '@/common/contracts/video-learning';
 import type { GlobalVideoLearningClipQueueStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 
 /** 来源视频默认展示的最近添加条数，超出后可搜索或一键展开查看历史。 */
@@ -38,6 +38,25 @@ export interface SourceVideosDialogProps {
  */
 const extractFileName = (videoName: string): string => {
   return videoName.split(/[\\/]/).pop() || videoName;
+};
+
+/**
+ * 将字节数格式化为紧凑易读的文件体积文本。
+ *
+ * @param bytes 字节数。
+ * @returns 格式化后的容量字符串，例如 `128.4 MB`。
+ */
+const formatBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unitIdx = 0;
+  while (value >= 1024 && unitIdx < units.length - 1) {
+    value /= 1024;
+    unitIdx += 1;
+  }
+  const decimals = unitIdx === 0 ? 0 : value >= 100 ? 0 : 1;
+  return `${value.toFixed(decimals)} ${units[unitIdx]}`;
 };
 
 /**
@@ -177,7 +196,7 @@ export default function SourceVideosDialog({
     setCancellingQueue(true);
     try {
       await videoLearningApi.cancelAllAutoClip();
-      await mutateQueueStatus({ queuedCount: 0, hasQueuedTasks: false }, { revalidate: false });
+      await mutateQueueStatus();
       toast.success(tPages('vocabularyStudio.sourceVideos.queueCancelled'));
       await mutateSourceVideos();
       await onChanged();
@@ -308,6 +327,9 @@ export default function SourceVideosDialog({
                               count: item.dislikedCount,
                             })}
                           </span>
+                        )}
+                        {item.totalBytes > 0 && (
+                          <span>· {formatBytes(item.totalBytes)}</span>
                         )}
                         {item.lastAddedAt && (
                           <span>· {formatAddedTime(item.lastAddedAt)}</span>

@@ -3,8 +3,10 @@ import { useSWRConfig } from 'swr';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { usePlayer } from '@/fronted/features/player/playerStore';
+import { useVocabularyState } from '@/fronted/features/player/vocabularyStore';
 import useSetting from '@/fronted/features/settings/settingsStore';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
+import { CLIP_STATUS_SWR_PREFIX } from '@/fronted/features/video-learning/videoLearningEvents';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 
 const logger = getRendererLogger('useAutoClipOnWatch');
@@ -91,6 +93,10 @@ export interface UseAutoClipOnWatchParams {
  * - 页面处于前台可见且播放器正在播放；
  * - 媒体播放时间自然向前推进（排除暂停、挂机、手动拖拽大跨度跳转与停滞）。
  *
+ * 去重与重试策略：
+ * - 只有后端返回 `started` / `already_triggered` / `already_in_progress` 时才永久记入会话去重表并停止轮询；
+ * - 若当时返回 `no_pending`（暂无未剪裁生词），会记录当时已检查的词表版本号；后续用户新收藏生词使词表版本号递增时会自动补检一次。
+ *
  * @param params 当前播放媒体与字幕标识。
  */
 export function useAutoClipOnWatch({
@@ -101,25 +107,35 @@ export function useAutoClipOnWatch({
     const { t } = useTranslation('player');
     const { mutate } = useSWRConfig();
     const autoClipEnabled = useSetting((s) => s.setting('player.autoClipOnWatch')) === 'true';
+    const vocabularyVersion = useVocabularyState((s) => s.version);
 
-    // 当前应用会话内已经检查或触发过的字幕哈希，避免对同一视频重复轮询或请求后端
-    const attemptedSrtKeysRef = useRef<Set<string>>(new Set());
+    // 已经确认触发、已触发过或正在队列中的字幕哈希，避免同会话重复请求
+    const settledSrtKeysRef = useRef<Set<string>>(new Set());
+    // 返回 no_pending 时记录已检查过的词表版本；仅当用户新收藏词使版本变化时才重新触发一次检查
+    const checkedNoPendingVersionRef = useRef<Map<string, number>>(new Map());
+    // 按视频+字幕维度持久化已达标的累计观看秒数，避免词表变化重跑 effect 时清零计时
+    const watchedSecondsRef = useRef<Map<string, number>>(new Map());
+    const inFlightRef = useRef<boolean>(false);
 
     useEffect(() => {
         if (!autoClipEnabled || !videoPath || !srtHash || !subtitlePath) {
             return;
         }
-        if (attemptedSrtKeysRef.current.has(srtHash)) {
+        if (settledSrtKeysRef.current.has(srtHash)) {
+            return;
+        }
+        const checkedVersion = checkedNoPendingVersionRef.current.get(srtHash);
+        if (checkedVersion !== undefined && checkedVersion === vocabularyVersion) {
             return;
         }
 
+        const watchKey = `${videoPath}::${srtHash}`;
         let cancelled = false;
         let lastWallMs = Date.now();
         let lastMediaTime = usePlayer.getState().internal.exactPlayTime;
-        let watchedSeconds = 0;
 
         const timer = window.setInterval(() => {
-            if (cancelled) {
+            if (cancelled || inFlightRef.current) {
                 return;
             }
 
@@ -142,31 +158,54 @@ export function useAutoClipOnWatch({
                 mediaDelta > 0.1 &&
                 mediaDelta <= maxExpectedMediaDelta;
 
-            if (!isGenuineForwardPlay) {
-                return;
+            if (isGenuineForwardPlay) {
+                const nextWatched = (watchedSecondsRef.current.get(watchKey) ?? 0) + wallDelta;
+                watchedSecondsRef.current.set(watchKey, nextWatched);
             }
 
-            watchedSeconds += wallDelta;
+            const watchedSeconds = watchedSecondsRef.current.get(watchKey) ?? 0;
             const thresholdSeconds = computeAutoClipWatchThresholdSeconds(duration);
             if (watchedSeconds < thresholdSeconds) {
                 return;
             }
 
-            attemptedSrtKeysRef.current.add(srtHash);
-            window.clearInterval(timer);
-
+            inFlightRef.current = true;
+            const checkingVersion = vocabularyVersion;
             void videoLearningApi
                 .tryAutoClipOnWatch(videoPath, srtHash, subtitlePath)
                 .then((result) => {
-                    if (cancelled || !result?.triggered) {
+                    if (cancelled) {
+                        return;
+                    }
+                    if (!result) {
+                        window.clearInterval(timer);
+                        return;
+                    }
+
+                    if (result.reason === 'no_pending') {
+                        checkedNoPendingVersionRef.current.set(srtHash, checkingVersion);
+                        window.clearInterval(timer);
+                        return;
+                    }
+
+                    // started / already_triggered / already_in_progress 均不再在本会话重复触发
+                    settledSrtKeysRef.current.add(srtHash);
+                    checkedNoPendingVersionRef.current.delete(srtHash);
+                    window.clearInterval(timer);
+
+                    if (!result.triggered) {
                         return;
                     }
                     toast.success(t('autoClip.autoTriggered'));
                     void mutate('video-learning/clip-queue-status');
-                    void mutate(['video-learning/detect-clip-status', videoPath, srtHash, subtitlePath]);
+                    void mutate([CLIP_STATUS_SWR_PREFIX, videoPath, srtHash, subtitlePath]);
                 })
                 .catch((error) => {
                     logger.error('观看达标触发自动生词剪裁失败', { videoPath, srtHash, error });
+                    window.clearInterval(timer);
+                })
+                .finally(() => {
+                    inFlightRef.current = false;
                 });
         }, WATCH_SAMPLE_INTERVAL_MS);
 
@@ -174,5 +213,5 @@ export function useAutoClipOnWatch({
             cancelled = true;
             window.clearInterval(timer);
         };
-    }, [autoClipEnabled, videoPath, srtHash, subtitlePath, mutate, t]);
+    }, [autoClipEnabled, videoPath, srtHash, subtitlePath, vocabularyVersion, mutate, t]);
 }

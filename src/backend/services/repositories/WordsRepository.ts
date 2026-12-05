@@ -1,4 +1,27 @@
-import type { InsertWord, Word } from '@/backend/infrastructure/db/tables/words';
+/**
+ * 单词持久化记录。
+ */
+export interface WordRecord {
+    id: number;
+    word: string;
+    stem: string | null;
+    translate: string | null;
+    note: string | null;
+    mastered: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+/**
+ * 批量替换单词表时的写入结构。
+ */
+export interface NewWordRecord {
+    word: string;
+    translate: string | null;
+    mastered?: boolean;
+    created_at?: string;
+    updated_at?: string;
+}
 
 /**
  * 单词列表查询参数。
@@ -23,15 +46,15 @@ export interface WordContent {
  * 单词仓储接口。
  */
 export default interface WordsRepository {
-    getAll(query?: GetAllWordsQuery): Promise<Word[]>;
-    replaceAll(values: InsertWord[]): Promise<void>;
+    getAll(query?: GetAllWordsQuery): Promise<WordRecord[]>;
+    replaceAll(values: NewWordRecord[]): Promise<void>;
     /**
      * 按单词查找记录，匹配不区分大小写。
      *
      * @param word 单词。
      * @returns 命中的记录；不存在时返回 null。
      */
-    findByWord(word: string): Promise<Word | null>;
+    findByWord(word: string): Promise<WordRecord | null>;
     /**
      * 插入单个单词。
      *

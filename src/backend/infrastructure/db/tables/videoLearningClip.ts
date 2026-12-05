@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 export const videoLearningClip = sqliteTable('dp_video_learning_clip', {
@@ -24,7 +24,10 @@ export const videoLearningClip = sqliteTable('dp_video_learning_clip', {
     updated_at: text('updated_at')
         .notNull()
         .default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => ({
+    dislikedCreatedAtIdx: index('idx_dp_video_learning_clip_disliked_created_at').on(table.disliked, table.created_at),
+    videoNameIdx: index('idx_dp_video_learning_clip_video_name').on(table.video_name),
+}));
 
 export type VideoLearningClip = typeof videoLearningClip.$inferSelect;
 export type InsertVideoLearningClip = typeof videoLearningClip.$inferInsert;

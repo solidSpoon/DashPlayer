@@ -26,6 +26,8 @@ export interface ClipFilmstripProps {
   thumbnails?: Record<string, string>;
   /** 筛选后的片段总数。 */
   totalClips: number;
+  /** 每页片段容量，用于准确计算分页区间展示。 */
+  pageSize: number;
   /** 当前页码，从 1 开始。 */
   page: number;
   /** 总页数。 */
@@ -47,14 +49,15 @@ export interface ClipFilmstripProps {
 }
 
 /**
- * 解析片段缩略图地址，兼容本地路径与内置协议地址。
+ * 解析片段缩略图地址：优先直接复用已落盘的 `clip.thumbnailPath`，
+ * 仅排队中本地片段回退到按需生成的临时缩略图缓存。
  *
  * @param clip 视频片段数据。
- * @param thumbnails 缩略图路径缓存映射。
+ * @param thumbnails 排队中片段的缩略图路径缓存映射。
  * @returns 可直接用于图片标签的地址，缺失时返回空字符串。
  */
 const resolveThumbnailUrl = (clip: VideoClip, thumbnails?: Record<string, string>): string => {
-  const raw = thumbnails?.[clip.key];
+  const raw = clip.thumbnailPath || thumbnails?.[clip.key];
   if (!raw) return '';
   if (raw.startsWith('file://') || raw.startsWith('data:') || raw.startsWith('http://') || raw.startsWith('https://')) {
     return raw;
@@ -85,6 +88,7 @@ export default function ClipFilmstrip({
   playingKey,
   thumbnails,
   totalClips,
+  pageSize,
   page,
   totalPages,
   isPageSwitching = false,
@@ -157,8 +161,8 @@ export default function ClipFilmstrip({
     el.scrollBy({ left: direction * 380, behavior: 'smooth' });
   };
 
-  const pageSize = clips.length > 0 ? Math.max(clips.length, 1) : 30;
-  const rangeStart = totalClips === 0 ? 0 : (page - 1) * pageSize + 1;
+  const safePageSize = Math.max(pageSize, 1);
+  const rangeStart = totalClips === 0 ? 0 : (page - 1) * safePageSize + 1;
   const rangeEnd = totalClips === 0 ? 0 : Math.min(rangeStart + clips.length - 1, totalClips);
 
   return (

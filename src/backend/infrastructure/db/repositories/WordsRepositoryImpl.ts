@@ -2,9 +2,14 @@ import { and, eq, like, or, sql } from 'drizzle-orm';
 import { injectable } from 'inversify';
 
 import db from '@/backend/infrastructure/db';
-import { type InsertWord, type Word, words } from '@/backend/infrastructure/db/tables/words';
+import { type InsertWord, words } from '@/backend/infrastructure/db/tables/words';
 import type WordsRepository from '@/backend/services/repositories/WordsRepository';
-import { type GetAllWordsQuery, type WordContent } from '@/backend/services/repositories/WordsRepository';
+import {
+    type GetAllWordsQuery,
+    type NewWordRecord,
+    type WordContent,
+    type WordRecord,
+} from '@/backend/services/repositories/WordsRepository';
 
 /**
  * 单词仓储实现。
@@ -25,7 +30,7 @@ export default class WordsRepositoryImpl implements WordsRepository {
         return eq(sql`lower(${words.word})`, word.toLowerCase());
     }
 
-    public async getAll(query: GetAllWordsQuery = {}): Promise<Word[]> {
+    public async getAll(query: GetAllWordsQuery = {}): Promise<WordRecord[]> {
         const conditions = [];
         if (query.search) {
             conditions.push(
@@ -54,14 +59,15 @@ export default class WordsRepositoryImpl implements WordsRepository {
      *
      * @param values 导入后的完整单词列表。
      */
-    public async replaceAll(values: InsertWord[]): Promise<void> {
+    public async replaceAll(values: NewWordRecord[]): Promise<void> {
         db.transaction((tx) => {
             tx.delete(words).run();
             if (values.length === 0) {
                 return;
             }
 
-            tx.insert(words).values(values).run();
+            const insertValues: InsertWord[] = values.map((item) => ({ ...item }));
+            tx.insert(words).values(insertValues).run();
         });
     }
 
@@ -71,7 +77,7 @@ export default class WordsRepositoryImpl implements WordsRepository {
      * @param word 单词。
      * @returns 命中的记录；不存在时返回 null。
      */
-    public async findByWord(word: string): Promise<Word | null> {
+    public async findByWord(word: string): Promise<WordRecord | null> {
         const rows = await db
             .select()
             .from(words)

@@ -74,7 +74,7 @@ export default class ClipOssServiceImpl extends AbstractOssServiceImpl<ClipMeta>
     }
 
     /**
-     * 写入一条收藏片段：生成缩略图、复制片段文件并落元数据。
+     * 写入一条收藏片段：生成缩略图、移动片段文件并落元数据。
      *
      * 行为说明：
      * - 临时缩略图在 finally 中清理，收藏中途失败也不会遗留在 temp 目录。
@@ -82,23 +82,27 @@ export default class ClipOssServiceImpl extends AbstractOssServiceImpl<ClipMeta>
      * @param key 片段 key。
      * @param sourcePath 待收藏的临时片段文件绝对路径。
      * @param metadata 片段业务元数据。
+     * @returns 落盘后的完整元数据。
      */
-    async putClip(key: string, sourcePath: string, metadata: ClipMeta): Promise<void> {
+    async putClip(key: string, sourcePath: string, metadata: ClipMeta): Promise<OssBaseMeta & ClipMeta> {
         const tempFolder = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.TEMP);
         // 生成缩略图
         const thumbnailFileName = `${key}-${this.THUMBNAIL_FILE}`;
         const tempThumbnailPath = path.join(tempFolder, thumbnailFileName);
+        const targetLine = metadata.clip_content.find((line) => line.isClip) ?? metadata.clip_content[0];
+        const thumbnailTime = targetLine
+            ? Math.max(0, (targetLine.start + targetLine.end) / 2)
+            : 0;
         try {
-            const length = await this.ffmpegService.duration(sourcePath);
             await this.ffmpegService.thumbnail({
                 inputFile: sourcePath,
                 outputFileName: thumbnailFileName,
                 outputFolder: tempFolder,
-                time: length / 2
+                time: thumbnailTime,
             });
-            await this.putFile(key, this.THUMBNAIL_FILE, tempThumbnailPath);
-            await this.putFile(key, this.CLIP_FILE, sourcePath);
-            await this.updateMetadata(key, {
+            await this.moveFileIntoClip(key, this.THUMBNAIL_FILE, tempThumbnailPath);
+            await this.moveFileIntoClip(key, this.CLIP_FILE, sourcePath);
+            return await this.saveMetadata(key, {
                 ...metadata,
                 clip_file: this.CLIP_FILE,
                 thumbnail_file: this.THUMBNAIL_FILE

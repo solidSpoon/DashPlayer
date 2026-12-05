@@ -1,4 +1,4 @@
-import { concurrency } from '@/backend/utils/concurrency';
+import { runWithoutTrace } from '@/backend/infrastructure/logger';
 
 /**
  * 视频学习片段队列中的裁切任务。
@@ -32,8 +32,8 @@ export type LearningClipTaskResult = {
  * 队列执行所需的业务回调。
  */
 type VideoLearningClipTaskQueueOptions = {
-    /** 执行单个裁切任务。 */
-    execute: (task: LearningClipTask) => Promise<void>;
+    /** 执行单个裁切任务；支持注册当前子进程的取消句柄。 */
+    execute: (task: LearningClipTask, registerCancel: (cancel: () => void) => void) => Promise<void>;
     /** 单个任务结束后同步业务状态。 */
     onTaskFinished: (result: LearningClipTaskResult) => Promise<void>;
     /** 队列消费循环出现非任务异常时显式报告。 */
@@ -41,10 +41,10 @@ type VideoLearningClipTaskQueueOptions = {
 };
 
 /**
- * 被取消的等待任务摘要。
+ * 被取消的任务摘要。
  */
 export type CancelledLearningClipTasks = {
-    /** 实际取消的等待任务数量。 */
+    /** 实际移除的等待任务数量。 */
     count: number;
     /** 受影响的字幕缓存键。 */
     srtKeys: Set<string>;
@@ -53,16 +53,22 @@ export type CancelledLearningClipTasks = {
 /**
  * 管理视频学习片段的等待队列和串行消费。
  *
- * 队列只负责任务状态与消费顺序，不感知字幕、ffmpeg、OSS、数据库或界面通知。
- * 已经开始执行的任务不会被取消，批量取消只移除尚未开始的等待任务。
+ * 行为说明：
+ * - 队列只负责任务状态、取消句柄管理与消费顺序，不感知字幕、ffmpeg、OSS、数据库或界面通知；
+ * - 后台消费循环通过 `runWithoutTrace` 启动，避免沿用发起 IPC 的 `traceId`；
+ * - 取消全部或指定视频任务时，除清理尚未开始的等待任务外，还会中止匹配的正在运行任务。
  */
 export default class VideoLearningClipTaskQueue {
     /** 尚未开始执行的任务，按加入顺序消费。 */
     private readonly pendingTasks = new Map<string, LearningClipTask>();
     /** 当前正在执行的任务。 */
     private activeTask?: LearningClipTask;
-    /** 当前是否已有消费循环在运行。 */
-    private isDraining = false;
+    /** 当前正在执行任务的取消句柄。 */
+    private activeCancel?: () => void;
+    /** 当前正在执行任务在启动前是否已被请求取消。 */
+    private activeCancelRequested = false;
+    /** 当前运行中的消费循环 Promise，供应用退出时等待收尾。 */
+    private drainPromise: Promise<void> | null = null;
 
     /**
      * 创建视频学习片段任务队列。
@@ -97,12 +103,12 @@ export default class VideoLearningClipTaskQueue {
      * 已有消费循环时直接返回；消费过程中加入的新任务会被同一循环继续处理。
      */
     public start(): void {
-        if (this.isDraining || this.pendingTasks.size === 0) {
+        if (this.drainPromise || this.pendingTasks.size === 0) {
             return;
         }
 
-        this.isDraining = true;
-        void this.drain();
+        // 脱离发起方的 IPC traceId，后续每个任务仅凭自己的 job 检索。
+        this.drainPromise = runWithoutTrace(() => this.drain());
     }
 
     /**
@@ -137,11 +143,9 @@ export default class VideoLearningClipTaskQueue {
     }
 
     /**
-     * 清空尚未开始执行的任务。
+     * 清空尚未开始执行的任务，并中止当前正在运行的任务（如有）。
      *
-     * 当前正在执行的任务会自然完成，不计入取消数量。
-     *
-     * @returns 被取消的任务数量和受影响字幕。
+     * @returns 被移除的等待任务数量和受影响字幕（含当前中止任务）。
      */
     public cancelPendingTasks(): CancelledLearningClipTasks {
         const srtKeys = new Set<string>();
@@ -151,7 +155,56 @@ export default class VideoLearningClipTaskQueue {
 
         const count = this.pendingTasks.size;
         this.pendingTasks.clear();
+
+        if (this.activeTask) {
+            srtKeys.add(this.activeTask.srtKey);
+            this.requestCancelActiveTask();
+        }
+
         return { count, srtKeys };
+    }
+
+    /**
+     * 取消指定来源视频对应的全部等待任务及匹配中的当前运行任务。
+     *
+     * @param videoPath 源视频路径或名称。
+     * @returns 被移除的等待任务数量和受影响字幕。
+     */
+    public cancelTasksByVideoPath(videoPath: string): CancelledLearningClipTasks {
+        const srtKeys = new Set<string>();
+        let count = 0;
+        for (const [clipKey, task] of this.pendingTasks.entries()) {
+            if (task.videoPath === videoPath) {
+                srtKeys.add(task.srtKey);
+                this.pendingTasks.delete(clipKey);
+                count++;
+            }
+        }
+
+        if (this.activeTask && this.activeTask.videoPath === videoPath) {
+            srtKeys.add(this.activeTask.srtKey);
+            this.requestCancelActiveTask();
+        }
+
+        return { count, srtKeys };
+    }
+
+    /**
+     * 停止队列并等待当前运行任务自然退出，用于应用关闭收尾。
+     */
+    public async shutdown(): Promise<void> {
+        this.cancelPendingTasks();
+        if (this.drainPromise) {
+            await this.drainPromise;
+        }
+    }
+
+    /**
+     * 标记并触发当前运行任务的取消句柄。
+     */
+    private requestCancelActiveTask(): void {
+        this.activeCancelRequested = true;
+        this.activeCancel?.();
     }
 
     /**
@@ -167,7 +220,7 @@ export default class VideoLearningClipTaskQueue {
         } catch (error) {
             this.options.onQueueError(error);
         } finally {
-            this.isDraining = false;
+            this.drainPromise = null;
             if (this.pendingTasks.size > 0) {
                 this.start();
             }
@@ -177,7 +230,7 @@ export default class VideoLearningClipTaskQueue {
     /**
      * 取得并执行队首任务。
      *
-     * 单个任务的核心写操作使用视频学习同步锁保护，状态通知不占用锁。
+     * 同步互斥锁已下沉到存储与入库阶段，FFmpeg 转码期间不再阻塞同步或删除流程。
      *
      * @returns 实际取得任务时返回 true。
      */
@@ -189,16 +242,26 @@ export default class VideoLearningClipTaskQueue {
 
         this.pendingTasks.delete(task.clipKey);
         this.activeTask = task;
+        this.activeCancel = undefined;
+        this.activeCancelRequested = false;
 
         let error: unknown;
         try {
-            await concurrency.withMutex('video-learning-sync', async () => {
-                await this.options.execute(task);
+            await this.options.execute(task, (cancel) => {
+                if (this.activeTask !== task) {
+                    return;
+                }
+                this.activeCancel = cancel;
+                if (this.activeCancelRequested) {
+                    cancel();
+                }
             });
         } catch (cause) {
             error = cause;
         } finally {
             this.activeTask = undefined;
+            this.activeCancel = undefined;
+            this.activeCancelRequested = false;
         }
 
         await this.options.onTaskFinished({

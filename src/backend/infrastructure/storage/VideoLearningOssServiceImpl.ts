@@ -10,6 +10,7 @@ import { OssBaseSchema } from '@/common/types/clipMeta/base';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
+import MediaUtil from '@/common/utils/MediaUtil';
 
 @injectable()
 export default class VideoLearningOssServiceImpl extends AbstractOssServiceImpl<ClipMeta> implements ClipOssService {
@@ -59,34 +60,53 @@ export default class VideoLearningOssServiceImpl extends AbstractOssServiceImpl<
     }
 
     /**
-     * 写入一条单词视频片段：生成缩略图、复制片段文件并落元数据。
+     * 写入一条单词学习片段：按媒体类型生成缩略图（纯音频跳过）、移动片段文件并落盘元数据。
      *
      * 行为说明：
-     * - 临时缩略图在 finally 中清理，写入中途失败也不会遗留在 temp 目录。
+     * - 缩略图时间取目标句中点（无目标句时取 0），由 ffmpegService.thumbnail 内部探测并钳制，避免额外 ffprobe；
+     * - 优先通过 rename 零拷贝移入片段目录，失败或中断时清理临时缩略图。
      *
      * @param key 片段 key。
      * @param sourcePath 待写入的临时片段文件绝对路径。
      * @param metadata 片段业务元数据。
+     * @returns 落盘后的完整元数据。
      */
-    async putClip(key: string, sourcePath: string, metadata: ClipMeta): Promise<void> {
+    async putClip(key: string, sourcePath: string, metadata: ClipMeta): Promise<OssBaseMeta & ClipMeta> {
+        const isAudio = MediaUtil.isAudio(sourcePath);
+        const clipFileName = isAudio
+            ? `clip${path.extname(sourcePath).toLowerCase() || '.mp3'}`
+            : this.CLIP_FILE;
+
+        if (isAudio) {
+            await this.moveFileIntoClip(key, clipFileName, sourcePath);
+            return await this.saveMetadata(key, {
+                ...metadata,
+                clip_file: clipFileName,
+                thumbnail_file: '',
+            });
+        }
+
         const tempFolder = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.TEMP);
-        // 生成缩略图
         const thumbnailFileName = `${key}-${this.THUMBNAIL_FILE}`;
         const tempThumbnailPath = path.join(tempFolder, thumbnailFileName);
+        const targetLine = metadata.clip_content.find((line) => line.isClip) ?? metadata.clip_content[0];
+        const thumbnailTime = targetLine
+            ? Math.max(0, (targetLine.start + targetLine.end) / 2)
+            : 0;
+
         try {
-            const length = await this.ffmpegService.duration(sourcePath);
             await this.ffmpegService.thumbnail({
                 inputFile: sourcePath,
                 outputFileName: thumbnailFileName,
                 outputFolder: tempFolder,
-                time: length / 2
+                time: thumbnailTime,
             });
-            await this.putFile(key, this.THUMBNAIL_FILE, tempThumbnailPath);
-            await this.putFile(key, this.CLIP_FILE, sourcePath);
-            await this.updateMetadata(key, {
+            await this.moveFileIntoClip(key, this.THUMBNAIL_FILE, tempThumbnailPath);
+            await this.moveFileIntoClip(key, clipFileName, sourcePath);
+            return await this.saveMetadata(key, {
                 ...metadata,
-                clip_file: this.CLIP_FILE,
-                thumbnail_file: this.THUMBNAIL_FILE
+                clip_file: clipFileName,
+                thumbnail_file: this.THUMBNAIL_FILE,
             });
         } finally {
             await this.fileSystemGateway.removeFileIfExists(tempThumbnailPath);

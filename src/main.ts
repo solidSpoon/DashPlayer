@@ -402,6 +402,10 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('pi learning shutdown failed', { error });
             });
+        const videoLearningShutdown = container.get<VideoLearningService>(TYPES.VideoLearningService).shutdown()
+            .catch((error) => {
+                logger.error('video learning shutdown failed', { error });
+            });
         const graceTimeout = new Promise<'timeout'>((resolve) => {
             graceTimer = setTimeout(() => resolve('timeout'), SHUTDOWN_GRACE_TIMEOUT_MS);
         });
@@ -412,6 +416,7 @@ app.on('before-quit', (event) => {
                 mobileAccessShutdown,
                 piDownloadShutdown,
                 piLearningShutdown,
+                videoLearningShutdown,
             ]).then(() => 'settled' as const),
             graceTimeout,
         ]).then((outcome) => {

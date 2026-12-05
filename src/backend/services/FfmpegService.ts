@@ -109,7 +109,14 @@ export default interface FfmpegService {
         registerCancel?: (cancel: () => void) => void
     }): Promise<boolean>;
 
-    trimVideo(inputPath: string, startTime: number, endTime: number, outputPath: string, job?: string): Promise<void>;
+    trimVideo(
+        inputPath: string,
+        startTime: number,
+        endTime: number,
+        outputPath: string,
+        job?: string,
+        registerCancel?: (cancel: () => void) => void,
+    ): Promise<void>;
 
     /**
      * 获取视频信息。
@@ -139,7 +146,14 @@ export default interface FfmpegService {
     /**
      * 按时间范围裁剪音频并转码为 MP3。
      */
-    trimAudio(inputPath: string, startTime: number, endTime: number, outputPath: string): Promise<void>;
+    trimAudio(
+        inputPath: string,
+        startTime: number,
+        endTime: number,
+        outputPath: string,
+        job?: string,
+        registerCancel?: (cancel: () => void) => void,
+    ): Promise<void>;
 
     /**
      * 配音录音处理：掐头去尾静音后转 48kHz 单声道 PCM WAV。
@@ -399,23 +413,27 @@ export class FfmpegServiceImpl implements FfmpegService {
         endTime: number,
         outputPath: string,
         job?: string,
+        registerCancel?: (cancel: () => void) => void,
     ): Promise<void> {
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
-        await this.ffmpegGateway.trimVideo({
-            inputFile: inputPath,
-            outputFile: outputPath,
-            startSecond: startTime,
-            endSecond: endTime,
-            videoCodec: 'libx265',
-            // x265 默认 medium 预设极慢；短片段用 veryfast 提速明显且质量差异不可感知。
-            videoPreset: 'veryfast',
-            audioCodec: 'aac',
-            outputWidth: 640,
-            crf: 28,
-            audioChannels: 1,
-            audioBitrate: '64k',
-        }, { job });
+        const taskJob = job ?? `trim:${outputPath}`;
+        await this.runCancelableTask(taskJob, registerCancel, async (onCancelable) => {
+            await this.ffmpegGateway.trimVideo({
+                inputFile: inputPath,
+                outputFile: outputPath,
+                startSecond: startTime,
+                endSecond: endTime,
+                videoCodec: 'libx265',
+                // x265 默认 medium 预设极慢；短片段用 veryfast 提速明显且质量差异不可感知。
+                videoPreset: 'veryfast',
+                audioCodec: 'aac',
+                outputWidth: 640,
+                crf: 28,
+                audioChannels: 1,
+                audioBitrate: '64k',
+            }, { job: taskJob, onCancelable });
+        });
     }
 
     /**
@@ -442,16 +460,21 @@ export class FfmpegServiceImpl implements FfmpegService {
         startTime: number,
         endTime: number,
         outputPath: string,
+        job?: string,
+        registerCancel?: (cancel: () => void) => void,
     ): Promise<void> {
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
-        await this.ffmpegGateway.trimAudio({
-            inputFile: inputPath,
-            outputFile: outputPath,
-            startSecond: startTime,
-            endSecond: endTime,
-            audioCodec: 'libmp3lame',
-            audioBitrate: '192k',
+        const taskJob = job ?? `trim-audio:${outputPath}`;
+        await this.runCancelableTask(taskJob, registerCancel, async (onCancelable) => {
+            await this.ffmpegGateway.trimAudio({
+                inputFile: inputPath,
+                outputFile: outputPath,
+                startSecond: startTime,
+                endSecond: endTime,
+                audioCodec: 'libmp3lame',
+                audioBitrate: '192k',
+            }, { job: taskJob, onCancelable });
         });
     }
 

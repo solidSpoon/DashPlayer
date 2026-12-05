@@ -2,12 +2,21 @@ import { asc, desc, eq, inArray, isNotNull, ne, and, sql } from 'drizzle-orm';
 import { injectable } from 'inversify';
 
 import db from '@/backend/infrastructure/db';
-import { type InsertVideoLearningClip, type VideoLearningClip, videoLearningClip } from '@/backend/infrastructure/db/tables/videoLearningClip';
+import { type InsertVideoLearningClip, videoLearningClip } from '@/backend/infrastructure/db/tables/videoLearningClip';
 import { type InsertVideoLearningClipWord, videoLearningClipWord } from '@/backend/infrastructure/db/tables/videoLearningClipWord';
-import type { SourceVideoSummaryVO } from '@/common/types/vo/VideoLearningClipVO';
 import TimeUtil from '@/common/utils/TimeUtil';
 import type VideoLearningClipRepository from '@/backend/services/repositories/VideoLearningClipRepository';
-import { type VideoLearningClipCountQuery, type VideoLearningClipPageQuery } from '@/backend/services/repositories/VideoLearningClipRepository';
+import {
+    type NewVideoLearningClip,
+    type NewVideoLearningClipWord,
+    type SourceVideoStatsRow,
+    type VideoLearningClipCountQuery,
+    type VideoLearningClipPageQuery,
+    type VideoLearningClipRecord,
+} from '@/backend/services/repositories/VideoLearningClipRepository';
+
+/** SQLite 单条语句 IN/VALUES 变量分块大小上限，避免触及 999/32766 参数限制。 */
+const SQLITE_IN_CHUNK_SIZE = 500;
 
 @injectable()
 export default class VideoLearningClipRepositoryImpl implements VideoLearningClipRepository {
@@ -17,12 +26,18 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
             return new Set();
         }
 
-        const rows = await db
-            .select({ key: videoLearningClip.key })
-            .from(videoLearningClip)
-            .where(inArray(videoLearningClip.key, keys));
-
-        return new Set(rows.map((r) => r.key));
+        const existing = new Set<string>();
+        for (let i = 0; i < keys.length; i += SQLITE_IN_CHUNK_SIZE) {
+            const chunk = keys.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+            const rows = await db
+                .select({ key: videoLearningClip.key })
+                .from(videoLearningClip)
+                .where(inArray(videoLearningClip.key, chunk));
+            for (const row of rows) {
+                existing.add(row.key);
+            }
+        }
+        return existing;
     }
 
     /**
@@ -40,19 +55,58 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
     }
 
     public async count(query: VideoLearningClipCountQuery = {}): Promise<number> {
+        if (query.word) {
+            const rows = await db
+                .select({ count: sql<number>`count(distinct ${videoLearningClip.key})` })
+                .from(videoLearningClip)
+                .innerJoin(videoLearningClipWord, eq(videoLearningClip.key, videoLearningClipWord.clip_key))
+                .where(eq(videoLearningClipWord.word, query.word));
+            return Number(rows?.[0]?.count ?? 0);
+        }
+
         if (Array.isArray(query.keys) && query.keys.length === 0) {
             return 0;
         }
 
-        const rows = await db
-            .select({ count: sql<number>`count(*)` })
-            .from(videoLearningClip)
-            .where(query.keys ? inArray(videoLearningClip.key, query.keys) : undefined);
+        if (!query.keys) {
+            const rows = await db
+                .select({ count: sql<number>`count(*)` })
+                .from(videoLearningClip);
+            return Number(rows?.[0]?.count ?? 0);
+        }
 
-        return Number(rows?.[0]?.count ?? 0);
+        let total = 0;
+        for (let i = 0; i < query.keys.length; i += SQLITE_IN_CHUNK_SIZE) {
+            const chunk = query.keys.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+            const rows = await db
+                .select({ count: sql<number>`count(*)` })
+                .from(videoLearningClip)
+                .where(inArray(videoLearningClip.key, chunk));
+            total += Number(rows?.[0]?.count ?? 0);
+        }
+        return total;
     }
 
-    public async listPage(query: VideoLearningClipPageQuery): Promise<VideoLearningClip[]> {
+    public async listPage(query: VideoLearningClipPageQuery): Promise<VideoLearningClipRecord[]> {
+        if (query.word) {
+            return db
+                .select({
+                    key: videoLearningClip.key,
+                    video_name: videoLearningClip.video_name,
+                    srt_clip: videoLearningClip.srt_clip,
+                    srt_context: videoLearningClip.srt_context,
+                    disliked: videoLearningClip.disliked,
+                    created_at: videoLearningClip.created_at,
+                    updated_at: videoLearningClip.updated_at,
+                })
+                .from(videoLearningClip)
+                .innerJoin(videoLearningClipWord, eq(videoLearningClip.key, videoLearningClipWord.clip_key))
+                .where(eq(videoLearningClipWord.word, query.word))
+                .orderBy(asc(videoLearningClip.disliked), desc(videoLearningClip.created_at))
+                .offset(query.offset)
+                .limit(query.limit);
+        }
+
         if (Array.isArray(query.keys) && query.keys.length === 0) {
             return [];
         }
@@ -98,7 +152,7 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
      *
      * @returns 来源视频聚合列表。
      */
-    public async listSourceVideos(): Promise<SourceVideoSummaryVO[]> {
+    public async listSourceVideos(): Promise<SourceVideoStatsRow[]> {
         const rows = await db
             .select({
                 videoName: videoLearningClip.video_name,
@@ -125,6 +179,33 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
     }
 
     /**
+     * 查询每个来源视频下属的全部片段键。
+     */
+    public async listClipKeysByVideoNames(): Promise<Map<string, string[]>> {
+        const rows = await db
+            .select({
+                videoName: videoLearningClip.video_name,
+                key: videoLearningClip.key,
+            })
+            .from(videoLearningClip)
+            .where(and(isNotNull(videoLearningClip.video_name), ne(videoLearningClip.video_name, '')));
+
+        const grouped = new Map<string, string[]>();
+        for (const row of rows) {
+            if (!row.videoName) {
+                continue;
+            }
+            const list = grouped.get(row.videoName);
+            if (list) {
+                list.push(row.key);
+            } else {
+                grouped.set(row.videoName, [row.key]);
+            }
+        }
+        return grouped;
+    }
+
+    /**
      * 原子删除指定来源视频关联的全部片段及单词关系。
      *
      * @param videoName 源视频路径或名称。
@@ -146,8 +227,11 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
                 return [];
             }
 
-            tx.delete(videoLearningClipWord).where(inArray(videoLearningClipWord.clip_key, keys)).run();
-            tx.delete(videoLearningClip).where(inArray(videoLearningClip.key, keys)).run();
+            for (let i = 0; i < keys.length; i += SQLITE_IN_CHUNK_SIZE) {
+                const chunk = keys.slice(i, i + SQLITE_IN_CHUNK_SIZE);
+                tx.delete(videoLearningClipWord).where(inArray(videoLearningClipWord.clip_key, chunk)).run();
+                tx.delete(videoLearningClip).where(inArray(videoLearningClip.key, chunk)).run();
+            }
             return keys;
         });
     }
@@ -162,15 +246,16 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
      * @param clip 片段内容。
      * @param words 该片段关联的单词关系列表。
      */
-    public async saveClipWithWords(clip: InsertVideoLearningClip, words: InsertVideoLearningClipWord[]): Promise<void> {
+    public async saveClipWithWords(clip: NewVideoLearningClip, words: NewVideoLearningClipWord[]): Promise<void> {
         db.transaction((tx) => {
             const now = TimeUtil.timeUtc();
+            const clipValues: InsertVideoLearningClip = {
+                ...clip,
+                created_at: clip.created_at ?? now,
+                updated_at: clip.updated_at ?? now,
+            };
             tx.insert(videoLearningClip)
-                .values({
-                    ...clip,
-                    created_at: clip.created_at ?? now,
-                    updated_at: clip.updated_at ?? now,
-                })
+                .values(clipValues)
                 .onConflictDoUpdate({
                     target: [videoLearningClip.key],
                     set: {
@@ -183,7 +268,12 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
                 .run();
 
             if (words.length > 0) {
-                tx.insert(videoLearningClipWord).values(words).onConflictDoNothing().run();
+                const wordValues: InsertVideoLearningClipWord[] = words.map((item) => ({
+                    ...item,
+                    created_at: item.created_at ?? now,
+                    updated_at: item.updated_at ?? now,
+                }));
+                tx.insert(videoLearningClipWord).values(wordValues).onConflictDoNothing().run();
             }
         });
     }
@@ -213,20 +303,21 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
      * @param clips 重灌的片段列表。
      * @param words 重灌的片段-单词关系列表。
      */
-    public async replaceAll(clips: InsertVideoLearningClip[], words: InsertVideoLearningClipWord[]): Promise<void> {
+    public async replaceAll(clips: NewVideoLearningClip[], words: NewVideoLearningClipWord[]): Promise<void> {
         db.transaction((tx) => {
             tx.delete(videoLearningClip).where(sql`1=1`).run();
             tx.delete(videoLearningClipWord).where(sql`1=1`).run();
 
             for (const values of clips) {
                 const now = TimeUtil.timeUtc();
+                const clipValues: InsertVideoLearningClip = {
+                    ...values,
+                    disliked: Boolean(values.disliked),
+                    created_at: values.created_at ?? now,
+                    updated_at: values.updated_at ?? now,
+                };
                 tx.insert(videoLearningClip)
-                    .values({
-                        ...values,
-                        disliked: Boolean(values.disliked),
-                        created_at: values.created_at ?? now,
-                        updated_at: values.updated_at ?? now,
-                    })
+                    .values(clipValues)
                     .onConflictDoUpdate({
                         target: [videoLearningClip.key],
                         set: {
@@ -244,7 +335,7 @@ export default class VideoLearningClipRepositoryImpl implements VideoLearningCli
             // （每行 4 个字段，默认上限 32766，故每块不超过 8000 行）
             const WORD_CHUNK_SIZE = 8000;
             for (let i = 0; i < words.length; i += WORD_CHUNK_SIZE) {
-                const chunk = words.slice(i, i + WORD_CHUNK_SIZE);
+                const chunk: InsertVideoLearningClipWord[] = words.slice(i, i + WORD_CHUNK_SIZE);
                 tx.insert(videoLearningClipWord).values(chunk).onConflictDoNothing().run();
             }
         });

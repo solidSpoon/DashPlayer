@@ -47,6 +47,15 @@ export function runWithTrace<T>(traceId: string, callback: () => T): T {
 }
 
 /**
+ * 脱离当前 trace 上下文执行后台任务，避免将触发 IPC 的 traceId 沿用到延后排队的长任务。
+ * @param callback 需要在无 traceId 上下文中执行的工作。
+ * @returns 回调的原始返回值。
+ */
+export function runWithoutTrace<T>(callback: () => T): T {
+    return traceStorage.exit(callback);
+}
+
+/**
  * 获取当前异步调用链的 trace ID。
  * @returns 当前 trace ID；不在追踪上下文中时返回 undefined。
  */

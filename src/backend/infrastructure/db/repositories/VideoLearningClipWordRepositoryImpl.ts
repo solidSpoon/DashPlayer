@@ -30,24 +30,28 @@ export default class VideoLearningClipWordRepositoryImpl implements VideoLearnin
             return result;
         }
 
-        const rows = await db
-            .select({
-                clipKey: videoLearningClipWord.clip_key,
-                word: videoLearningClipWord.word,
-            })
-            .from(videoLearningClipWord)
-            .where(inArray(videoLearningClipWord.clip_key, keys));
-
+        const CHUNK_SIZE = 500;
         const tempMap = new Map<string, Set<string>>();
-        for (const row of rows) {
-            const cleanedWord = typeof row.word === 'string' ? row.word.toLowerCase().trim() : '';
-            if (!cleanedWord) {
-                continue;
+        for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+            const chunk = keys.slice(i, i + CHUNK_SIZE);
+            const rows = await db
+                .select({
+                    clipKey: videoLearningClipWord.clip_key,
+                    word: videoLearningClipWord.word,
+                })
+                .from(videoLearningClipWord)
+                .where(inArray(videoLearningClipWord.clip_key, chunk));
+
+            for (const row of rows) {
+                const cleanedWord = typeof row.word === 'string' ? row.word.toLowerCase().trim() : '';
+                if (!cleanedWord) {
+                    continue;
+                }
+                if (!tempMap.has(row.clipKey)) {
+                    tempMap.set(row.clipKey, new Set());
+                }
+                tempMap.get(row.clipKey)?.add(cleanedWord);
             }
-            if (!tempMap.has(row.clipKey)) {
-                tempMap.set(row.clipKey, new Set());
-            }
-            tempMap.get(row.clipKey)?.add(cleanedWord);
         }
 
         tempMap.forEach((set, key) => {

@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 export const videoLearningClipWord = sqliteTable('dp_video_learning_clip_word', {
@@ -26,7 +26,8 @@ export const videoLearningClipWord = sqliteTable('dp_video_learning_clip_word', 
 }, (table) => ({
     // 创建复合唯一索引，确保同一个片段不会重复添加同一个单词
     // 使用 word-key 顺序优化单词查询性能
-    wordClipKeyUniqueIdx: uniqueIndex('idx_dp_video_learning_clip_word_word_clip_key_unique').on(table.word, table.clip_key)
+    wordClipKeyUniqueIdx: uniqueIndex('idx_dp_video_learning_clip_word_word_clip_key_unique').on(table.word, table.clip_key),
+    clipKeyIdx: index('idx_dp_video_learning_clip_word_clip_key').on(table.clip_key),
 }));
 
 export type VideoLearningClipWord = typeof videoLearningClipWord.$inferSelect;
