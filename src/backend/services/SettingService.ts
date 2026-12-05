@@ -258,6 +258,7 @@ export class SettingServiceImpl implements SettingService {
         );
         this.warnInvalidEnum(values['i18n.language'], ['system', 'zh-CN', 'en-US'] as const, 'i18n.language');
         this.warnInvalidEnum(values['player.autoPlayNext'], ['true', 'false'] as const, 'player.autoPlayNext');
+        this.warnInvalidEnum(values['player.autoClipOnWatch'], ['true', 'false'] as const, 'player.autoClipOnWatch');
         this.warnInvalidEnum(
             values['providers.subtitleTranslation'],
             SUBTITLE_TRANSLATION_ENGINES,
@@ -289,6 +290,7 @@ export class SettingServiceImpl implements SettingService {
                 value = this.requireEnumValue(value, ['dark', 'light'] as const, request.key);
                 break;
             case 'player.autoPlayNext':
+            case 'player.autoClipOnWatch':
                 value = this.requireBooleanString(value, request.key) ? 'true' : 'false';
                 break;
             case 'userSelect.playbackRateStack':

@@ -80,6 +80,16 @@ export const videoLearningApi = {
         backendClient.call('vocabulary/update', { oldWord, word, translate }),
 
     /**
+     * 设置单词的已掌握状态。
+     *
+     * @param word 待更新的单词。
+     * @param mastered 是否已掌握。
+     * @returns 操作结果。
+     */
+    setWordMastered: (word: string, mastered: boolean) =>
+        backendClient.call('vocabulary/set-mastered', { word, mastered }),
+
+    /**
      * 删除单词。
      *
      * @param word 待删除的单词。
@@ -156,4 +166,41 @@ export const videoLearningApi = {
      */
     startAutoClip: (videoPath: string, srtKey: string, srtPath?: string) =>
         backendClient.call('video-learning/auto-clip', { videoPath, srtKey, srtPath }),
+
+    /**
+     * 设置学习片段的“不喜欢”标记。
+     *
+     * @param key 片段键。
+     * @param disliked 是否不喜欢。
+     * @returns 操作结果。
+     */
+    setClipDisliked: (key: string, disliked: boolean) =>
+        backendClient.call('video-learning/set-disliked', { key, disliked }),
+
+    /**
+     * 查询按来源视频聚合的片段统计列表（按最近添加倒序）。
+     *
+     * @returns 来源视频聚合摘要列表。
+     */
+    listSourceVideos: () => backendClient.call('video-learning/source-videos'),
+
+    /**
+     * 批量删除指定来源视频关联的全部学习片段。
+     *
+     * @param videoName 源视频名称或路径。
+     * @returns 删除结果及数量。
+     */
+    deleteByVideoName: (videoName: string) =>
+        backendClient.call('video-learning/delete-by-video', { videoName }),
+
+    /**
+     * 在观看时长达标时保守触发一次生词自动裁切。
+     *
+     * @param videoPath 视频绝对路径。
+     * @param srtKey 字幕文件哈希。
+     * @param srtPath 字幕文件绝对路径。
+     * @returns 是否实际触发及原因。
+     */
+    tryAutoClipOnWatch: (videoPath: string, srtKey: string, srtPath?: string) =>
+        backendClient.call('video-learning/try-auto-clip-on-watch', { videoPath, srtKey, srtPath }),
 };

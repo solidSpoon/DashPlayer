@@ -29,6 +29,16 @@ export default class VocabularyController implements Controller {
         return this.vocabularyService.updateWord(params);
     }
 
+    /**
+     * 更新单词的已掌握状态。
+     *
+     * @param params 单词与目标掌握状态。
+     * @returns 更新结果。
+     */
+    public async setWordMastered(params: { word: string; mastered: boolean }) {
+        return this.vocabularyService.setWordMastered(params);
+    }
+
     public async deleteWord(params: { word: string }) {
         return this.vocabularyService.deleteWord(params.word);
     }
@@ -43,6 +53,7 @@ export default class VocabularyController implements Controller {
         registerRoute('vocabulary/import', (p) => this.importWords(p));
         registerRoute('vocabulary/favorite', (p) => this.favoriteWord(p));
         registerRoute('vocabulary/update', (p) => this.updateWord(p));
+        registerRoute('vocabulary/set-mastered', (p) => this.setWordMastered(p));
         registerRoute('vocabulary/delete', (p) => this.deleteWord(p));
         registerRoute('vocabulary/generate-definition', (p) => this.generateDefinition(p));
     }

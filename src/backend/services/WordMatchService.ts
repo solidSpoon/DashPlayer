@@ -101,12 +101,17 @@ export class WordMatchServiceImpl implements WordMatchService {
         }));
     }
 
+    /**
+     * 获取当前仍在学习中的生词词表（已掌握单词不再参与匹配、高亮与剪裁）。
+     *
+     * @returns 未掌握单词列表。
+     */
     async getVocabularyWords(): Promise<Word[]> {
         if (this.vocabularyWordsCache) {
             return this.vocabularyWordsCache;
         }
 
-        this.vocabularyWordsCache = await this.wordsRepository.getAll();
+        this.vocabularyWordsCache = await this.wordsRepository.getAll({ mastered: false });
         return this.vocabularyWordsCache;
     }
 

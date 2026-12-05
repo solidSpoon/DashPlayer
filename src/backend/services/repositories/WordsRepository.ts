@@ -5,6 +5,8 @@ import type { InsertWord, Word } from '@/backend/infrastructure/db/tables/words'
  */
 export interface GetAllWordsQuery {
     search?: string;
+    /** 按掌握状态筛选；省略时返回全部。 */
+    mastered?: boolean;
 }
 
 /**
@@ -43,6 +45,14 @@ export default interface WordsRepository {
      * @param value 更新后的单词与释义。
      */
     updateByWord(oldWord: string, value: WordContent): Promise<void>;
+    /**
+     * 按单词更新已掌握状态，匹配不区分大小写。
+     *
+     * @param word 单词。
+     * @param mastered 是否已掌握。
+     */
+    setMastered(word: string, mastered: boolean): Promise<void>;
+
     /**
      * 按单词删除记录，匹配不区分大小写。
      *

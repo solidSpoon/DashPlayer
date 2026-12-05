@@ -210,7 +210,13 @@
         "workflow4": "Save clips to Vocabulary Studio for review",
         "suitableTitle": "Best for:",
         "suitable1": "Quickly generating context-rich video flashcards for new words",
-        "suitable2": "Batch-creating bite-sized vocabulary review clips"
+        "suitable2": "Batch-creating bite-sized vocabulary review clips",
+        "autoToggleLabel": "Auto",
+        "autoToggleAria": "Toggle automatic vocabulary clip extraction while watching",
+        "autoToggleOnHint": "Auto-extract enabled: clips vocabulary words once per video after genuine watch time reaches 30% of duration (1m to 8m; 50%–60% for short clips). Click to disable.",
+        "autoToggleOffHint": "When enabled, automatically extracts vocabulary clips once per video after genuine watch time reaches 30% of duration (1m to 8m).",
+        "autoToggleFailed": "Failed to toggle auto extraction, please retry",
+        "autoTriggered": "Active watching detected — started extracting vocabulary clips in background"
     },
     "dubbing": {
         "micLabel": "Sentence dubbed",

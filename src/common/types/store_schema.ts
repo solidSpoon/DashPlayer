@@ -52,6 +52,7 @@ export const SettingKeyObj = {
     'appearance.fontSize': 'fontSizeLarge',
     'i18n.language': 'system',
     'player.autoPlayNext': 'false',
+    'player.autoClipOnWatch': 'false',
     'storage.path': '',
     'storage.collection': 'default',
     'proxy.mode': 'system',

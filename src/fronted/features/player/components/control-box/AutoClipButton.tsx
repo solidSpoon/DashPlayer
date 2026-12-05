@@ -4,7 +4,10 @@ import toast from 'react-hot-toast';
 import { codeBlock } from 'common-tags';
 import { Scissors } from 'lucide-react';
 import TooltippedButton from '@/fronted/components/shared/common/TooltippedButton';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import useFile from '@/fronted/features/file-browser/fileStore';
+import useSetting from '@/fronted/features/settings/settingsStore';
+import { cn } from '@/fronted/lib/utils';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
@@ -37,6 +40,8 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   const videoPath = useFile((state) => state.videoPath);
   const srtHash = useFile((state) => state.srtHash);
   const subtitlePath = useFile((state) => state.subtitlePath);
+  const autoClipOnWatch = useSetting((state) => state.setting('player.autoClipOnWatch')) === 'true';
+  const setSetting = useSetting((state) => state.setSetting);
   const canQuery = !!(videoPath && srtHash && subtitlePath);
 
   const { data: globalQueueStatus, mutate: mutateGlobalQueueStatus } = useSWR<GlobalVideoLearningClipQueueStatusVO>(
@@ -280,15 +285,63 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   - ${t('autoClip.suitable2')}
   `;
 
+  const handleToggleAutoClipOnWatch = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.blur();
+    const next = !autoClipOnWatch;
+    try {
+      await setSetting('player.autoClipOnWatch', next ? 'true' : 'false');
+    } catch (error) {
+      logger.error('切换智能自动剪裁开关失败', { error });
+      toast.error(t('autoClip.autoToggleFailed'));
+    }
+  };
+
   return (
-    <TooltippedButton
-      icon={Scissors}
-      text={getButtonText()}
-      disabled={isDisabled}
-      onClick={!isDisabled ? handleClick : undefined}
-      tooltipMd={tooltipMd}
-      variant="ghost"
-      className={className}
-    />
+    <div
+      className={cn(
+        'inline-flex items-center h-8 rounded-lg border border-border/70 bg-muted/30 shadow-none',
+        className,
+      )}
+    >
+      <TooltippedButton
+        icon={Scissors}
+        text={getButtonText()}
+        disabled={isDisabled}
+        onClick={!isDisabled ? handleClick : undefined}
+        tooltipMd={tooltipMd}
+        variant="ghost"
+        className="h-full rounded-l-[7px] rounded-r-none border-0 bg-transparent hover:bg-muted/70 pl-3 pr-2.5 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none"
+      />
+
+      {!autoClipOnWatch && (
+        <span className="h-3.5 w-px bg-border/70 shrink-0" aria-hidden />
+      )}
+
+      <TooltipProvider delayDuration={250}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-pressed={autoClipOnWatch}
+              aria-label={t('autoClip.autoToggleAria')}
+              onClick={handleToggleAutoClipOnWatch}
+              className={cn(
+                'h-full rounded-r-[7px] rounded-l-none px-2.5 text-xs transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
+                autoClipOnWatch
+                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 font-medium'
+                  : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/70 font-normal',
+              )}
+            >
+              {t('autoClip.autoToggleLabel')}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-xs leading-relaxed">
+            {autoClipOnWatch
+              ? t('autoClip.autoToggleOnHint')
+              : t('autoClip.autoToggleOffHint')}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
   );
 }

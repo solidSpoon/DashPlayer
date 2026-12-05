@@ -64,5 +64,24 @@ export default class VideoLearningApiController implements Controller {
             const data = await this.videoLearningService.getWordClipStats();
             return { success: true, data };
         });
+
+        registerRoute('video-learning/set-disliked', async (params) => {
+            const success = await this.videoLearningService.setClipDisliked(params.key, params.disliked);
+            return { success };
+        });
+
+        registerRoute('video-learning/source-videos', async () => {
+            const data = await this.videoLearningService.listSourceVideos();
+            return { success: true, data };
+        });
+
+        registerRoute('video-learning/delete-by-video', async (params) => {
+            const deletedCount = await this.videoLearningService.deleteClipsByVideoName(params.videoName);
+            return { success: true, deletedCount };
+        });
+
+        registerRoute('video-learning/try-auto-clip-on-watch', async (params) => {
+            return await this.videoLearningService.tryAutoClipOnWatch(params.videoPath, params.srtKey, params.srtPath);
+        });
     }
 }

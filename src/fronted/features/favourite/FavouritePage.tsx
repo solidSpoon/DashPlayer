@@ -76,7 +76,8 @@ const Favorite = () => {
             if (cancelled || !result.success || !Array.isArray(result.data)) {
                 return;
             }
-            const words = (result.data as { word: string }[])
+            const words = (result.data as { word: string; mastered?: boolean }[])
+                .filter((row) => !row.mastered)
                 .map((row) => row.word)
                 .filter((word): word is string => !!word);
             // 同步清空词形映射，避免残留上一页面的形态数据干扰命中判断。

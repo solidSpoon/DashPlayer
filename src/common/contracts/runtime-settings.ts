@@ -34,6 +34,7 @@ export const runtimeSettingKeys = [
     'appearance.fontSize',
     'i18n.language',
     'player.autoPlayNext',
+    'player.autoClipOnWatch',
 ] as const satisfies readonly SettingKey[];
 
 /**
@@ -47,6 +48,7 @@ export type RuntimeSettingKey = typeof runtimeSettingKeys[number];
 export type RuntimeWritableSettingKey =
     | 'appearance.theme'
     | 'player.autoPlayNext'
+    | 'player.autoClipOnWatch'
     | 'userSelect.playbackRateStack';
 
 /**

@@ -80,6 +80,25 @@ export interface DeleteWordResult {
     error?: string;
 }
 
+/**
+ * 设置单词掌握状态的参数。
+ */
+export interface SetWordMasteredParams {
+    /** 单词。 */
+    word: string;
+    /** 是否已掌握。 */
+    mastered: boolean;
+}
+
+/**
+ * 设置单词掌握状态的返回结果。
+ */
+export interface SetWordMasteredResult {
+    success: boolean;
+    data?: { word: string; mastered: boolean };
+    error?: string;
+}
+
 export interface GenerateDefinitionResult {
     success: boolean;
     data?: string;
@@ -97,7 +116,7 @@ export default interface VocabularyService {
      * - 输入的变体（复数、时态等）先还原为原始形态（lemma）再查重入库；
      * - 释义优先使用调用方随交互携带的词典结果（如播放器弹窗已查到的释义），
      *   未携带或为空时才调用词典 AI 生成；
-     * - 已存在的单词直接返回现有记录（幂等）。
+     * - 已存在的单词若已标为掌握，则重置回学习中。
      *
      * @param word 用户点击的单词原文（可能是复数、时态等变体）。
      * @param translate 调用方已有的释义文本；为空时由 AI 生成。
@@ -107,6 +126,10 @@ export default interface VocabularyService {
      * 编辑单词与释义；单词变化时同步迁移片段关联。
      */
     updateWord(params: UpdateWordParams): Promise<SimpleActionResult>;
+    /**
+     * 设置单词的已掌握状态。
+     */
+    setWordMastered(params: SetWordMasteredParams): Promise<SetWordMasteredResult>;
     /**
      * 删除单词，并清理其片段关联。
      *
@@ -160,15 +183,16 @@ export class VocabularyServiceImpl implements VocabularyService {
      * @param rows 单词数据。
      * @returns 配置好列宽的工作表。
      */
-    private createVocabularyWorksheet(rows: Array<{ 英文: string; 释义: string }>) {
-        const headers = ['英文', '释义'];
+    private createVocabularyWorksheet(rows: Array<{ 英文: string; 释义: string; 已掌握?: string }>) {
+        const headers = ['英文', '释义', '已掌握'];
         const worksheet = rows.length > 0
             ? XLSX.utils.json_to_sheet(rows, { header: headers })
             : XLSX.utils.aoa_to_sheet([headers]);
 
         worksheet['!cols'] = [
             { wch: 25 },
-            { wch: 50 }
+            { wch: 50 },
+            { wch: 12 }
         ];
 
         return worksheet;
@@ -184,27 +208,58 @@ export class VocabularyServiceImpl implements VocabularyService {
      * @param worksheet 默认词表工作表。
      */
     private addDefaultVocabularyRestoreNote(worksheet: XLSX.WorkSheet): void {
-        worksheet.D1 = {
+        worksheet.E1 = {
             t: 's',
             v: '恢复说明',
             c: [
                 {
                     a: 'DashPlayer',
-                    t: '如果想恢复默认词表，可以把这一页的内容复制到第一个工作表“单词管理”里，然后再导入。'
+                    t: '如果想恢复默认词表，可以把这一页的内容复制到第一个工作表“单词管理”里，然后再导入；“已掌握”列填“是”表示已掌握，留空表示学习中。'
                 }
             ]
         };
 
         const range = XLSX.utils.decode_range(worksheet['!ref'] ?? 'A1');
-        range.e.c = Math.max(range.e.c, 3);
+        range.e.c = Math.max(range.e.c, 4);
         range.e.r = Math.max(range.e.r, 0);
         worksheet['!ref'] = XLSX.utils.encode_range(range);
 
         const baseCols = worksheet['!cols'] ?? [];
         baseCols[0] = baseCols[0] ?? { wch: 25 };
         baseCols[1] = baseCols[1] ?? { wch: 50 };
-        baseCols[3] = baseCols[3] ?? { wch: 12 };
+        baseCols[2] = baseCols[2] ?? { wch: 12 };
+        baseCols[4] = baseCols[4] ?? { wch: 12 };
         worksheet['!cols'] = baseCols;
+    }
+
+    /**
+     * 解析导入行中的“已掌握”状态；当工作表不包含掌握状态列时返回 undefined 以保留历史状态。
+     *
+     * @param row 导入的单元格行对象。
+     * @param hasMasteredColumn 工作表表头是否包含掌握状态列。
+     * @returns 解析后的布尔值；老版本两列表格无此列时返回 undefined。
+     */
+    private parseMasteredValue(row: Record<string, unknown>, hasMasteredColumn: boolean): boolean | undefined {
+        if (!hasMasteredColumn) {
+            return undefined;
+        }
+        const masteredKeys = ['已掌握', '状态', 'mastered', 'Mastered'];
+        const matchedKey = masteredKeys.find((key) => Object.prototype.hasOwnProperty.call(row, key));
+        if (!matchedKey) {
+            return false;
+        }
+        const rawValue = row[matchedKey];
+        if (typeof rawValue === 'boolean') {
+            return rawValue;
+        }
+        if (typeof rawValue === 'number') {
+            return rawValue === 1;
+        }
+        if (typeof rawValue !== 'string') {
+            return false;
+        }
+        const normalized = rawValue.trim().toLowerCase();
+        return ['是', '已掌握', 'true', '1', 'yes', 'y'].includes(normalized);
     }
 
     /**
@@ -214,15 +269,23 @@ export class VocabularyServiceImpl implements VocabularyService {
      * - 仅解析第一个工作表。
      * - 单词统一小写归一，并以小写形式为键去重，后出现的行覆盖前面的内容，
      *   避免同一单词的大小写变体分写成两条并撞唯一约束。
-     * - 空行会被忽略。
+     * - 空行会被忽略；若表头含“已掌握”等列则同步解析掌握状态。
      *
      * @param worksheet Excel 工作表。
      * @returns 归一化后的完整单词列表。
      */
     private parseImportedWords(worksheet: XLSX.WorkSheet) {
+        const headerRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as unknown[][];
+        const firstRowHeaders = Array.isArray(headerRows[0])
+            ? headerRows[0].map((cell) => String(cell ?? '').trim())
+            : [];
+        const hasMasteredColumn = ['已掌握', '状态', 'mastered', 'Mastered'].some((col) =>
+            firstRowHeaders.includes(col)
+        );
+
         const jsonData = XLSX.utils.sheet_to_json(worksheet);
         const now = new Date().toISOString();
-        const importedWords = new Map<string, { word: string; translate: string | null }>();
+        const importedWords = new Map<string, { word: string; translate: string | null; mastered?: boolean }>();
 
         for (const row of jsonData as Array<Record<string, unknown>>) {
             const english = row['英文'] || row['word'] || row['Word'];
@@ -236,14 +299,16 @@ export class VocabularyServiceImpl implements VocabularyService {
             importedWords.set(wordText, {
                 word: wordText,
                 translate: typeof translate === 'string' ? translate.trim() : null,
+                mastered: this.parseMasteredValue(row, hasMasteredColumn),
             });
         }
 
         return Array.from(importedWords.values()).map((item) => ({
-                word: item.word,
-                translate: item.translate || null,
-                created_at: now,
-                updated_at: now,
+            word: item.word,
+            translate: item.translate || null,
+            mastered: item.mastered,
+            created_at: now,
+            updated_at: now,
         }));
     }
 
@@ -257,6 +322,7 @@ export class VocabularyServiceImpl implements VocabularyService {
                     id: word.id,
                     word: word.word,
                     translate: word.translate || '',
+                    mastered: Boolean(word.mastered),
                     created_at: word.created_at,
                     updated_at: word.updated_at
                 }))
@@ -290,13 +356,17 @@ export class VocabularyServiceImpl implements VocabularyService {
             }
 
             const defaultWords = await loadDefaultVocabulary();
-            const currentVocabularyRows = (wordsResult.data as Array<{ word: string; translate: string | null }>).map(word => ({
+            const currentVocabularyRows = (
+                wordsResult.data as Array<{ word: string; translate: string | null; mastered?: boolean }>
+            ).map(word => ({
                 英文: word.word,
-                释义: word.translate || ''
+                释义: word.translate || '',
+                已掌握: word.mastered ? '是' : ''
             }));
             const defaultVocabularyRows = defaultWords.map(word => ({
                 英文: word.word,
-                释义: word.translate || ''
+                释义: word.translate || '',
+                已掌握: ''
             }));
 
             const wb = XLSX.utils.book_new();
@@ -352,7 +422,11 @@ export class VocabularyServiceImpl implements VocabularyService {
             }
 
             const existingWords = await this.wordsRepository.getAll();
-            const importedWords = this.parseImportedWords(worksheet);
+            const existingMasteredMap = new Map(existingWords.map((item) => [item.word, item.mastered]));
+            const importedWords = this.parseImportedWords(worksheet).map((item) => ({
+                ...item,
+                mastered: item.mastered !== undefined ? item.mastered : (existingMasteredMap.get(item.word) ?? false),
+            }));
             const existingWordSet = new Set(existingWords.map((item) => item.word));
             const importedWordSet = new Set(importedWords.map((item) => item.word));
             const retainedCount = importedWords.filter((item) => existingWordSet.has(item.word)).length;
@@ -415,6 +489,11 @@ export class VocabularyServiceImpl implements VocabularyService {
             const lemma = lemmatizeWord(input);
             const existing = await this.wordsRepository.findByWord(lemma);
             if (existing) {
+                // 曾标记为已掌握的词被用户再次主动收藏时，恢复到学习中并失效匹配缓存。
+                if (existing.mastered) {
+                    await this.wordsRepository.setMastered(existing.word, false);
+                    this.invalidateVocabularyCaches();
+                }
                 return {
                     success: true,
                     data: {
@@ -516,6 +595,54 @@ export class VocabularyServiceImpl implements VocabularyService {
             return {
                 success: false,
                 error: error instanceof Error ? error.message : '更新单词失败'
+            };
+        }
+    }
+
+    /**
+     * 设置单词的已掌握状态。
+     *
+     * 行为说明：
+     * - 按小写入库词定位记录，不存在时返回错误；
+     * - 状态变化后立即失效词表匹配、字幕分析与剪裁分析缓存。
+     *
+     * @param params 单词与掌握状态。
+     * @returns 操作结果。
+     */
+    async setWordMastered(params: SetWordMasteredParams): Promise<SetWordMasteredResult> {
+        try {
+            const normalized = params.word?.trim().toLowerCase() ?? '';
+            if (!normalized) {
+                return {
+                    success: false,
+                    error: '单词不能为空'
+                };
+            }
+
+            const existing = await this.wordsRepository.findByWord(normalized);
+            if (!existing) {
+                return {
+                    success: false,
+                    error: '未找到要更新的单词'
+                };
+            }
+
+            const mastered = Boolean(params.mastered);
+            await this.wordsRepository.setMastered(existing.word, mastered);
+            this.invalidateVocabularyCaches();
+
+            return {
+                success: true,
+                data: {
+                    word: existing.word,
+                    mastered,
+                },
+            };
+        } catch (error) {
+            this.logger.error('更新单词掌握状态失败', { error });
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : '更新单词掌握状态失败'
             };
         }
     }

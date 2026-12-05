@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { injectable } from 'inversify';
 
 import db from '@/backend/infrastructure/db';
+import { videoLearningClip } from '@/backend/infrastructure/db/tables/videoLearningClip';
 import { videoLearningClipWord } from '@/backend/infrastructure/db/tables/videoLearningClipWord';
 
 import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
@@ -57,24 +58,27 @@ export default class VideoLearningClipWordRepositoryImpl implements VideoLearnin
     }
 
     /**
-     * 按单词聚合片段统计：数量与最近一次被添加视频的时间。
+     * 按单词聚合片段统计：总数量、未标不喜欢的有效数量与最近一次被添加视频的时间。
      *
-     * @returns 单词到片段数量及最近添加视频时间的映射。
+     * @returns 单词到片段数量、有效数量及最近添加视频时间的映射。
      */
     public async statsGroupedByWord(): Promise<Record<string, WordClipStats>> {
         const rows = await db
             .select({
                 word: videoLearningClipWord.word,
                 count: sql<number>`count(*)`,
+                activeCount: sql<number>`sum(case when ${videoLearningClip.disliked} = 0 then 1 else 0 end)`,
                 lastAddedAt: sql<string>`max(${videoLearningClipWord.created_at})`,
             })
             .from(videoLearningClipWord)
+            .innerJoin(videoLearningClip, eq(videoLearningClipWord.clip_key, videoLearningClip.key))
             .groupBy(videoLearningClipWord.word);
 
         const result: Record<string, WordClipStats> = {};
         for (const row of rows) {
             result[row.word] = {
                 count: Number(row.count) || 0,
+                activeCount: Number(row.activeCount) || 0,
                 lastAddedAt: row.lastAddedAt ?? '',
             };
         }

@@ -15,6 +15,8 @@ export interface VideoClip {
     videoPath: string;
     /** 片段创建时间戳。 */
     createdAt: number;
+    /** 是否已被用户标为不喜欢。 */
+    disliked?: boolean;
     /** 片段对应的字幕行。 */
     clipContent: ClipSrtLine[];
     /** 片段关联的词汇信息。 */

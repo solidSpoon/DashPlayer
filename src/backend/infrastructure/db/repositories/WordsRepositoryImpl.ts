@@ -1,4 +1,4 @@
-import { eq, like, or, sql } from 'drizzle-orm';
+import { and, eq, like, or, sql } from 'drizzle-orm';
 import { injectable } from 'inversify';
 
 import db from '@/backend/infrastructure/db';
@@ -26,17 +26,23 @@ export default class WordsRepositoryImpl implements WordsRepository {
     }
 
     public async getAll(query: GetAllWordsQuery = {}): Promise<Word[]> {
+        const conditions = [];
+        if (query.search) {
+            conditions.push(
+                or(
+                    like(words.word, `%${query.search}%`),
+                    like(words.translate, `%${query.search}%`),
+                ),
+            );
+        }
+        if (query.mastered !== undefined) {
+            conditions.push(eq(words.mastered, query.mastered));
+        }
+
         return db
             .select()
             .from(words)
-            .where(
-                query.search
-                    ? or(
-                        like(words.word, `%${query.search}%`),
-                        like(words.translate, `%${query.search}%`),
-                    )
-                    : undefined,
-            );
+            .where(conditions.length > 0 ? and(...conditions) : undefined);
     }
 
     /**
@@ -105,6 +111,22 @@ export default class WordsRepositoryImpl implements WordsRepository {
                 updated_at: new Date().toISOString(),
             })
             .where(this.wordEquals(oldWord))
+            .run();
+    }
+
+    /**
+     * 按单词更新已掌握状态。
+     *
+     * @param word 单词。
+     * @param mastered 是否已掌握。
+     */
+    public async setMastered(word: string, mastered: boolean): Promise<void> {
+        db.update(words)
+            .set({
+                mastered,
+                updated_at: new Date().toISOString(),
+            })
+            .where(this.wordEquals(word))
             .run();
     }
 
