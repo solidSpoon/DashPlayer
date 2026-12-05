@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.26.0](https://github.com/solidSpoon/DashPlayer/compare/v6.25.0...v6.26.0) (2026-12-05)
+
+
+### Features
+
+* **playback-repair:** 重构播放修复为受管修复版、精准探测、硬件加速与左下角通知堆栈 ([74019b6](https://github.com/solidSpoon/DashPlayer/commit/74019b665b123e40e0d4f155a8b8e006e7c54c57))
+* **playback-repair:** 重构播放修复为受管修复版、精准编解码探测、硬件加速与左下角通知堆栈 ([ef1e27b](https://github.com/solidSpoon/DashPlayer/commit/ef1e27b539d5fde952ef21f47a5cdea8a0f49990))
+* support seamless hover video preview across media lists ([274d9a5](https://github.com/solidSpoon/DashPlayer/commit/274d9a55bea697e385e393226e1f7af172c9259a))
+* support seamless hover video preview across media lists ([5a668bc](https://github.com/solidSpoon/DashPlayer/commit/5a668bccb12f3444125d15b5167160004e523f5d))
+* **vocabulary-studio:** sort mastered words by recently mastered time ([356d8e3](https://github.com/solidSpoon/DashPlayer/commit/356d8e3ef1f7a0c5f30dd93b7908eeabc80cfeb4))
+* **vocabulary-studio:** sort mastered words by recently mastered time ([f71dc9a](https://github.com/solidSpoon/DashPlayer/commit/f71dc9a5d43b50607e3c2a0caa9f693ba4b16b91))
+
+
+### Bug Fixes
+
+* **vocabulary-studio:** keep current word selected after marking mastered ([5614f12](https://github.com/solidSpoon/DashPlayer/commit/5614f12ec199eb5b0d1936a05e222fbd280d34cc))
+
 ## [6.25.0](https://github.com/solidSpoon/DashPlayer/compare/v6.24.0...v6.25.0) (2026-12-05)
 
 
