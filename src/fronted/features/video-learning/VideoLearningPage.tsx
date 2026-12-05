@@ -118,7 +118,15 @@ export default function VideoLearningPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<WordStatusFilter>('learning');
   const [onlyWithClips, setOnlyWithClips] = useState(false);
-  const [sortMode, setSortMode] = useState<SortMode>('usage');
+  /** 学习中默认按出现次数排序，已掌握默认按最近标记时间倒序，切页签各自记忆。 */
+  const [sortModes, setSortModes] = useState<Record<WordStatusFilter, SortMode>>({
+    learning: 'usage',
+    mastered: 'recentMastered',
+  });
+  const sortMode = sortModes[statusFilter];
+  const handleSortModeChange = useCallback((mode: SortMode) => {
+    setSortModes((prev) => ({ ...prev, [statusFilter]: mode }));
+  }, [statusFilter]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [togglingMastered, setTogglingMastered] = useState(false);
   const [sourceVideosOpen, setSourceVideosOpen] = useState(false);
@@ -411,7 +419,7 @@ export default function VideoLearningPage() {
   }, [fetchWords, invalidateAllClipSearches]);
 
   /**
-   * 切换单词“已掌握”状态，并同步生词高亮与当前学习焦点。
+   * 切换单词“已掌握”状态，并同步生词高亮、更新时间与当前学习焦点。
    */
   const handleToggleMastered = useCallback(async (word: WordItem, nextMastered: boolean) => {
     if (togglingMastered) return;
@@ -430,8 +438,9 @@ export default function VideoLearningPage() {
         vocabularyState.addVocabularyWords([word.word]);
       }
 
+      const updatedAt = new Date().toISOString();
       const updatedWords = words.map((item) =>
-        item.id === word.id ? { ...item, mastered: nextMastered } : item,
+        item.id === word.id ? { ...item, mastered: nextMastered, updated_at: updatedAt } : item,
       );
       setWords(updatedWords);
 
@@ -447,7 +456,7 @@ export default function VideoLearningPage() {
           handleClearSelection();
         }
       } else if (selectedWord?.id === word.id) {
-        setSelectedWord({ ...word, mastered: nextMastered });
+        setSelectedWord({ ...word, mastered: nextMastered, updated_at: updatedAt });
       }
 
       void invalidateAllClipSearches();
@@ -698,7 +707,7 @@ export default function VideoLearningPage() {
               onlyWithClips={onlyWithClips}
               onOnlyWithClipsChange={setOnlyWithClips}
               sortMode={sortMode}
-              onSortModeChange={setSortMode}
+              onSortModeChange={handleSortModeChange}
               onWordClick={handleWordClick}
               onClearSelection={handleClearSelection}
               onEditWord={setEditingWord}

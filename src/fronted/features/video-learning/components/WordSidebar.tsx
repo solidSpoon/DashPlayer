@@ -45,7 +45,22 @@ export interface WordItem {
 export type WordStatusFilter = 'learning' | 'mastered';
 
 /** 单词列表排序方式。 */
-export type SortMode = 'usage' | 'recentVideo' | 'recentAdded' | 'alphabetical';
+export type SortMode = 'usage' | 'recentVideo' | 'recentAdded' | 'recentMastered' | 'alphabetical';
+
+/**
+ * 将 SQLite `CURRENT_TIMESTAMP`（UTC 无时区）或 ISO 时间字符串转为毫秒时间戳，无法解析时返回 0。
+ */
+function parseUtcTimestampMs(value?: string | null): number {
+  if (!value) return 0;
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  // SQLite CURRENT_TIMESTAMP 形如 "2026-12-05 06:00:00"，统一转为 ISO UTC 格式以对齐 ISO 字符串比较
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}Z`
+    : trimmed;
+  const ms = Date.parse(normalized);
+  return Number.isNaN(ms) ? 0 : ms;
+}
 
 /**
  * 按指定排序方式对单词列表排序（纯函数，不修改原数组）。
@@ -71,9 +86,12 @@ export function sortWordItems(items: WordItem[], sortMode: SortMode): WordItem[]
     });
   } else if (sortMode === 'recentAdded') {
     sorted.sort((a, b) => {
-      const aAt = a.created_at ?? '';
-      const bAt = b.created_at ?? '';
-      const diff = bAt.localeCompare(aAt);
+      const diff = parseUtcTimestampMs(b.created_at) - parseUtcTimestampMs(a.created_at);
+      return diff !== 0 ? diff : a.word.localeCompare(b.word);
+    });
+  } else if (sortMode === 'recentMastered') {
+    sorted.sort((a, b) => {
+      const diff = parseUtcTimestampMs(b.updated_at) - parseUtcTimestampMs(a.updated_at);
       return diff !== 0 ? diff : a.word.localeCompare(b.word);
     });
   } else {
@@ -301,6 +319,9 @@ export default function WordSidebar({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {statusFilter === 'mastered' && (
+                  <SelectItem value="recentMastered">{t('sortByRecentMastered')}</SelectItem>
+                )}
                 <SelectItem value="usage">{t('sortByUsage')}</SelectItem>
                 <SelectItem value="recentVideo">{t('sortByRecentVideo')}</SelectItem>
                 <SelectItem value="recentAdded">{t('sortByRecentAdded')}</SelectItem>

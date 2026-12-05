@@ -51,6 +51,7 @@
     "sortAlphabetical": "Alphabetical",
     "sortByRecentVideo": "Recent videos",
     "sortByRecentAdded": "Recently added",
+    "sortByRecentMastered": "Recently mastered",
     "onlyWithClips": "With clips ({{count}})",
     "onlyWithClipsHint": "Show only words that already have video clips",
     "wordStatusTabs": "Word status filter",
