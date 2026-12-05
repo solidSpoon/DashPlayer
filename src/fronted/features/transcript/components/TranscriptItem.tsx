@@ -9,8 +9,8 @@ import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import TimeUtil from '@/common/utils/TimeUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
-import UrlUtil from '@/common/utils/UrlUtil';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import useInView from '@/fronted/hooks/useInView';
 import useSWR from 'swr';
 import { transcriptApi } from '../transcriptApi';
@@ -75,7 +75,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
     const [started, setStarted] = React.useState(false);
     const [cancelling, setCancelling] = React.useState(false);
     const [openingPlayer, setOpeningPlayer] = React.useState(false);
-    const [thumbnailError, setThumbnailError] = React.useState(false);
+    const [hover, setHover] = React.useState(false);
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const inView = useInView(containerRef);
     const logger = getRendererLogger('TranscriptItem');
@@ -86,12 +86,6 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
         inView && isVideo ? [SWR_KEY.SPLIT_VIDEO_THUMBNAIL, file, 0] : null,
         ([_key, path, time]: [string, string, number]) => fileBrowserApi.getThumbnail(path, time)
     );
-
-    const [lastThumbnail, setLastThumbnail] = React.useState(thumbnail);
-    if (thumbnail !== lastThumbnail) {
-        setLastThumbnail(thumbnail);
-        setThumbnailError(false);
-    }
 
     logger.debug('task status updated', { file, status: task.status });
 
@@ -252,11 +246,11 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
         );
     };
 
-    const showThumbnail = Boolean(thumbnail) && !thumbnailError;
-
     return (
         <div
             ref={containerRef}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => setHover(false)}
             className="relative h-[84px] shrink-0 overflow-hidden rounded-xl border border-border/70 bg-card px-3.5 shadow-2xs hover:border-border hover:shadow-xs transition-all group flex items-center gap-3.5"
         >
             {/* 左侧缩略图 + 文件信息 + 内联状态 */}
@@ -264,20 +258,23 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                 <TooltipProvider>
                     <Tooltip>
                         <TooltipTrigger className="text-left flex items-center gap-3.5 w-full min-w-0">
-                            <div className="relative w-[106px] h-[60px] shrink-0 overflow-hidden rounded-lg border border-border/60 bg-muted/60 flex items-center justify-center text-muted-foreground">
-                                {showThumbnail ? (
-                                    <img
-                                        src={UrlUtil.toUrl(thumbnail ?? '')}
-                                        alt=""
-                                        className="w-full h-full object-cover"
-                                        onError={() => setThumbnailError(true)}
-                                    />
-                                ) : isVideo ? (
-                                    <FileVideo className="h-5 w-5 opacity-70" />
-                                ) : (
-                                    <FileAudio2 className="h-5 w-5 opacity-70" />
-                                )}
-                            </div>
+                            <HoverVideoThumbnail
+                                hovered={hover}
+                                previewPath={isVideo ? file : null}
+                                thumbnailPath={thumbnail}
+                                thumbnailTime={0}
+                                alt={fInfo?.baseName || file}
+                                className="w-[106px] h-[60px] shrink-0 rounded-lg border border-border/60 bg-muted/60 text-muted-foreground"
+                                fallback={
+                                    <div className="flex h-full w-full items-center justify-center">
+                                        {isVideo ? (
+                                            <FileVideo className="h-5 w-5 opacity-70" />
+                                        ) : (
+                                            <FileAudio2 className="h-5 w-5 opacity-70" />
+                                        )}
+                                    </div>
+                                }
+                            />
                             <div className="min-w-0 flex-1 overflow-hidden">
                                 <div className="truncate text-sm font-medium text-foreground">
                                     {fInfo?.baseName || file}

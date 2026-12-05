@@ -17,9 +17,9 @@ import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import PathUtil from '@/common/utils/PathUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
 import { Progress } from '@/fronted/components/ui/progress';
-import UrlUtil from '@/common/utils/UrlUtil';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
 import MusicCard from '@/fronted/features/file-browser/components/music-card';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -41,6 +41,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
 }) => {
     const { t } = useTranslation('common');
     const [contextMenu, setContextMenu] = React.useState(false);
+    const [hover, setHover] = React.useState(false);
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const inView = useInView(containerRef);
     const isFolder = v.isFolder;
@@ -79,6 +80,8 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                             ref={containerRef}
                             role="button"
                             tabIndex={0}
+                            onMouseEnter={() => setHover(true)}
+                            onMouseLeave={() => setHover(false)}
                             onKeyDown={(e) => {
                                 // 仅处理容器自身的按键，避免拦截子按钮的 Enter/Space
                                 if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {
@@ -108,34 +111,39 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                                 <MusicCard fileName={v.fileName} />
                                             </div>
                                         ) : shouldLoadThumbnail ? (
-                                            thumbnail ? (
-                                                <img
-                                                    src={UrlUtil.toUrl(thumbnail)}
-                                                    alt={v.fileName}
-                                                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover/file-item:scale-105"
-                                                />
-                                            ) : thumbnailLoading ? (
-                                                <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-                                                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground/70" />
-                                                </div>
-                                            ) : (
-                                                <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-                                                    <FileVideo2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
-                                                </div>
-                                            )
+                                            <HoverVideoThumbnail
+                                                hovered={hover && !contextMenu}
+                                                previewPath={v.playbackPath || PathUtil.join(v.basePath, v.fileName)}
+                                                thumbnailPath={thumbnail}
+                                                thumbnailLoading={thumbnailLoading}
+                                                thumbnailTime={v.current_position}
+                                                alt={v.fileName}
+                                                className="absolute inset-0 h-full w-full"
+                                                mediaClassName="transition-transform duration-200 group-hover/file-item:scale-105"
+                                                loadingFallback={
+                                                    <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+                                                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground/70" />
+                                                    </div>
+                                                }
+                                                fallback={
+                                                    <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+                                                        <FileVideo2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
+                                                    </div>
+                                                }
+                                            />
                                         ) : (
                                             <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
                                                 <FileAudio2 className="h-6 w-6 stroke-[1.5] text-muted-foreground/70" />
                                             </div>
                                         )}
                                         {!isFolder && !isAudio && v?.duration > 0 && (
-                                            <div className="pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
+                                            <div className="z-10 pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
                                                 {TimeUtil.secondToTimeStrCompact(v.duration)}
                                             </div>
                                         )}
                                         {progress > 0 && (
                                             <Progress
-                                                className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-full rounded-none bg-black/20"
+                                                className="z-10 pointer-events-none absolute bottom-0 left-0 h-0.5 w-full rounded-none bg-black/20"
                                                 value={progress}
                                             />
                                         )}

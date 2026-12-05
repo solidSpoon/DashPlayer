@@ -13,8 +13,8 @@ import {
 import type { RepairedMediaItem, RepairRecipe } from '@/common/contracts/playback-repair';
 import MediaUtil from '@/common/utils/MediaUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
-import UrlUtil from '@/common/utils/UrlUtil';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import { Button } from '@/fronted/components/ui/button';
 import {
     AlertDialog,
@@ -87,33 +87,29 @@ function RepairedMediaCard({
             className="group flex gap-3.5 p-3 relative rounded-xl border border-border/60 bg-card hover:bg-muted/25 transition-colors text-foreground select-none"
         >
             {/* 缩略图：直接使用受管目录中已兼容的修复版输出，悬停支持静音预览 */}
-            <div className="relative w-32 sm:w-36 shrink-0 rounded-lg overflow-hidden bg-muted/60 border border-border/40 aspect-video flex items-center justify-center">
-                {hover && !isAudio ? (
-                    <video
-                        className="w-full h-full object-cover pointer-events-none"
-                        src={UrlUtil.toUrl(item.outputPath)}
-                        muted
-                        autoPlay
-                        loop
-                        playsInline
-                    />
-                ) : thumbnail ? (
-                    <img
-                        src={UrlUtil.toUrl(thumbnail)}
-                        className="w-full h-full object-cover"
-                        alt={displayName}
-                    />
-                ) : isAudio ? (
-                    <Music className="w-6 h-6 text-muted-foreground/60" />
-                ) : (
-                    <Film className="w-6 h-6 text-muted-foreground/60" />
-                )}
+            <HoverVideoThumbnail
+                hovered={hover}
+                previewPath={!isAudio ? item.outputPath : null}
+                thumbnailPath={thumbnail}
+                thumbnailTime={5}
+                alt={displayName}
+                className="w-32 sm:w-36 shrink-0 rounded-lg bg-muted/60 border border-border/40 aspect-video"
+                fallback={
+                    <div className="flex h-full w-full items-center justify-center">
+                        {isAudio ? (
+                            <Music className="w-6 h-6 text-muted-foreground/60" />
+                        ) : (
+                            <Film className="w-6 h-6 text-muted-foreground/60" />
+                        )}
+                    </div>
+                }
+            >
                 {duration !== undefined && (
-                    <div className="absolute bottom-1 right-1 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
+                    <div className="z-10 pointer-events-none absolute bottom-1 right-1 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
                         {TimeUtil.secondToTimeStrCompact(duration)}
                     </div>
                 )}
-            </div>
+            </HoverVideoThumbnail>
 
             {/* 信息与操作区 */}
             <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">

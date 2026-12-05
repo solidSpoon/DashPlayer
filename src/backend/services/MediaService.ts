@@ -6,6 +6,7 @@ import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/Stor
 import type FfmpegService from '@/backend/services/FfmpegService';
 import TYPES from '@/backend/ioc/types';
 import { ObjUtil } from '@/backend/utils/ObjUtil';
+import { calculateThumbnailTimestamp } from '@/common/utils/thumbnail-timestamp';
 import type { VideoInfo } from '@/common/types/video-info';
 
 /** 缩略图清晰度。 */
@@ -83,7 +84,7 @@ export class MediaServiceImpl implements MediaService {
     ): Promise<string> {
         await this.assertSourceFileExists(sourceFilePath);
         const duration = await this.readPositiveDuration(sourceFilePath);
-        const adjustedTimestamp = this.calculateAdjustedTimestamp(timestamp, duration);
+        const adjustedTimestamp = calculateThumbnailTimestamp(timestamp, duration);
         const tempDirectory = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.TEMP);
         const thumbnailPath = this.buildThumbnailPath(
             tempDirectory,
@@ -181,23 +182,5 @@ export class MediaServiceImpl implements MediaService {
         const extension = options.format === 'png' ? '.png' : '.jpg';
         const fileName = `${ObjUtil.hash(sourceFilePath)}-${timestamp}${qualitySuffix}${widthSuffix}${extension}`;
         return path.join(tempDirectory, fileName);
-    }
-
-    /**
-     * 将截图时间归入 15 秒区间中部，并限制在媒体有效范围内。
-     * @param timestamp 请求的截图时间，单位为秒。
-     * @param duration 媒体总时长，单位为秒。
-     * @returns 实际截图时间，单位为秒。
-     */
-    private calculateAdjustedTimestamp(timestamp: number | undefined, duration: number): number {
-        if (timestamp !== undefined && !Number.isFinite(timestamp)) {
-            throw new Error('缩略图时间必须是有限数字');
-        }
-
-        const requestedTimestamp = timestamp ?? duration / 2;
-        const timestampInRange = Math.min(Math.max(requestedTimestamp, 0), duration);
-        const intervalMiddle = Math.floor(timestampInRange / 15) * 15 + 7;
-        const latestSafeTimestamp = Math.max(Math.floor(duration) - 1, 0);
-        return Math.min(intervalMiddle, latestSafeTimestamp);
     }
 }

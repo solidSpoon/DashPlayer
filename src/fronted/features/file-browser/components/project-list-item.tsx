@@ -12,7 +12,7 @@ import {
     ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
-import UrlUtil from '@/common/utils/UrlUtil';
+import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import PathUtil from '@/common/utils/PathUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
@@ -67,37 +67,35 @@ const ProjectListItem = ({ video, onSelected }: {
                         'group flex items-center gap-4 py-3 px-2 rounded-2xl transition-all duration-150 cursor-pointer outline-none',
                         (hover || contextMenu) ? 'bg-muted/60' : 'hover:bg-muted/30'
                     )}>
-                    <div className={cn('relative w-36 sm:w-44 shrink-0 rounded-xl overflow-hidden bg-muted/60 border border-border/50 shadow-2xs')}>
+                    <div className={cn('relative aspect-video w-36 sm:w-44 shrink-0 rounded-xl overflow-hidden bg-muted/60 border border-border/50 shadow-2xs')}>
                         {isAudio ? (
                             <MusicCard fileName={video.fileName}/>
-                        ) : url ? (
-                            <img
-                                src={UrlUtil.toUrl(url)}
-                                style={{
-                                    aspectRatio: '16/9'
-                                }}
-                                className="w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                                alt={video.fileName}
-                            />
                         ) : (
-                            <div
-                                style={{
-                                    aspectRatio: '16/9'
-                                }}
-                                className={'w-full bg-muted/80 flex items-center justify-center text-muted-foreground/60'}>
-                                <Film className="w-6 h-6 stroke-1" />
-                            </div>
+                            <HoverVideoThumbnail
+                                hovered={hover && !contextMenu}
+                                previewPath={video.playbackPath || PathUtil.join(video.basePath, video.fileName)}
+                                thumbnailPath={url}
+                                thumbnailTime={video.current_position}
+                                alt={video.fileName}
+                                className="absolute inset-0 h-full w-full"
+                                mediaClassName="transition-transform duration-200 group-hover:scale-105"
+                                fallback={
+                                    <div className="absolute inset-0 bg-muted/80 flex items-center justify-center text-muted-foreground/60">
+                                        <Film className="w-6 h-6 stroke-1" />
+                                    </div>
+                                }
+                            />
                         )}
                         {(showDuration || video.isFolder) && (
                             <div
-                                className={cn('absolute bottom-2 right-2 text-white/95 bg-black/75 backdrop-blur-md rounded-md px-1.5 py-0.5 text-[11px] font-medium flex items-center gap-1 shadow-2xs')}>
+                                className={cn('z-10 absolute bottom-2 right-2 text-white/95 bg-black/75 backdrop-blur-md rounded-md px-1.5 py-0.5 text-[11px] font-medium flex items-center gap-1 shadow-2xs')}>
                                 {!video.isFolder ? TimeUtil.secondToTimeStrCompact(video?.duration) : <>
                                     <ListVideo className={'w-3.5 h-3.5'} /></>}
                             </div>
                         )}
                         {showDuration && (
                             <Progress
-                                className={cn('absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
+                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
                                 value={Math.floor((video?.current_position || 0) / (video?.duration || 1) * 100)}
                             />
                         )}
