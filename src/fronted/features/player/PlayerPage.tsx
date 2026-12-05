@@ -1,10 +1,11 @@
-import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useLocation, useParams, useSearchParams} from 'react-router-dom';
 import useLayout, {cpW} from '@/fronted/hooks/useLayout';
 import {cn} from '@/fronted/lib/utils';
 import FileBrowser from '@/fronted/features/file-browser/components/FileBrowser';
 import ControlBox from '@/fronted/features/player/components/control-box/ControlBox';
 import ControlButton from '@/fronted/features/player/components/ControlButton';
+import PlayerNoticeDock from '@/fronted/features/player/components/PlayerNoticeDock';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import PlayerShortcut from '@/fronted/features/player/components/PlayerShortcut';
 import SideBar from '@/fronted/components/layout/SideBar';
@@ -17,17 +18,11 @@ import MediaUtil from '@/common/utils/MediaUtil';
 import {getRendererLogger} from '@/fronted/log/simple-logger';
 import toast, { type Toast } from 'react-hot-toast';
 import {ModeSwitchToast} from '@/fronted/components/shared/toasts/ModeSwitchToast';
-import {
-    PlaybackRepairToast,
-    type RepairToastVariant,
-} from '@/fronted/components/shared/toasts/PlaybackRepairToast';
-import { SubtitleSuspicionToast } from '@/fronted/components/shared/toasts/SubtitleSuspicionToast';
 import { useSubtitleSuspicion } from '@/fronted/features/player/subtitleSuspicion';
-import { useSubtitleSuspicionNudge } from '@/fronted/features/player/hooks/useSubtitleSuspicionNudge';
-import { startTranscriptionForCurrentVideo } from '@/fronted/features/player/startTranscription';
 import useSystem from '@/fronted/hooks/useSystem';
 import { playerApi } from '@/fronted/features/player/playerApi';
-import { diagnosePlayback, probeAndRecordPlaybackCapability, repairPlayback } from '@/fronted/features/player/repairPlayback';
+import { diagnosePlayback, probeClientMediaSupport } from '@/fronted/features/player/repairPlayback';
+import { usePlayerRepairStore } from '@/fronted/features/player/playerRepairStore';
 import useSubtitleTranslation from '@/fronted/features/player/translationStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayer } from '@/fronted/features/player/playerStore';
@@ -35,18 +30,6 @@ import { useDevPlayerEntry } from '@/fronted/features/player/dev/useDevPlayerEnt
 
 const logger = getRendererLogger('PlayerWithControlsPage');
 const MODE_SWITCH_TOAST_ID = 'mode-switch-toast';
-const PLAYBACK_ISSUE_TOAST_ID = 'playback-issue-toast';
-const SUBTITLE_SUSPICION_TOAST_ID = 'subtitle-suspicion-toast';
-
-/**
- * 生成播放修复提示的 toast ID：同一条提示只允许存在一个，不同场景互不覆盖。
- *
- * @param variant 触发场景。
- * @returns toast ID。
- */
-function playbackRepairToastId(variant: RepairToastVariant): string {
-    return `playback-repair-toast-${variant}`;
-}
 const PlayerWithControlsPage = () => {
     const {videoId} = useParams();
     const [_searchParams, setSearchParams] = useSearchParams();
@@ -77,46 +60,10 @@ const PlayerWithControlsPage = () => {
     const referrer = location.state && location.state.referrer;
     logger.debug('page referrer', {referrer});
     const windowButtonsVisibleRef = useRef<boolean | null>(null);
-    // 播放问题提示去重：同一文件同一场景只提示一次
-    const repairToastShownRef = useRef<Set<string>>(new Set());
-    // 字幕引导提示去重：同一视频本次页面会话内只提示一次
-    const subtitleToastShownRef = useRef<Set<string>>(new Set());
-    // 音频兼容预检去重：会话内每个文件只探测一次
-    const audioProbeDoneRef = useRef<Set<string>>(new Set());
-    // 卡死提示的"暂时忽略"：记录被忽略的视频 id，本次运行内该视频不再提示（不持久化）
-    const stallIgnoreVideoIdRef = useRef<string | null>(null);
+    // 记录最近一次已发起兼容诊断的视频路径；切走再切回时重新诊断以拿到最新缓存态
+    const lastProbedVideoRef = useRef<string | null>(null);
     const mediaErrorCode = usePlayer((s) => s.mediaErrorCode);
     const playbackStallCount = usePlayer((s) => s.playbackStallCount);
-    /**
-     * 弹出播放问题提示（按「文件 + 场景」去重），按钮直接启动一键修复。
-     * @param videoPath 媒体绝对路径
-     * @param variant 触发场景，决定提示文案
-     */
-    const showRepairToast = useCallback((videoPath: string, variant: RepairToastVariant) => {
-        const dedupeKey = `${videoPath}::${variant}`;
-        if (repairToastShownRef.current.has(dedupeKey)) {
-            return;
-        }
-        repairToastShownRef.current.add(dedupeKey);
-        toast(
-            (tState: Toast) => (
-                <PlaybackRepairToast
-                    variant={variant}
-                    onRepair={() => {
-                        toast.dismiss(tState.id);
-                        void repairPlayback(videoPath);
-                    }}
-                    onIgnore={() => {
-                        toast.dismiss(tState.id);
-                    }}
-                />
-            ),
-            {
-                id: playbackRepairToastId(variant),
-                duration: 10000,
-            }
-        );
-    }, []);
     useEffect(() => {
         if (!isMac) {
             return;
@@ -186,7 +133,9 @@ const PlayerWithControlsPage = () => {
             if (!video) {
                 // 菜单页与播放器共用同一页面实例，离开播放器时必须清理旧媒体上下文，
                 // 否则返回同一个视频时路径和 videoId 不变，播放器不会重新触发 ready。
+                lastProbedVideoRef.current = null;
                 useFile.getState().clear();
+                usePlayerRepairStore.getState().resetForFile(null);
                 useSubtitleTranslation.getState().clearTranslations();
                 useSubtitleSuspicion.getState().setReasons([]);
                 playerActions.clearSubtitles();
@@ -196,7 +145,10 @@ const PlayerWithControlsPage = () => {
             const previousVideoId = useFile.getState().videoId;
             useFile.setState({videoId: video.id});
             const vp = useFile.getState().videoPath;
+            const currentPlayback = useFile.getState().playbackPath;
             const videoPath = PathUtil.join(video.basePath, video.fileName);
+            const effectivePlaybackPath = video.playbackPath ?? videoPath;
+            usePlayerRepairStore.getState().resetForFile(videoPath);
             if (previousVideoId !== video.id) {
                 useFile.setState({
                     subtitlePath: null,
@@ -208,35 +160,36 @@ const PlayerWithControlsPage = () => {
                 // 切换视频时退出当前学习视图并清理草稿选中状态（持久化历史保留）
                 useChatPanel.getState().onVideoChanged();
             }
-            if (videoPath && vp !== videoPath) {
-                useFile.getState().updateFile(videoPath);
+            if (videoPath && (vp !== videoPath || currentPlayback !== effectivePlaybackPath)) {
+                useFile.getState().updateFile(videoPath, effectivePlaybackPath);
             }
 
-            // 播放兼容预检：容器/编码层面能提前看出来的问题，等播放报错就太晚了
+            // 播放兼容预检：毫秒级查流与 MediaCapabilities，识别到问题时点亮持久修复横幅
             setTimeout(() => {
                 (async () => {
-                    if (!videoPath || audioProbeDoneRef.current.has(videoPath)) {
+                    if (!videoPath || lastProbedVideoRef.current === videoPath) {
                         return;
                     }
-                    // 先登记再探测，保证会话内每个文件只探测一次
-                    audioProbeDoneRef.current.add(videoPath);
+                    lastProbedVideoRef.current = videoPath;
                     try {
                         const diagnosis = await diagnosePlayback(videoPath);
+                        if (usePlayerRepairStore.getState().filePath !== videoPath) {
+                            return;
+                        }
+                        usePlayerRepairStore.getState().setDiagnosis(videoPath, diagnosis);
                         if (!diagnosis.needsRepair) {
-                            // 白名单认为可直接播放：对从未实测过的编码做一次静默探测；
-                            // 实测解不出时学习该结论并直接给出修复提示，避免「无需修复 → 播放黑屏」死胡同。
-                            const learnedReason = await probeAndRecordPlaybackCapability(diagnosis);
-                            if (learnedReason) {
-                                showRepairToast(videoPath, learnedReason);
+                            const unsupportedReason = await probeClientMediaSupport(diagnosis);
+                            if (unsupportedReason && usePlayerRepairStore.getState().filePath === videoPath) {
+                                usePlayerRepairStore.getState().showBanner(videoPath, unsupportedReason);
                             }
                             return;
                         }
-                        showRepairToast(videoPath, diagnosis.reason);
+                        usePlayerRepairStore.getState().showBanner(videoPath, diagnosis.reason);
                     } catch (error) {
                         logger.debug('compat probe failed', { error: error instanceof Error ? error.message : String(error) });
                     }
                 })().then();
-            }, 800);
+            }, 300);
 
             if (video) {
                 const mediaType: 'audio' | 'video' = MediaUtil.isAudio(video.fileName) ? 'audio' : 'video';
@@ -294,7 +247,7 @@ const PlayerWithControlsPage = () => {
             }
         };
         runEffect();
-    }, [video, showRepairToast]);
+    }, [video]);
     // dev/qa 入口：视频就绪后跳到 `?seek=` 指定的位置（打包版 seekSeconds 恒为 null）
     useEffect(() => {
         if (devEntry.seekSeconds === null || !videoLoaded) {
@@ -303,37 +256,15 @@ const PlayerWithControlsPage = () => {
         playerActions.seekTo({ time: devEntry.seekSeconds, play: false });
     }, [devEntry.seekSeconds, videoLoaded]);
     useEffect(() => {
-        // 卡死提示 / 播放错误提示：媒体报错或看门狗判定卡死触发
+        // 卡死提示 / 播放错误提示：媒体报错或看门狗判定卡死时点亮持久修复横幅
         if (mediaErrorCode === null && playbackStallCount === 0) {
             return;
         }
-        const { videoId, videoPath } = useFile.getState();
-        if (!videoId || !videoPath) {
+        const { videoPath } = useFile.getState();
+        if (!videoPath) {
             return;
         }
-        if (stallIgnoreVideoIdRef.current === videoId) {
-            return;
-        }
-
-        toast(
-            (tState: Toast) => (
-                <PlaybackRepairToast
-                    variant="stall"
-                    onRepair={() => {
-                        toast.dismiss(tState.id);
-                        void repairPlayback(videoPath);
-                    }}
-                    onIgnore={() => {
-                        stallIgnoreVideoIdRef.current = videoId;
-                        toast.dismiss(tState.id);
-                    }}
-                />
-            ),
-            {
-                id: PLAYBACK_ISSUE_TOAST_ID,
-                duration: 8000,
-            }
-        );
+        usePlayerRepairStore.getState().showBanner(videoPath, 'stall');
     }, [mediaErrorCode, playbackStallCount]);
     useEffect(() => {
         let cancelled = false;
@@ -400,48 +331,6 @@ const PlayerWithControlsPage = () => {
             cancelled = true;
         };
     }, [video, videoLoaded]);
-    const subtitleSuspicions = useSubtitleSuspicion((s) => s.reasons);
-    const subtitleNudge = useSubtitleSuspicionNudge();
-    useEffect(() => {
-        if (!video || !videoLoaded || !subtitleNudge) {
-            return;
-        }
-        const videoKey = video.id;
-        if (subtitleToastShownRef.current.has(videoKey)) {
-            return;
-        }
-        // 延迟触发：等字幕解析合并 chinese-only 结论，并避开增量转录会话清除可疑的竞态。
-        // 期间原因集合变化会重启定时器，触发时再读取最新结论。
-        const timer = window.setTimeout(() => {
-            const reasons = useSubtitleSuspicion.getState().reasons;
-            if (subtitleToastShownRef.current.has(videoKey) || reasons.length === 0) {
-                return;
-            }
-            subtitleToastShownRef.current.add(videoKey);
-            toast(
-                (tState: Toast) => (
-                    <SubtitleSuspicionToast
-                        reasons={reasons}
-                        onGenerate={() => {
-                            toast.dismiss(tState.id);
-                            void startTranscriptionForCurrentVideo();
-                        }}
-                        onIgnore={() => {
-                            toast.dismiss(tState.id);
-                            useSubtitleSuspicion.getState().setReasons([]);
-                        }}
-                    />
-                ),
-                {
-                    id: SUBTITLE_SUSPICION_TOAST_ID,
-                    duration: 10000,
-                }
-            );
-        }, 1200);
-        return () => {
-            window.clearTimeout(timer);
-        };
-    }, [video, videoLoaded, subtitleSuspicions, subtitleNudge]);
     // 只补充 sideBarAnimation，保留 URL 上已有的参数（如 dev/qa 的 `?file=`）
     useEffect(() => {
         setSearchParams((prev) => {
@@ -554,6 +443,7 @@ const PlayerWithControlsPage = () => {
                     <PlaybackLayout/>
                 </div>
                 {/* 播放类快捷键在学习页打开期间停用（见 PlayerShortcut）；控制面板与字幕列表保持可用 */}
+                <PlayerNoticeDock/>
                 <ControlButton/>
                 <PlayerShortcut/>
 

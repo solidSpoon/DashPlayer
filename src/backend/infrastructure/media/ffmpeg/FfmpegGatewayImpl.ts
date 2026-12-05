@@ -8,8 +8,10 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { DefaultFfmpegCommandBuilder, type FfmpegCommandBuilder } from '@/backend/infrastructure/media/ffmpeg/FfmpegCommandBuilder';
 import { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
+import { HardwareEncoderProbe, type RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
 import { slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import type { AudioTrackInfo } from '@/common/contracts/playback-repair';
 
 /**
  * FFprobe 流元数据。
@@ -21,14 +23,39 @@ interface FfprobeStream {
     codec_type?: string;
     /** 编码器名称，例如 h264、subrip、hdmv_pgs_subtitle。 */
     codec_name?: string;
-    /** 容器标签，MKV 等格式的语言信息存在这里。 */
-    tags?: { language?: string };
+    /** 四字符编码标签（如 avc1、hvc1、hev1）。 */
+    codec_tag_string?: string;
+    /** 编码 Profile（如 High、High 10、Main 10）。 */
+    profile?: string;
+    /** 编码 Level（如 40、41、120）。 */
+    level?: number;
+    /** 像素格式（如 yuv420p、yuv420p10le）。 */
+    pix_fmt?: string;
+    /** 视频宽度。 */
+    width?: number;
+    /** 视频高度。 */
+    height?: number;
+    /** 色彩传输特性（如 smpte2084、arib-std-b67）。 */
+    color_transfer?: string;
+    /** 色彩原色标准（如 bt2020、bt709）。 */
+    color_primaries?: string;
+    /** 音频声道数。 */
+    channels?: number;
+    /** 流标记位：attached_pic=1 表示音频/视频的封面图片而非正片画面。 */
+    disposition?: {
+        default?: number;
+        attached_pic?: number;
+    };
+    /** 容器标签，语言与轨道标题存在这里。 */
+    tags?: { language?: string; title?: string };
 }
 
 /**
  * FFprobe 格式元数据。
  */
 interface FfprobeFormat {
+    /** 容器格式列表（如 `mov,mp4,m4a,3gp,3g2,mj2`、`matroska,webm`）。 */
+    format_name?: string;
     /** 媒体总时长，单位秒；ffprobe JSON 中为字符串数字。 */
     duration?: string;
     /** 总码率，字符串数字格式。 */
@@ -53,6 +80,8 @@ interface FfmpegGatewayDeps {
     commandBuilder?: FfmpegCommandBuilder;
     /** 进程执行器替身。 */
     runner?: FfmpegProcessRunner;
+    /** 硬件编码器探测器替身。 */
+    hardwareEncoderProbe?: HardwareEncoderProbe;
 }
 
 /**
@@ -75,6 +104,22 @@ const TEXT_SUBTITLE_CODECS = new Set([
     'microdvd', 'subviewer', 'vplayer', 'mpl2', 'realtext', 'stl', 'pjs', 'jacosub',
 ]);
 
+/** 判断容器标签是否代表英语音轨。 */
+const ENGLISH_LANGUAGE_TAGS = new Set(['eng', 'en', 'english']);
+
+/**
+ * 判断流是否为英语标签（大小写无关）。
+ *
+ * @param language 容器标签语言。
+ * @returns 命中英语时返回 `true`。
+ */
+function isEnglishLanguage(language?: string): boolean {
+    if (typeof language !== 'string') {
+        return false;
+    }
+    return ENGLISH_LANGUAGE_TAGS.has(language.trim().toLowerCase());
+}
+
 /**
  * FFmpeg 基础设施网关实现。
  */
@@ -83,6 +128,7 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
     private readonly logger = getMainLogger('FfmpegGatewayImpl');
     private readonly commandBuilder: FfmpegCommandBuilder;
     private readonly runner: FfmpegProcessRunner;
+    private readonly hardwareEncoderProbe: HardwareEncoderProbe;
 
     /**
      * 构造 FFmpeg 网关。
@@ -90,6 +136,10 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
     constructor(deps: FfmpegGatewayDeps = {}) {
         this.commandBuilder = deps.commandBuilder ?? new DefaultFfmpegCommandBuilder();
         this.runner = deps.runner ?? new FfmpegProcessRunner();
+        this.hardwareEncoderProbe = deps.hardwareEncoderProbe ?? new HardwareEncoderProbe(
+            this.runner,
+            () => getRuntimeResourcePath('lib', 'ffmpeg'),
+        );
     }
 
     /**
@@ -105,11 +155,26 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
     }
 
     /**
-     * 获取媒体信息。
+     * 获取媒体信息，过滤内嵌封面图并收集多音轨清单（按英语优先选出默认目标音轨）。
      */
     public async getVideoInfo(filePath: string): Promise<VideoInfo> {
         this.assertInputFileExists(filePath);
         const [stats, probeData] = await Promise.all([fs.promises.stat(filePath), this.probe(filePath)]);
+
+        const videoStream = probeData.streams.find(
+            (stream) => stream.codec_type === 'video' && stream.disposition?.attached_pic !== 1,
+        );
+        const rawAudioStreams = probeData.streams.filter((stream) => stream.codec_type === 'audio');
+        const audioTracks: AudioTrackInfo[] = rawAudioStreams.map((stream, audioOrdinal) => ({
+            streamIndex: typeof stream.index === 'number' ? stream.index : audioOrdinal,
+            audioOrdinal,
+            codec: stream.codec_name ?? 'unknown',
+            language: stream.tags?.language,
+            title: stream.tags?.title,
+            channels: stream.channels,
+            isDefault: stream.disposition?.default === 1,
+        }));
+        const selectedAudioTrack = this.selectPreferredAudioTrack(audioTracks);
 
         return {
             filename: path.basename(filePath),
@@ -118,9 +183,36 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
             modifiedTime: stats.mtimeMs,
             createdTime: stats.ctimeMs,
             bitrate: probeData.format.bit_rate ? parseInt(probeData.format.bit_rate, 10) : undefined,
-            videoCodec: probeData.streams.find((stream) => stream.codec_type === 'video')?.codec_name,
-            audioCodec: probeData.streams.find((stream) => stream.codec_type === 'audio')?.codec_name,
+            containerFormat: probeData.format.format_name,
+            videoCodec: videoStream?.codec_name,
+            videoProfile: videoStream?.profile,
+            videoLevel: videoStream?.level,
+            videoPixFmt: videoStream?.pix_fmt,
+            videoCodecTag: videoStream?.codec_tag_string,
+            videoWidth: videoStream?.width,
+            videoHeight: videoStream?.height,
+            videoColorTransfer: videoStream?.color_transfer,
+            videoColorPrimaries: videoStream?.color_primaries,
+            audioCodec: selectedAudioTrack?.codec,
+            audioChannels: selectedAudioTrack?.channels,
+            audioTracks: audioTracks.length > 0 ? audioTracks : undefined,
+            selectedAudioStreamIndex: selectedAudioTrack?.streamIndex,
         };
+    }
+
+    /**
+     * 按语言学习场景挑选默认音轨：优先英语音轨 → 容器默认轨 → 第一条音轨。
+     *
+     * @param audioTracks 容器内全部音轨。
+     * @returns 选中的音轨，无音轨时返回 `undefined`。
+     */
+    private selectPreferredAudioTrack(audioTracks: AudioTrackInfo[]): AudioTrackInfo | undefined {
+        if (audioTracks.length === 0) {
+            return undefined;
+        }
+        return audioTracks.find((track) => isEnglishLanguage(track.language))
+            ?? audioTracks.find((track) => track.isDefault)
+            ?? audioTracks[0];
     }
 
     /**
@@ -207,14 +299,57 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
     }
 
     /**
-     * 按配方修复媒体文件。
+     * 查询当前环境偏好的修复视频编码器（硬编优先，不可用时回退 libx264）。
+     */
+    public async getPreferredRepairVideoEncoder(): Promise<RepairVideoEncoder> {
+        return this.hardwareEncoderProbe.getPreferredEncoder();
+    }
+
+    /**
+     * 按配方修复媒体文件；整片重编码优先硬件加速，若硬编或 HDR 滤镜链执行失败则无缝回退软件编码重试一次。
      */
     public async repair(args: RepairArgs, options: FfmpegRunOptions = {}): Promise<void> {
-        await this.runCommand(
-            args,
-            (a) => this.commandBuilder.buildRepair(a),
-            options,
-        );
+        if (args.recipe !== 'full-transcode') {
+            await this.runCommand(
+                args,
+                (a) => this.commandBuilder.buildRepair(a),
+                options,
+            );
+            return;
+        }
+
+        const encoder = args.videoEncoder ?? await this.getPreferredRepairVideoEncoder();
+        const effectiveArgs: RepairArgs = { ...args, videoEncoder: encoder };
+        try {
+            await this.runCommand(
+                effectiveArgs,
+                (a) => this.commandBuilder.buildRepair(a),
+                options,
+            );
+        } catch (error) {
+            if (error instanceof CancelByUserError || !(error instanceof FfmpegExecutionError)) {
+                throw error;
+            }
+            const usedHardware = encoder !== 'libx264';
+            const usedHdrFilter = Boolean(effectiveArgs.isHdr);
+            if (!usedHardware && !usedHdrFilter) {
+                throw error;
+            }
+            if (usedHardware) {
+                this.hardwareEncoderProbe.markFailed(encoder);
+            }
+            this.logger.warn('修复编码执行失败，回退常规软件编码重试', {
+                job: options.job,
+                failedEncoder: encoder,
+                hadHdrFilter: usedHdrFilter,
+            });
+            const fallbackArgs: RepairArgs = { ...effectiveArgs, videoEncoder: 'libx264', isHdr: false };
+            await this.runCommand(
+                fallbackArgs,
+                (a) => this.commandBuilder.buildRepair(a),
+                options,
+            );
+        }
     }
 
     /**

@@ -10,12 +10,14 @@
  * - `videos` / `models` / `temp` 对应媒体库下的同名目录，其中 `temp` 合并 `temp` 与 `temp_oss`；
  * - `word_clips` 对应 `favorite_clips/word_video`；
  * - `favorite_clips` 仅统计 `favorite_clips` 下除 `word_video` 外的内容；
+ * - `repair_cache` 对应 `repair_cache` 播放修复缓存目录；
  * - `other` 统计未纳入上述分类的其余文件。
  */
 export type StorageUsageCategory =
     | 'videos'
     | 'favorite_clips'
     | 'word_clips'
+    | 'repair_cache'
     | 'models'
     | 'temp'
     | 'other';

@@ -38,6 +38,7 @@ async function waitForPlayerDuration(timeoutMs = 1500): Promise<number> {
  */
 export function usePlayerBridge(navigate: (path: string) => void) {
     const videoPath = useFile((s) => s.videoPath);
+    const playbackPath = useFile((s) => s.playbackPath);
     const subtitlePath = useFile((s) => s.subtitlePath);
     const srtHash = useFile((s) => s.srtHash);
     const subtitleSessionId = useFile((s) => s.subtitleSessionId);
@@ -45,6 +46,7 @@ export function usePlayerBridge(navigate: (path: string) => void) {
     /** 字幕重载令牌；增量转录会话结束后由 renderer api 递增，触发字幕回退重载。 */
     const subtitleReloadToken = useFile((s) => s.subtitleReloadToken);
 
+    const effectiveMediaPath = playbackPath ?? videoPath;
     const lastLoadedFileRef = useRef<string | undefined>(undefined);
 
     // 开启智能自动剪裁后，在常驻播放桥接层追踪真实有效观看时长
@@ -52,16 +54,16 @@ export function usePlayerBridge(navigate: (path: string) => void) {
 
     useEffect(() => {
         lastLoadedFileRef.current = undefined;
-    }, [videoPath]);
+    }, [effectiveMediaPath]);
 
     useEffect(() => {
-        if (StrUtil.isBlank(videoPath)) {
+        if (StrUtil.isBlank(effectiveMediaPath)) {
             playerActions.setSource(null);
             return;
         }
-        const fileUrl = UrlUtil.toUrl(videoPath!);
+        const fileUrl = UrlUtil.toUrl(effectiveMediaPath!);
         playerActions.setSource(fileUrl);
-    }, [videoPath]);
+    }, [effectiveMediaPath]);
 
     useEffect(() => {
         let cancelled = false;
@@ -286,22 +288,24 @@ export function usePlayerBridge(navigate: (path: string) => void) {
      * 靠 lastLoadedFileRef 幂等去重；守卫命中是常规路径，只在 debug 级留下痕迹。
      */
     const handlePlayerReady = useCallback(async () => {
-        const file = useFile.getState().videoPath;
+        const logicalFile = useFile.getState().videoPath;
+        const activeMediaPath = useFile.getState().playbackPath ?? logicalFile;
         const currentVideoId = useFile.getState().videoId;
         logger.debug('player ready callback entered', {
             videoId: currentVideoId,
-            videoPath: file,
+            videoPath: logicalFile,
+            playbackPath: activeMediaPath,
             lastLoadedFile: lastLoadedFileRef.current,
             videoLoaded: useFile.getState().videoLoaded,
         });
-        if (StrUtil.isBlank(file) || StrUtil.isBlank(currentVideoId)) {
+        if (StrUtil.isBlank(logicalFile) || StrUtil.isBlank(activeMediaPath) || StrUtil.isBlank(currentVideoId)) {
             logger.warn('player ready callback skipped: missing file context', {
                 videoId: currentVideoId,
-                videoPath: file,
+                videoPath: logicalFile,
             });
             return;
         }
-        if (lastLoadedFileRef.current === file) {
+        if (lastLoadedFileRef.current === activeMediaPath) {
             return;
         }
         try {
@@ -312,19 +316,20 @@ export function usePlayerBridge(navigate: (path: string) => void) {
             logger.debug('jumping to history progress', { progress, duration, resumeTime });
 
             if (resumeTime === 0 && progress > 0) {
-                await playerApi.updateProgress({ file, currentPosition: 0 });
+                await playerApi.updateProgress({ file: logicalFile, currentPosition: 0 });
             }
 
             playerActions.seekTo({ time: resumeTime });
             playerActions.play();
-            lastLoadedFileRef.current = file;
+            lastLoadedFileRef.current = activeMediaPath;
         } catch (error) {
             logger.error('failed to jump to history progress', { error: error instanceof Error ? error.message : String(error) });
         }
-        useFile.getState().loadedVideo(file);
+        useFile.getState().loadedVideo(activeMediaPath);
         logger.info('player ready callback completed', {
             videoId: currentVideoId,
-            videoPath: file,
+            videoPath: logicalFile,
+            playbackPath: activeMediaPath,
             videoLoaded: useFile.getState().videoLoaded,
         });
     }, []);

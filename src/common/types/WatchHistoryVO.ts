@@ -3,9 +3,9 @@ type WatchHistoryVO = {
     basePath: string;
     fileName: string;
     /**
-     * Optional label shown in UI; `fileName` remains the actual playback target.
+     * 实际用于播放的文件路径；命中受管修复缓存时指向缓存产物，否则缺省（回退 basePath + fileName）。
      */
-    displayFileName?: string;
+    playbackPath?: string;
     isFolder: boolean;
     updatedAt: Date;
     duration: number;

@@ -19,6 +19,9 @@ import type {
     PlaybackRepairDiscardRequest,
     PlaybackRepairStartRequest,
     PlaybackRepairStartResult,
+    RepairCacheClearResult,
+    RepairCacheSummary,
+    RepairedMediaItem,
     RepairEnqueueRequest,
     RepairEnqueueResult,
     RepairGroup,
@@ -350,8 +353,12 @@ interface PlaybackRepairDef {
     'repair/remove-group': { params: string, return: void };
     'repair/remove-task': { params: string, return: void };
     'repair/discard': { params: PlaybackRepairDiscardRequest, return: boolean };
-    'repair/should-probe-capability': { params: { videoCodec: string | null; audioCodec: string | null }, return: boolean };
     'repair/record-playback-evidence': { params: PlaybackEvidenceInput, return: void };
+    'repair/cache-summary': { params: void, return: RepairCacheSummary };
+    'repair/clear-cache': { params: void, return: RepairCacheClearResult };
+    'repair/check-cached-files': { params: string[], return: string[] };
+    'repair/clear-completed': { params: void, return: void };
+    'repair/list-repaired': { params: void, return: RepairedMediaItem[] };
 }
 
 interface FavoriteClipsDef {

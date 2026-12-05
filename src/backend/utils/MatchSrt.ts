@@ -145,15 +145,7 @@ function isSuspiciousFuzzyPair(videoName: string, srtName: string): boolean {
 export default class MatchSrt {
 
     private static videoNameCandidates(videoPath: string): string[] {
-        const raw = extractBaseName(videoPath).toLowerCase();
-        const candidates: string[] = [raw];
-        if (raw.endsWith('.html5')) {
-            const stripped = raw.slice(0, -'.html5'.length);
-            if (StrUtil.isNotBlank(stripped)) {
-                candidates.push(stripped);
-            }
-        }
-        return Array.from(new Set(candidates));
+        return [extractBaseName(videoPath).toLowerCase()];
     }
 
     /**

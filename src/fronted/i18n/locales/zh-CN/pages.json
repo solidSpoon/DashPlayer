@@ -100,19 +100,50 @@
     },
     "playbackRepair": {
         "title": "修复播放问题",
-        "description": "自动转换视频编码格式，解决无声、卡顿或黑屏等兼容性问题",
+        "description": "检测媒体兼容性并生成可流畅播放的修复版，不改动您的原始文件夹",
         "empty": {
-            "title": "暂无待修复的视频",
-            "guide": "点击上方按钮添加视频文件，支持单文件与文件夹批量导入"
+            "title": "暂无待检查或修复的视频",
+            "guide": "从左侧最近浏览中点选单集、一键加入整个文件夹，或导入本地媒体文件开始检查"
+        },
+        "recent": {
+            "sectionTitle": "最近浏览与快速选择",
+            "cachedBadge": "已有修复版",
+            "queuedBadge": "队列中",
+            "enqueueFolder": "将整个文件夹加入检查",
+            "enqueueCurrentFolder": "检查整个文件夹"
+        },
+        "queueSectionTitle": "待处理任务",
+        "repairedList": {
+            "sectionTitle": "已修复视频",
+            "summaryHint": "播放时会自动使用以下修复版；删除修复版后恢复使用原文件，不影响原视频",
+            "unknownSource": "原文件路径未知（历史修复版）",
+            "sourceMissing": "原文件已不在原路径",
+            "discardDialogTitle": "删除「{{name}}」的修复版（释放 {{size}}）？",
+            "discardDialogDesc": "不会删除您的原始视频与字幕文件。删除后再次播放该片时将恢复使用原文件，如有需要可随时重新修复。",
+            "discardConfirmOk": "删除修复版"
         },
         "fix": "修复",
+        "retry": "重试",
+        "reRepair": "重新修复",
+        "deepRepair": "深度修复",
+        "deepRepairDesc": "重新生成通用兼容版本，解决无声、黑屏、卡顿或跳句不准。",
+        "applyAudioTrack": "使用所选音轨修复",
         "cancel": "取消",
         "delete": "删除",
+        "removeGroup": "移出此组",
+        "removeFromList": "移出列表（保留修复版）",
+        "clearCompleted": "清空已完成",
+        "clearItemCache": "删除修复版（恢复原文件）",
+        "clearItemCacheWithSize": "删除修复版（释放 {{size}}）",
+        "clearItemCacheTooltip": "删除该片的修复版并恢复播放原文件",
+        "itemCacheCleared": "已删除该片修复版，已切回原文件",
+        "playAction": "去播放",
         "status": {
             "init": "待检查",
             "todo": "待修复",
             "inProgress": "修复中",
             "done": "已修复",
+            "cached": "修复版",
             "playable": "无需修复",
             "cancelled": "已中断",
             "failed": "修复失败",
@@ -128,7 +159,7 @@
         },
         "probing": "检查中",
         "group": {
-            "ungrouped": "从播放页发起的修复",
+            "ungrouped": "单文件任务",
             "manual": "手动添加的 {{count}} 个文件",
             "probing": "正在检查 {{done}}/{{total}}",
             "running": "{{count}} 个正在修复",
@@ -136,18 +167,8 @@
             "settled": "已全部处理",
             "duplicate": "这些文件已经在名单里了，没有重复添加"
         },
-        "forceFix": "强制修复",
-        "fixDisabled": "已判定无需修复；需要重做请用左侧「强制修复」选择做法",
-        "recipe": {
-            "remuxCopy": "只换容器（最快）",
-            "videoCopyAudioTranscode": "只重编码音频",
-            "fullTranscode": "整片重编码（最慢，最兼容）",
-            "audioTranscode": "转成 AAC/M4A"
-        },
-        "fixNeeded": "只修复需要修复的",
-        "fixNeededHint": "只处理本组里判定需要修复的文件，无需修复与已修复的会跳过",
-        "forceApplied": "已强制重做 {{count}} 个文件",
-        "forceAppliedPartial": "已强制重做 {{done}} 个；另有 {{skipped}} 个不支持这种做法，未处理"
+        "fixNeeded": "全部修复",
+        "fixNeededHint": "自动修复本组里需要处理的视频，无需修复与已修复的会跳过"
     },
     "subtitleWorkspace": {
         "title": "视频字幕生成",

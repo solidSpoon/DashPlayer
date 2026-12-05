@@ -15,21 +15,21 @@ export default class MediaUtil {
         if (StrUtil.isBlank(path)) {
             return false;
         }
-        return path.endsWith('.srt');
+        return path.toLowerCase().endsWith('.srt');
     }
 
     public static isVtt(path: string): boolean {
         if (StrUtil.isBlank(path)) {
             return false;
         }
-        return path.endsWith('.vtt');
+        return path.toLowerCase().endsWith('.vtt');
     }
 
     public static isAss(path: string): boolean {
         if (StrUtil.isBlank(path)) {
             return false;
         }
-        return path.endsWith('.ass');
+        return path.toLowerCase().endsWith('.ass');
     }
 
     public static isSubtitle(path: string): boolean {
@@ -40,22 +40,25 @@ export default class MediaUtil {
         if (StrUtil.isBlank(path)) {
             return false;
         }
-        return SupportedFormats.some(f => path.endsWith(f));
+        const lower = path.toLowerCase();
+        return SupportedFormats.some(f => lower.endsWith(f));
     }
 
     public static isVideo(path: string): boolean {
         if (StrUtil.isBlank(path)) {
             return false;
         }
+        const lower = path.toLowerCase();
         // SupportedVideoFormats and UnsupportedVideoFormats
-        return [...SupportedVideoFormats, ...UnsupportedVideoFormats].some(f => path.endsWith(f));
+        return [...SupportedVideoFormats, ...UnsupportedVideoFormats].some(f => lower.endsWith(f));
     }
 
     public static isAudio(path: string): boolean {
         if (StrUtil.isBlank(path)) {
             return false;
         }
-        return SupportedAudioFormats.some(f => path.endsWith(f));
+        const lower = path.toLowerCase();
+        return SupportedAudioFormats.some(f => lower.endsWith(f));
     }
 
     public static isMedia(path: string): boolean {

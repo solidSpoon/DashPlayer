@@ -24,6 +24,7 @@ const USAGE_CHART_COLORS: Record<StorageUsageCategory, string> = {
     videos: '#3b82f6',
     favorite_clips: '#f97316',
     word_clips: '#10b981',
+    repair_cache: '#06b6d4',
     models: '#8b5cf6',
     temp: '#64748b',
     other: '#ec4899',
@@ -32,6 +33,7 @@ const USAGE_CHART_COLORS: Record<StorageUsageCategory, string> = {
 const CATEGORY_ORDER: StorageUsageCategory[] = [
     'videos',
     'word_clips',
+    'repair_cache',
     'models',
     'temp',
     'favorite_clips',

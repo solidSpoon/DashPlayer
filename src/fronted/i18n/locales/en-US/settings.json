@@ -339,6 +339,21 @@
             "success": "Removed {{count}} excess clips and freed {{size}}",
             "error": "Cleanup failed: {{message}}"
         },
+        "repairCacheCleanup": {
+            "title": "Repaired Playback Copies",
+            "description": "Repaired copies for incompatible media are stored in a managed library folder without modifying your source folders.",
+            "actionTitle": "Active repaired copies",
+            "calculating": "Calculating repaired playback copies...",
+            "unavailable": "Library directory is unavailable; repaired copies cannot be inspected or removed.",
+            "empty": "No repaired playback copies right now",
+            "summary": "{{count}} repaired copy/copies, using {{size}}",
+            "button": "Delete All Repaired Copies",
+            "confirmTitle": "Delete {{count}} repaired copy/copies (free {{size}})?",
+            "confirmDescription": "Your original media and subtitle files will not be touched. Active repairs are preserved; deleted videos will revert to their original files and can be repaired again anytime.",
+            "confirmOk": "Delete All",
+            "success": "Deleted {{count}} repaired copy/copies and freed {{size}}",
+            "error": "Failed to delete repaired copies: {{message}}"
+        },
         "usage": {
             "title": "Storage Usage",
             "totalLabel": "Total Used",
@@ -349,6 +364,7 @@
                 "videos": "Videos",
                 "favorite_clips": "Saved Clips",
                 "word_clips": "Vocabulary Studio Clips",
+                "repair_cache": "Repaired Copies",
                 "models": "Local Models",
                 "temp": "Temporary Files",
                 "other": "Other Files"

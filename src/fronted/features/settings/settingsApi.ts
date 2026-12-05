@@ -347,6 +347,16 @@ export const settingsApi = {
         backendClient.call('video-learning/prune-clips', { maxClipsPerWord }),
 
     /**
+     * 查询播放修复受管缓存占用摘要。
+     */
+    getRepairCacheSummary: () => backendClient.call('repair/cache-summary'),
+
+    /**
+     * 清理所有闲置的播放修复受管缓存并释放磁盘空间。
+     */
+    clearRepairCache: () => backendClient.call('repair/clear-cache'),
+
+    /**
      * 重置数据库。
      *
      * @returns 重置完成后结束。

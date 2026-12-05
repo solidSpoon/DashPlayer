@@ -15,14 +15,9 @@ import type WatchHistoryExtRepository from '@/backend/services/repositories/Watc
 import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import {
-    getHtml5GroupKey,
-    getHtml5VariantPathFromRecord,
-    isHtml5VariantFileName,
-    mergeHtml5Variants,
-} from '@/backend/services/watch-history-file-rules';
 import WatchHistoryLibrary from '@/backend/services/WatchHistoryLibrary';
 import WatchHistoryViewBuilder from '@/backend/services/WatchHistoryViewBuilder';
+import type RepairCacheService from '@/backend/services/RepairCacheService';
 import type { SubtitleResolution } from '@/common/contracts/subtitle-resolution';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type SubtitleService from '@/backend/services/SubtitleService';
@@ -149,6 +144,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         private readonly fileSystemGateway: FileSystemGateway,
         @inject(TYPES.SubtitleService)
         private readonly subtitleService: SubtitleService,
+        @inject(TYPES.RepairCacheService)
+        private readonly repairCacheService: RepairCacheService,
     ) {
         this.watchHistoryLibrary = new WatchHistoryLibrary(
             watchHistoryRepository,
@@ -202,12 +199,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             }
 
             const items = await this.buildItems(records, buildItem);
-            const staleVariantPaths = await this.collectStaleHtml5VariantPaths(items);
-            const merged = mergeHtml5Variants(items, staleVariantPaths);
-            merged.sort((a, b) => (
-                (a.displayFileName ?? a.fileName).localeCompare(b.displayFileName ?? b.fileName)
-            ));
-            return merged;
+            items.sort((a, b) => a.fileName.localeCompare(b.fileName));
+            return items;
         }
 
         const files = await this.watchHistoryRepository.listByProjectType(WatchHistoryProjectType.FILE);
@@ -229,8 +222,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             }
         }
 
-        const staleVariantPaths = await this.collectStaleHtml5VariantPaths(fileItems);
-        const merged = mergeHtml5Variants([...fileItems, ...folderItems], staleVariantPaths);
+        const merged = [...fileItems, ...folderItems];
         merged.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
         return merged;
     }
@@ -363,7 +355,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     }
 
     /**
-     * 读取单条观看历史详情，并优先使用已生成的 HTML5 变体。
+     * 读取单条观看历史详情，并在存在受管修复缓存时附带 `playbackPath`。
      *
      * @param id 观看历史记录 ID。
      * @returns 详情展示数据；记录或源文件不存在时返回 `null`。
@@ -374,23 +366,21 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             return null;
         }
 
-        const preferredRecord = await this.findPreferredVideoRecord(record);
-        const item = await this.watchHistoryViewBuilder.buildFull(preferredRecord)
-            ?? (preferredRecord.id === record.id
-                ? null
-                : await this.watchHistoryViewBuilder.buildFull(record));
+        const item = await this.watchHistoryViewBuilder.buildFull(record);
         if (!item) {
             return null;
         }
+        const sourcePath = path.join(record.base_path, record.file_name);
+        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
             ...item,
-            displayFileName: preferredRecord.id === record.id ? undefined : record.file_name,
+            playbackPath: cachedPlaybackPath ?? undefined,
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
 
     /**
-     * 读取播放页启动所需的轻量详情，并优先使用已生成的 HTML5 变体。
+     * 读取播放页启动所需的轻量详情，并在存在有效修复缓存时附带实际播放路径。
      *
      * 该流程不读取媒体时长，也不扫描字幕目录，避免 ffprobe 和目录访问阻塞视频起播。
      *
@@ -404,23 +394,21 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             return null;
         }
 
-        const preferredRecord = await this.findPreferredVideoRecord(record);
-        const item = await this.watchHistoryViewBuilder.buildPlayerDetail(preferredRecord)
-            ?? (preferredRecord.id === record.id
-                ? null
-                : await this.watchHistoryViewBuilder.buildPlayerDetail(record));
+        const item = await this.watchHistoryViewBuilder.buildPlayerDetail(record);
         if (!item) {
             return null;
         }
+        const sourcePath = path.join(record.base_path, record.file_name);
+        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
             ...item,
-            displayFileName: preferredRecord.id === record.id ? undefined : record.file_name,
+            playbackPath: cachedPlaybackPath ?? undefined,
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
 
     /**
-     * 独立解析播放记录应使用的字幕，并优先基于实际播放的 HTML5 变体进行匹配。
+     * 独立解析播放记录应使用的字幕，未匹配到外挂字幕时兜底使用从容器内提取并缓存在受管目录的字幕。
      *
      * @param id 观看历史记录 ID。
      * @returns 字幕解析结论；没有匹配字幕时 `subtitlePath` 为空字符串。
@@ -431,18 +419,22 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             throw new Error(`观看记录不存在：${id}`);
         }
 
-        const preferredRecord = await this.findPreferredVideoRecord(record);
-        const subtitle = await this.watchHistoryViewBuilder.resolveSubtitleForPlayback(preferredRecord);
+        const subtitle = await this.watchHistoryViewBuilder.resolveSubtitleForPlayback(record);
         if (subtitle === null) {
-            throw new Error(`视频文件不存在：${path.join(preferredRecord.base_path, preferredRecord.file_name)}`);
+            throw new Error(`视频文件不存在：${path.join(record.base_path, record.file_name)}`);
+        }
+        if (StrUtil.isBlank(subtitle.subtitlePath)) {
+            const sourcePath = path.join(record.base_path, record.file_name);
+            const extractedSubtitle = await this.repairCacheService.findExtractedSubtitle(sourcePath);
+            if (extractedSubtitle) {
+                return { subtitlePath: extractedSubtitle, mismatchSuspected: false };
+            }
         }
         return subtitle;
     }
 
     /**
      * 读取一条观看记录的轻量详情。
-     *
-     * 只读数据库字段并解析 HTML5 变体，不触发播放会话切换，也不访问媒体文件。
      *
      * @param id 观看记录 ID。
      * @returns 轻量详情；记录不存在时返回 `null`。
@@ -453,19 +445,18 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             return null;
         }
 
-        const preferredRecord = await this.findPreferredVideoRecord(record);
-        const item = await this.watchHistoryViewBuilder.buildBasic(preferredRecord);
+        const item = await this.watchHistoryViewBuilder.buildBasic(record);
+        const sourcePath = path.join(record.base_path, record.file_name);
+        const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
         return {
             ...item,
-            displayFileName: preferredRecord.id === record.id ? undefined : record.file_name,
+            playbackPath: cachedPlaybackPath ?? undefined,
             isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
         };
     }
 
     /**
-     * 解析一条观看记录实际要播放的视频文件路径。
-     *
-     * 优先使用已生成的 HTML5 变体；只校验文件是否存在，不解析字幕。
+     * 解析一条观看记录实际要播放的视频文件路径（受管修复缓存优先，否则返回源文件）。
      *
      * @param id 观看记录 ID。
      * @returns 视频文件的绝对路径。
@@ -477,95 +468,13 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             throw new Error(`观看记录不存在：${id}`);
         }
 
-        // 只做「有 HTML5 变体就用变体」的路径替换，不走 findPreferredVideoRecord：
-        // 后者会补建变体观看记录，视频流按 Range 分段请求时不该反复写库。
-        const filePath = await this.watchHistoryLibrary.preferHtml5VideoPath(
-            path.join(record.base_path, record.file_name),
-        );
+        const sourcePath = path.join(record.base_path, record.file_name);
+        const filePath = await this.repairCacheService.findFreshOutput(sourcePath) ?? sourcePath;
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         if (!await this.fileSystemGateway.fileExists(filePath)) {
             throw new Error(`视频文件不存在：${filePath}`);
         }
         return filePath;
-    }
-
-    /**
-     * 收集展示项中已过期的 HTML5 修复产物路径（即同组存在修改时间晚于它的原始文件）。
-     *
-     * 仅对同时存在变体与原始文件的分组做 mtime 比较，普通单文件零额外磁盘访问。
-     *
-     * @param items 非文件夹展示项列表。
-     * @returns 已过期的 HTML5 变体绝对路径集合。
-     */
-    private async collectStaleHtml5VariantPaths(items: WatchHistoryVO[]): Promise<Set<string>> {
-        const groups = new Map<string, WatchHistoryVO[]>();
-        for (const item of items) {
-            if (item.isFolder) {
-                continue;
-            }
-            const key = getHtml5GroupKey(item.basePath, item.fileName);
-            groups.set(key, [...(groups.get(key) ?? []), item]);
-        }
-
-        const stalePaths = new Set<string>();
-        for (const group of groups.values()) {
-            if (group.length < 2) {
-                continue;
-            }
-            const variants = group.filter((item) => isHtml5VariantFileName(item.fileName));
-            const sources = group.filter((item) => !isHtml5VariantFileName(item.fileName));
-            if (variants.length === 0 || sources.length === 0) {
-                continue;
-            }
-            for (const variant of variants) {
-                const variantPath = path.join(variant.basePath, variant.fileName);
-                for (const source of sources) {
-                    const sourcePath = path.join(source.basePath, source.fileName);
-                    if (!await this.watchHistoryLibrary.isHtml5VariantFresh(sourcePath, variantPath)) {
-                        stalePaths.add(variantPath);
-                        break;
-                    }
-                }
-            }
-        }
-        return stalePaths;
-    }
-
-    /**
-     * 获取实际用于播放的观看记录。
-     *
-     * 原始视频存在未过期的 HTML5 变体时会补建并返回变体记录；
-     * 若变体自身已落后于同目录同名源文件，则补建并切回源文件记录。
-     *
-     * @param record 原始观看记录。
-     * @returns 优先使用的可播放记录。
-     */
-    private async findPreferredVideoRecord(record: WatchHistoryRecord): Promise<WatchHistoryRecord> {
-        const recordPath = path.join(record.base_path, record.file_name);
-        if (isHtml5VariantFileName(record.file_name)) {
-            const fresherSourcePath = await this.watchHistoryLibrary.findFresherSourcePath(recordPath);
-            if (!fresherSourcePath) {
-                return record;
-            }
-            await this.watchHistoryLibrary.ensureRecord(fresherSourcePath, record.project_type);
-            return await this.watchHistoryRepository.findOneByBasePathFileNameType(
-                record.base_path,
-                path.basename(fresherSourcePath),
-                record.project_type,
-            ) ?? record;
-        }
-
-        const html5Path = getHtml5VariantPathFromRecord(record);
-        if (!await this.watchHistoryLibrary.isHtml5VariantFresh(recordPath, html5Path)) {
-            return record;
-        }
-
-        await this.watchHistoryLibrary.ensureRecord(html5Path, record.project_type);
-        return await this.watchHistoryRepository.findOneByBasePathFileNameType(
-            record.base_path,
-            path.basename(html5Path),
-            record.project_type,
-        ) ?? record;
     }
 
     /**
@@ -601,7 +510,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @param currentPosition 播放位置，单位为秒。
      */
     public async updateProgress(file: string, currentPosition: number): Promise<void> {
-        file = await this.watchHistoryLibrary.preferHtml5VideoPath(file);
         const base_path = path.dirname(file);
         const file_name = path.basename(file);
         await this.watchHistoryRepository.updateByBasePathFileName(base_path, file_name, {
@@ -617,7 +525,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @param srtPath 字幕文件路径。
      */
     private async attachSrtInner(videoPath: string, srtPath: string): Promise<void> {
-        videoPath = await this.watchHistoryLibrary.preferHtml5VideoPath(videoPath);
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(videoPath);
         if (!await this.fileSystemGateway.fileExists(videoPath)) {
             return;
@@ -654,7 +561,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @returns 按匹配度排序的字幕路径。
      */
     public async suggestSrt(file: string): Promise<string[]> {
-        file = await this.watchHistoryLibrary.preferHtml5VideoPath(file);
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(file);
         const folder = path.dirname(file);
         const files = await this.fileSystemGateway.listFileNames(folder);
@@ -731,42 +637,19 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             return null;
         }
 
-        const orderedGroupKeys: string[] = [];
-        const seenKeys = new Set<string>();
-        for (const record of folderVideos) {
-            const key = getHtml5GroupKey(record.base_path, record.file_name);
-            if (seenKeys.has(key)) {
-                continue;
-            }
-            seenKeys.add(key);
-            orderedGroupKeys.push(key);
-        }
-        const currentKey = getHtml5GroupKey(currentRecord.base_path, currentRecord.file_name);
-        const currentIndex = orderedGroupKeys.indexOf(currentKey);
-
-        if (currentIndex >= 0 && currentIndex < orderedGroupKeys.length - 1) {
-            const nextKey = orderedGroupKeys[currentIndex + 1];
-            const group = folderVideos.filter((record) => (
-                getHtml5GroupKey(record.base_path, record.file_name) === nextKey
-            ));
-            const variant = group.find((record) => isHtml5VariantFileName(record.file_name));
-            const source = group.find((record) => !isHtml5VariantFileName(record.file_name));
-            let primary = variant ?? group[0];
-            if (variant && source) {
-                const variantPath = path.join(variant.base_path, variant.file_name);
-                const sourcePath = path.join(source.base_path, source.file_name);
-                if (!await this.watchHistoryLibrary.isHtml5VariantFresh(sourcePath, variantPath)) {
-                    primary = source;
-                }
-            }
-            if (!primary) {
+        const currentIndex = folderVideos.findIndex((record) => record.id === currentRecord.id);
+        if (currentIndex >= 0 && currentIndex < folderVideos.length - 1) {
+            const nextRecord = folderVideos[currentIndex + 1];
+            const item = await this.watchHistoryViewBuilder.buildFull(nextRecord);
+            if (!item) {
                 return null;
             }
-            const preferredRecord = await this.findPreferredVideoRecord(primary);
-            return this.watchHistoryViewBuilder.buildFull(preferredRecord)
-                ?? (preferredRecord.id === primary.id
-                    ? null
-                    : this.watchHistoryViewBuilder.buildFull(primary));
+            const sourcePath = path.join(nextRecord.base_path, nextRecord.file_name);
+            const cachedPlaybackPath = await this.repairCacheService.findFreshOutput(sourcePath);
+            return {
+                ...item,
+                playbackPath: cachedPlaybackPath ?? undefined,
+            };
         }
 
         return null;

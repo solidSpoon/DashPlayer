@@ -25,6 +25,7 @@ const TYPES = {
     FfmpegService: Symbol('FfmpegService'),
     DubbingService: Symbol('DubbingService'),
     PlaybackRepairService: Symbol('PlaybackRepairService'),
+    RepairCacheService: Symbol('RepairCacheService'),
     PlaybackCapabilityService: Symbol('PlaybackCapabilityService'),
     MediaService: Symbol('MediaService'),
     TranslateService: Symbol('TranslateService'),

@@ -3,6 +3,7 @@ import SettingsPageShell from '@/fronted/features/settings/components/form/Setti
 import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import StorageUsageCard from '@/fronted/features/settings/components/StorageUsageCard';
 import WordClipsCleanupCard from '@/fronted/features/settings/components/WordClipsCleanupCard';
+import RepairCacheCleanupCard from '@/fronted/features/settings/components/RepairCacheCleanupCard';
 import { Button } from '@/fronted/components/ui/button';
 import {
     AlertDialog,
@@ -298,6 +299,12 @@ const StorageSetting = () => {
 
                 {/* 词汇工坊片段精简卡片 */}
                 <WordClipsCleanupCard
+                    enabled={canSyncCollections}
+                    onCleaned={handleRefreshUsage}
+                />
+
+                {/* 播放修复缓存清理卡片 */}
+                <RepairCacheCleanupCard
                     enabled={canSyncCollections}
                     onCleaned={handleRefreshUsage}
                 />

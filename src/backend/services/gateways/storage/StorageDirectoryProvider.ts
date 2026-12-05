@@ -20,6 +20,7 @@ export enum StorageDirectoryTarget {
     DOWNLOAD_WORKSPACE = 'download_workspace',
     LEARNING_WORKSPACE = 'learning_workspace',
     DUBBING = 'dubbing',
+    REPAIR_CACHE = 'repair_cache',
 }
 
 /**

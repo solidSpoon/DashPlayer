@@ -6,6 +6,9 @@ import type {
     PlaybackRepairDiscardRequest,
     PlaybackRepairStartRequest,
     PlaybackRepairStartResult,
+    RepairCacheClearResult,
+    RepairCacheSummary,
+    RepairedMediaItem,
     RepairEnqueueRequest,
     RepairEnqueueResult,
     RepairGroup,
@@ -117,24 +120,49 @@ export default class PlaybackRepairController implements Controller {
     }
 
     /**
-     * 查询是否还需要对这两个编码做真机能力探测。
-     *
-     * @param payload 待探测的编码；无对应流时传 null。
-     * @returns 任一编码从未有过实测结论时返回 true。
-     */
-    public async shouldProbeCapability(
-        payload: { videoCodec: string | null; audioCodec: string | null },
-    ): Promise<boolean> {
-        return this.playbackCapabilityService.shouldProbeCapability(payload.videoCodec, payload.audioCodec);
-    }
-
-    /**
      * 记录一次结论性播放证据到学习缓存。
      *
-     * @param payload 渲染端真机探测/真实播放得到的证据。
+     * @param payload 渲染端探测/真实播放得到的证据。
      */
     public async recordPlaybackEvidence(payload: PlaybackEvidenceInput): Promise<void> {
         await this.playbackCapabilityService.recordEvidence(payload);
+    }
+
+    /**
+     * 查询播放修复缓存占用摘要。
+     */
+    public async cacheSummary(): Promise<RepairCacheSummary> {
+        return this.playbackRepairService.getCacheSummary();
+    }
+
+    /**
+     * 清理播放修复缓存。
+     */
+    public async clearCache(): Promise<RepairCacheClearResult> {
+        return this.playbackRepairService.clearRepairCache();
+    }
+
+    /**
+     * 批量查询哪些源媒体当前拥有有效受管修复缓存。
+     *
+     * @param filePaths 源媒体绝对路径列表。
+     */
+    public async checkCachedFiles(filePaths: string[]): Promise<string[]> {
+        return this.playbackRepairService.checkCachedFiles(filePaths);
+    }
+
+    /**
+     * 清空队列中已结束的任务记录（不动磁盘上的受管修复版）。
+     */
+    public async clearCompleted(): Promise<void> {
+        await this.playbackRepairService.clearCompletedTasks();
+    }
+
+    /**
+     * 列出受管目录中所有生效的修复版媒体记录。
+     */
+    public async listRepaired(): Promise<RepairedMediaItem[]> {
+        return this.playbackRepairService.listRepairedMedia();
     }
 
     /**
@@ -151,7 +179,11 @@ export default class PlaybackRepairController implements Controller {
         registerRoute('repair/enqueue', (p) => this.enqueueRepairTasks(p));
         registerRoute('repair/remove-task', (p) => this.removeRepairTask(p));
         registerRoute('repair/discard', (p) => this.discard(p));
-        registerRoute('repair/should-probe-capability', (p) => this.shouldProbeCapability(p));
         registerRoute('repair/record-playback-evidence', (p) => this.recordPlaybackEvidence(p));
+        registerRoute('repair/cache-summary', () => this.cacheSummary());
+        registerRoute('repair/clear-cache', () => this.clearCache());
+        registerRoute('repair/check-cached-files', (p) => this.checkCachedFiles(p));
+        registerRoute('repair/clear-completed', () => this.clearCompleted());
+        registerRoute('repair/list-repaired', () => this.listRepaired());
     }
 }

@@ -339,7 +339,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     private async listRecent(): Promise<MobileRecentItem[]> {
         const histories = await this.watchHistoryService.listBasic('');
         return histories.slice(0, RECENT_LIMIT).map((history) => {
-            const displayName = history.displayFileName ?? history.fileName;
+            const displayName = history.fileName;
             const fileName = stripExtension(displayName);
             const folderName = path.basename(history.basePath);
             return {
@@ -421,7 +421,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
             }));
         }
 
-        const displayName = detail.displayFileName ?? detail.fileName;
+        const displayName = detail.fileName;
         const fileName = stripExtension(displayName);
         const folderName = path.basename(detail.basePath);
         return {

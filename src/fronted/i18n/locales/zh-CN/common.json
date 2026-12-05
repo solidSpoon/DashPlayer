@@ -121,6 +121,8 @@
     "clipGridProcessing": "处理中",
     "clipGridDone": "已完成",
     "audioPlayer": "音频播放器",
+    "repairedBadge": "修复版",
+    "repairedBadgeTooltip": "该文件当前会优先使用修复版播放（原文件未改动）",
     "aiTool": {
         "approvalRequested": "等待确认",
         "approvalResponded": "已确认",

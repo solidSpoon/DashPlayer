@@ -4,6 +4,7 @@ import type {
     PlaybackEvidenceInput,
     PlaybackRepairDiscardRequest,
     PlaybackRepairStartRequest,
+    RepairedMediaItem,
     RepairEnqueueRequest,
 } from '@/common/contracts/playback-repair';
 
@@ -90,9 +91,7 @@ export const repairApi = {
     startRepair: (request: PlaybackRepairStartRequest) => backendClient.call('repair/start', request),
 
     /**
-     * 丢弃某个媒体的修复产物。
-     *
-     * 用于产物在真机试播验收中仍不可播的场景：产物留着会被后续播放优先选中。
+     * 丢弃某个媒体的修复缓存产物，回到原始文件播放。
      *
      * @param request 源媒体与产物绝对路径。
      * @returns 产物存在并被删除时返回 true。
@@ -100,25 +99,46 @@ export const repairApi = {
     discard: (request: PlaybackRepairDiscardRequest) => backendClient.call('repair/discard', request),
 
     /**
-     * 查询是否还需要对这两个编码做真机能力探测。
-     *
-     * 探测约耗 1.6s 隐藏试播，后端只在编码从未有过实测结论时返回 true。
-     *
-     * @param payload 待探测的视频/音频编码；无对应流时传 null。
-     * @returns 需要探测时返回 true。
-     */
-    shouldProbeCapability: (payload: { videoCodec: string | null; audioCodec: string | null }) =>
-        backendClient.call('repair/should-probe-capability', payload),
-
-    /**
      * 上报一次结论性播放证据到学习缓存。
      *
-     * 非结论性证据（试播没跑起来）会被后端忽略。
-     *
-     * @param payload 证据内容。
+     * @param payload 证据内容（含完整流能力签名）。
      */
     recordPlaybackEvidence: (payload: PlaybackEvidenceInput) =>
         backendClient.call('repair/record-playback-evidence', payload),
+
+    /**
+     * 查询受管修复缓存统计摘要。
+     */
+    getCacheSummary: () => backendClient.call('repair/cache-summary'),
+
+    /**
+     * 清理受管修复缓存。
+     */
+    clearCache: () => backendClient.call('repair/clear-cache'),
+
+    /**
+     * 批量查询哪些源媒体已有有效受管修复缓存。
+     *
+     * @param filePaths 源媒体绝对路径列表。
+     */
+    checkCachedFiles: (filePaths: string[]) => backendClient.call('repair/check-cached-files', filePaths),
+
+    /**
+     * 清空已结束的任务记录（不删除磁盘上的修复版）。
+     */
+    clearCompleted: () => backendClient.call('repair/clear-completed'),
+
+    /**
+     * 列出受管目录中所有正在生效的修复版媒体记录。
+     */
+    listRepaired: (): Promise<RepairedMediaItem[]> => backendClient.call('repair/list-repaired'),
+
+    /**
+     * 创建或复用媒体观看历史记录，并返回记录 ID 列表（用于跳转到播放器）。
+     *
+     * @param filePaths 媒体文件路径列表。
+     */
+    createWatchHistory: (filePaths: string[]) => backendClient.call('watch-history/create', filePaths),
 
     /**
      * 获取媒体指定时间点的缩略图。

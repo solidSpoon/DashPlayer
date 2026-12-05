@@ -1,4 +1,5 @@
 import TimeUtil from '@/common/utils/TimeUtil';
+import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
 import type {
     ConvertToWavArgs,
     CreateThumbnailArgs,
@@ -258,20 +259,28 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
     /**
      * 构建播放修复命令参数。
      *
-     * 输出封装格式显式声明：修复产物先写到不带媒体扩展名的临时文件（避免写在中途的
-     * 产物被播放与元数据探测选中），ffmpeg 无法再按扩展名推断格式。
-     * 音频产物用 `ipod`（即 `.m4a` 扩展名对应的封装器），实测与按扩展名推断的字节一致。
+     * 各配方的取舍与安全边界：
+     * - 视频映射一律用大写 `-map 0:V:0`，排除 MP3/MP4 内嵌封面图（attached_pic）；
+     * - `remux-copy` / `video-copy-audio-transcode` 只搬视频流，HEVC 时补写 `-tag:v hvc1` 以兼容 macOS/iOS；
+     * - `full-transcode` 强制 8bit yuv420p 与偶宽高缩放，HDR 片源前置色调映射，并支持硬编与软编参数；
+     * - `audio-transcode` 只映射目标音轨（默认或用户指定）。
      */
     public buildRepair(args: RepairArgs): string[] {
-        const { inputFile, outputFile, recipe } = args;
+        const { inputFile, outputFile, recipe, videoCodec, audioStreamIndex, videoEncoder, isHdr } = args;
+        const audioMapSpec = typeof audioStreamIndex === 'number' && Number.isInteger(audioStreamIndex) && audioStreamIndex >= 0
+            ? `0:${audioStreamIndex}`
+            : '0:a:0?';
+        const hevcTagArgs = videoCodec?.trim().toLowerCase() === 'hevc' ? ['-tag:v', 'hvc1'] : [];
+
         switch (recipe) {
             case 'remux-copy':
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0?',
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
                     '-c', 'copy',
+                    ...hevcTagArgs,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
@@ -280,44 +289,78 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0',
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
                     '-c:v', 'copy',
+                    ...hevcTagArgs,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
                 ];
-            case 'full-transcode':
+            case 'full-transcode': {
+                const scaleExpr = `scale=trunc(min(${MAX_TRANSCODE_WIDTH}\\,iw)/2)*2:-2`;
+                const videoFilter = isHdr
+                    ? `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,${scaleExpr},format=yuv420p`
+                    : scaleExpr;
+                const colorArgs = isHdr
+                    ? ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+                    : [];
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:v:0',
-                    '-map', '0:a:0?',
-                    // veryfast + crf 23：修复场景优先让用户少等，画质仍明显优于源素材。
-                    '-c:v', 'libx264',
-                    '-preset', 'veryfast',
-                    '-crf', '23',
-                    '-vf', `scale=min(${MAX_TRANSCODE_WIDTH}\\,iw):-2`,
+                    '-map', '0:V:0',
+                    '-map', audioMapSpec,
+                    ...this.buildFullTranscodeVideoArgs(videoEncoder ?? 'libx264'),
+                    '-vf', videoFilter,
                     '-pix_fmt', 'yuv420p',
-                    '-profile:v', 'high',
+                    ...colorArgs,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'mp4',
                     outputFile,
                 ];
-            case 'audio-transcode':
+            }
+            case 'audio-transcode': {
+                const pureAudioMapSpec = typeof audioStreamIndex === 'number' && Number.isInteger(audioStreamIndex) && audioStreamIndex >= 0
+                    ? `0:${audioStreamIndex}`
+                    : '0:a:0';
                 return [
                     '-y',
                     '-i', inputFile,
-                    '-map', '0:a:0',
+                    '-map', pureAudioMapSpec,
                     ...AUDIO_TRANSCODE_ARGS,
                     '-movflags', '+faststart',
                     '-f', 'ipod',
                     outputFile,
                 ];
+            }
             default:
                 throw new Error(`未知的修复配方：${recipe satisfies never}`);
+        }
+    }
+
+    /**
+     * 生成整片重编码各编码器对应的视频编码参数。
+     *
+     * @param encoder 选定的视频编码器。
+     * @returns FFmpeg 视频编码参数数组。
+     */
+    private buildFullTranscodeVideoArgs(encoder: RepairVideoEncoder): string[] {
+        switch (encoder) {
+            case 'h264_videotoolbox':
+                return ['-c:v', 'h264_videotoolbox', '-q:v', '65', '-profile:v', 'high', '-allow_sw', '1'];
+            case 'h264_nvenc':
+                return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '23', '-rc', 'vbr', '-profile:v', 'high'];
+            case 'h264_qsv':
+                return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '23', '-profile:v', 'high'];
+            case 'h264_amf':
+                return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '23', '-qp_p', '23', '-profile:v', 'high'];
+            case 'h264_mf':
+                return ['-c:v', 'h264_mf', '-rate_control', 'quality', '-quality', '75'];
+            case 'libx264':
+            default:
+                return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-profile:v', 'high'];
         }
     }
 
