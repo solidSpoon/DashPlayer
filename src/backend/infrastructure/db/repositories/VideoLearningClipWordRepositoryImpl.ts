@@ -2,10 +2,14 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { injectable } from 'inversify';
 
 import db from '@/backend/infrastructure/db';
+import { videoLearningClip } from '@/backend/infrastructure/db/tables/videoLearningClip';
 import { videoLearningClipWord } from '@/backend/infrastructure/db/tables/videoLearningClipWord';
 
 import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
-import { type WordClipStats } from '@/backend/services/repositories/VideoLearningClipWordRepository';
+import {
+    type ClipWordLinkRow,
+    type WordClipStats,
+} from '@/backend/services/repositories/VideoLearningClipWordRepository';
 
 @injectable()
 export default class VideoLearningClipWordRepositoryImpl implements VideoLearningClipWordRepository {
@@ -29,24 +33,28 @@ export default class VideoLearningClipWordRepositoryImpl implements VideoLearnin
             return result;
         }
 
-        const rows = await db
-            .select({
-                clipKey: videoLearningClipWord.clip_key,
-                word: videoLearningClipWord.word,
-            })
-            .from(videoLearningClipWord)
-            .where(inArray(videoLearningClipWord.clip_key, keys));
-
+        const CHUNK_SIZE = 500;
         const tempMap = new Map<string, Set<string>>();
-        for (const row of rows) {
-            const cleanedWord = typeof row.word === 'string' ? row.word.toLowerCase().trim() : '';
-            if (!cleanedWord) {
-                continue;
+        for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+            const chunk = keys.slice(i, i + CHUNK_SIZE);
+            const rows = await db
+                .select({
+                    clipKey: videoLearningClipWord.clip_key,
+                    word: videoLearningClipWord.word,
+                })
+                .from(videoLearningClipWord)
+                .where(inArray(videoLearningClipWord.clip_key, chunk));
+
+            for (const row of rows) {
+                const cleanedWord = typeof row.word === 'string' ? row.word.toLowerCase().trim() : '';
+                if (!cleanedWord) {
+                    continue;
+                }
+                if (!tempMap.has(row.clipKey)) {
+                    tempMap.set(row.clipKey, new Set());
+                }
+                tempMap.get(row.clipKey)?.add(cleanedWord);
             }
-            if (!tempMap.has(row.clipKey)) {
-                tempMap.set(row.clipKey, new Set());
-            }
-            tempMap.get(row.clipKey)?.add(cleanedWord);
         }
 
         tempMap.forEach((set, key) => {
@@ -57,24 +65,46 @@ export default class VideoLearningClipWordRepositoryImpl implements VideoLearnin
     }
 
     /**
-     * 按单词聚合片段统计：数量与最近一次被添加视频的时间。
+     * 列出全部片段与单词的关联关系，用于全局精简多余片段。
+     */
+    public async listAllClipWordLinks(): Promise<ClipWordLinkRow[]> {
+        const rows = await db
+            .select({
+                clipKey: videoLearningClipWord.clip_key,
+                word: videoLearningClipWord.word,
+            })
+            .from(videoLearningClipWord);
+
+        return rows
+            .map((row) => ({
+                clipKey: row.clipKey,
+                word: typeof row.word === 'string' ? row.word.toLowerCase().trim() : '',
+            }))
+            .filter((row) => Boolean(row.clipKey) && Boolean(row.word));
+    }
+
+    /**
+     * 按单词聚合片段统计：总数量、未标不喜欢的有效数量与最近一次被添加视频的时间。
      *
-     * @returns 单词到片段数量及最近添加视频时间的映射。
+     * @returns 单词到片段数量、有效数量及最近添加视频时间的映射。
      */
     public async statsGroupedByWord(): Promise<Record<string, WordClipStats>> {
         const rows = await db
             .select({
                 word: videoLearningClipWord.word,
                 count: sql<number>`count(*)`,
+                activeCount: sql<number>`sum(case when ${videoLearningClip.disliked} = 0 then 1 else 0 end)`,
                 lastAddedAt: sql<string>`max(${videoLearningClipWord.created_at})`,
             })
             .from(videoLearningClipWord)
+            .innerJoin(videoLearningClip, eq(videoLearningClipWord.clip_key, videoLearningClip.key))
             .groupBy(videoLearningClipWord.word);
 
         const result: Record<string, WordClipStats> = {};
         for (const row of rows) {
             result[row.word] = {
                 count: Number(row.count) || 0,
+                activeCount: Number(row.activeCount) || 0,
                 lastAddedAt: row.lastAddedAt ?? '',
             };
         }

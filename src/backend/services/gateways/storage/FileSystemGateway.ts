@@ -54,6 +54,13 @@ export default interface FileSystemGateway {
     readTextFile(filePath: string): Promise<string>;
 
     /**
+     * 直接按 UTF-8 编码读取文本文件（跳过编码探测），适用于已知固定为 UTF-8 的元数据文件。
+     * @param filePath 文件绝对路径。
+     * @returns UTF-8 解码后的文本内容。
+     */
+    readUtf8File(filePath: string): Promise<string>;
+
+    /**
      * 读取文件的原始字节内容。
      * @param filePath 文件绝对路径。
      * @returns 文件的二进制内容。

@@ -10,6 +10,7 @@ import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import toast from 'react-hot-toast';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
+import { handleClipStatusUpdate } from '@/fronted/features/video-learning/videoLearningEvents';
 
 /**
  * 注册 main 进程可调用的 renderer 接口。
@@ -131,6 +132,10 @@ export function initRendererApis(): () => void {
         });
 
         useDictionaryStream.getState().receiveUpdate(requestId, word, data, isComplete);
+    });
+
+    register('video-learning/clip-status-update', async (params) => {
+        handleClipStatusUpdate(params);
     });
 
     logger.info('renderer apis registered', { count: unregisters.length });

@@ -4,21 +4,21 @@ import toast from 'react-hot-toast';
 import { codeBlock } from 'common-tags';
 import { Scissors } from 'lucide-react';
 import TooltippedButton from '@/fronted/components/shared/common/TooltippedButton';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import useFile from '@/fronted/features/file-browser/fileStore';
-import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
+import useSetting from '@/fronted/features/settings/settingsStore';
+import { cn } from '@/fronted/lib/utils';
+import type { GlobalVideoLearningClipQueueStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
 import { useVocabularyState } from '@/fronted/features/player/vocabularyStore';
-import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
+import {
+  CLIP_STATUS_SWR_PREFIX,
+  type ClipStatusState,
+} from '@/fronted/features/video-learning/videoLearningEvents';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('AutoClipButton');
-
-type ClipStatus = 'pending' | 'in_progress' | 'completed' | 'analyzing';
-
-interface ClipStatusState extends VideoLearningClipStatusVO {
-  message?: string;
-}
 
 interface AutoClipButtonProps {
   className?: string;
@@ -37,6 +37,8 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   const videoPath = useFile((state) => state.videoPath);
   const srtHash = useFile((state) => state.srtHash);
   const subtitlePath = useFile((state) => state.subtitlePath);
+  const autoClipOnWatch = useSetting((state) => state.setting('player.autoClipOnWatch')) === 'true';
+  const setSetting = useSetting((state) => state.setSetting);
   const canQuery = !!(videoPath && srtHash && subtitlePath);
 
   const { data: globalQueueStatus, mutate: mutateGlobalQueueStatus } = useSWR<GlobalVideoLearningClipQueueStatusVO>(
@@ -62,7 +64,7 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   // 使用 SWR 获取当前视频裁切状态
   const { data: clipStatus, mutate: mutateClipStatus } = useSWR<ClipStatusState>(
     videoPath && srtHash && subtitlePath
-      ? ['video-learning/detect-clip-status', videoPath, srtHash, subtitlePath]
+      ? [CLIP_STATUS_SWR_PREFIX, videoPath, srtHash, subtitlePath]
       : null,
     async ([, videoPathParam, srtHashParam, subtitlePathParam]: [string, string, string, string]) => {
       const result = await videoLearningApi.getClipStatus(
@@ -105,59 +107,6 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
     }
     void mutateClipStatus();
   }, [vocabularyVersion, canQuery, mutateClipStatus]);
-
-  /**
-   * 监听当前字幕对应的后端状态推送。
-   */
-  useEffect(() => {
-    const unregister = registerRendererApi(
-      'video-learning/clip-status-update',
-      (params: {
-        videoPath: string;
-        srtKey: string;
-        status: ClipStatus;
-        pendingCount?: number;
-        inProgressCount?: number;
-        completedCount?: number;
-        message?: string;
-        analyzingProgress?: number;
-        seq?: number;
-      }) => {
-        if (params.srtKey === srtHash) {
-          const applyUpdate = (prev: ClipStatusState | undefined): ClipStatusState | undefined => {
-            if (prev?.seq !== undefined && params.seq !== undefined && params.seq <= prev.seq) {
-              return prev;
-            }
-
-            const isAnalyzing = params.status === 'analyzing';
-            const analyzingProgress = isAnalyzing
-              ? params.analyzingProgress ?? prev?.analyzingProgress ?? 0
-              : params.analyzingProgress;
-
-            return {
-              status: params.status,
-              pendingCount:
-                params.status === 'pending'
-                  ? params.pendingCount ?? 0
-                  : params.pendingCount,
-              inProgressCount:
-                params.status === 'in_progress'
-                  ? params.inProgressCount ?? 0
-                  : params.inProgressCount,
-              completedCount: params.completedCount,
-              message: params.message,
-              analyzingProgress,
-              seq: params.seq ?? prev?.seq,
-            };
-          };
-
-          // 单一真相源：SWR cache。push 直接写回 cache，避免“切回复用旧 0%”问题。
-          void mutateClipStatus((prev) => applyUpdate(prev), { revalidate: false });
-        }
-      }
-    );
-    return () => unregister();
-  }, [srtHash, mutateClipStatus]);
 
   const pendingCount = clipStatus?.pendingCount ?? 0;
   const inProgressCount = clipStatus?.inProgressCount ?? 0;
@@ -212,9 +161,9 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
       try {
         toast(t('autoClip.cancelling'), { icon: '🛑' });
         await videoLearningApi.cancelAllAutoClip();
-        await mutateGlobalQueueStatus({ queuedCount: 0, hasQueuedTasks: false }, { revalidate: false });
+        await mutateGlobalQueueStatus();
         await mutateSWRCache(
-          (key) => Array.isArray(key) && key[0] === 'video-learning/detect-clip-status',
+          (key) => Array.isArray(key) && key[0] === CLIP_STATUS_SWR_PREFIX,
           undefined,
           { revalidate: false },
         );
@@ -280,15 +229,67 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   - ${t('autoClip.suitable2')}
   `;
 
+  const handleToggleAutoClipOnWatch = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.blur();
+    const next = !autoClipOnWatch;
+    try {
+      await setSetting('player.autoClipOnWatch', next ? 'true' : 'false');
+    } catch (error) {
+      logger.error('切换智能自动剪裁开关失败', { error });
+      toast.error(t('autoClip.autoToggleFailed'));
+    }
+  };
+
   return (
-    <TooltippedButton
-      icon={Scissors}
-      text={getButtonText()}
-      disabled={isDisabled}
-      onClick={!isDisabled ? handleClick : undefined}
-      tooltipMd={tooltipMd}
-      variant="ghost"
-      className={className}
-    />
+    <div
+      className={cn(
+        'inline-flex items-center h-8 rounded-lg border border-border/70 bg-muted/30 shadow-none',
+        className,
+      )}
+    >
+      <TooltippedButton
+        icon={Scissors}
+        text={getButtonText()}
+        disabled={isDisabled}
+        onClick={!isDisabled ? handleClick : undefined}
+        tooltipMd={tooltipMd}
+        variant="ghost"
+        className="h-full rounded-l-[7px] rounded-r-none border-0 bg-transparent hover:bg-muted/70 pl-3 pr-2.5 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none"
+      />
+
+      <span
+        className={cn(
+          'h-3.5 w-px shrink-0 transition-colors',
+          autoClipOnWatch ? 'bg-transparent' : 'bg-border/70',
+        )}
+        aria-hidden
+      />
+
+      <TooltipProvider delayDuration={250}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-pressed={autoClipOnWatch}
+              aria-label={t('autoClip.autoToggleAria')}
+              onClick={handleToggleAutoClipOnWatch}
+              className={cn(
+                'h-full rounded-r-[7px] rounded-l-none px-2.5 text-xs font-medium transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
+                autoClipOnWatch
+                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/70',
+              )}
+            >
+              {t('autoClip.autoToggleLabel')}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-xs leading-relaxed">
+            {autoClipOnWatch
+              ? t('autoClip.autoToggleOnHint')
+              : t('autoClip.autoToggleOffHint')}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
   );
 }

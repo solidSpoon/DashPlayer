@@ -329,6 +329,24 @@ export const settingsApi = {
     syncVideoLearningFromOss: () => backendClient.call('video-learning/sync-from-oss'),
 
     /**
+     * 预览清理超出每个单词保留上限的词汇工坊片段。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 预览统计结果。
+     */
+    previewPruneWordClips: (maxClipsPerWord: number) =>
+        backendClient.call('video-learning/preview-prune-clips', { maxClipsPerWord }),
+
+    /**
+     * 清理超出每个单词保留上限的词汇工坊片段并释放磁盘空间。
+     *
+     * @param maxClipsPerWord 每个单词保留的最大片段数。
+     * @returns 清理结果。
+     */
+    pruneWordClips: (maxClipsPerWord: number) =>
+        backendClient.call('video-learning/prune-clips', { maxClipsPerWord }),
+
+    /**
      * 重置数据库。
      *
      * @returns 重置完成后结束。

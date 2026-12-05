@@ -13,6 +13,12 @@ export const words = sqliteTable('dp_words', {
      * 历史遗留字段；新逻辑请勿继续依赖。
      */
     note: text('note'),
+    /**
+     * 是否已掌握；已掌握单词不再参与高亮与自动剪裁。
+     */
+    mastered: integer('mastered', { mode: 'boolean' })
+        .notNull()
+        .default(false),
     created_at: text('created_at')
         .notNull()
         .default(sql`CURRENT_TIMESTAMP`),

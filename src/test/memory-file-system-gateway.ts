@@ -104,6 +104,15 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
     }
 
     /**
+     * 直接按 UTF-8 读取文本文件；内存实现复用 readTextFile。
+     * @param filePath 文件绝对路径。
+     * @returns 文件文本内容。
+     */
+    public async readUtf8File(filePath: string): Promise<string> {
+        return this.readTextFile(filePath);
+    }
+
+    /**
      * 读取文件的原始字节内容；内存实现返回文本内容的 UTF-8 字节。
      * @param filePath 文件绝对路径。
      * @returns 文件的二进制内容。

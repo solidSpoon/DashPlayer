@@ -1,0 +1,1 @@
+ALTER TABLE `dp_words` ADD `mastered` integer DEFAULT false NOT NULL;

@@ -28,7 +28,12 @@ import type {Tag} from '@/common/contracts/tag';
 import type {ClipQuery, SimpleClipQuery} from '@/common/api/dto';
 import type {ClipMeta, OssBaseMeta} from '@/common/types/clipMeta';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
-import type {VideoLearningClipPage} from '@/common/types/vo/VideoLearningClipVO';
+import type {
+    PruneClipsPreviewVO,
+    PruneClipsResultVO,
+    SourceVideoSummaryVO,
+    VideoLearningClipPage,
+} from '@/common/contracts/video-learning';
 import type { GlobalVideoLearningClipQueueStatusVO, VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningClipStatusVO';
 import type {
     ServiceCredentialSettingDetailVO,
@@ -396,6 +401,10 @@ interface VocabularyDef {
         params: { oldWord: string; word: string; translate: string },
         return: { success: boolean; error?: string }
     };
+    'vocabulary/set-mastered': {
+        params: { word: string; mastered: boolean },
+        return: { success: boolean; data?: { word: string; mastered: boolean }; error?: string }
+    };
     'vocabulary/delete': {
         params: { word: string },
         return: { success: boolean; data?: { word: string }; error?: string }
@@ -441,7 +450,37 @@ interface VideoLearningDef {
     };
     'video-learning/word-clip-stats': {
         params: void,
-        return: { success: boolean; data: Record<string, { count: number; lastAddedAt: string }> }
+        return: { success: boolean; data: Record<string, { count: number; activeCount: number; lastAddedAt: string }> }
+    };
+    'video-learning/set-disliked': {
+        params: { key: string; disliked: boolean },
+        return: { success: boolean }
+    };
+    'video-learning/source-videos': {
+        params: void,
+        return: {
+            success: boolean;
+            data: SourceVideoSummaryVO[];
+        }
+    };
+    'video-learning/delete-by-video': {
+        params: { videoName: string },
+        return: { success: boolean; deletedCount: number }
+    };
+    'video-learning/try-auto-clip-on-watch': {
+        params: { videoPath: string; srtKey: string; srtPath?: string },
+        return: {
+            triggered: boolean;
+            reason: 'started' | 'already_triggered' | 'no_pending' | 'already_in_progress';
+        }
+    };
+    'video-learning/preview-prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsPreviewVO }
+    };
+    'video-learning/prune-clips': {
+        params: { maxClipsPerWord: number },
+        return: { success: boolean; data: PruneClipsResultVO }
     };
 }
 

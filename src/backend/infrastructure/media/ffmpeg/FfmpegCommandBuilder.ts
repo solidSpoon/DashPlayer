@@ -162,20 +162,36 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
             '-ss', TimeUtil.secondToTimeStrWithMs(args.startSecond),
             '-i', args.inputFile,
             '-t', `${duration}`,
+            // 显式只映射首条视频流与可选首条音频流，并丢弃内嵌字幕流，避免 PGS 等图形字幕流导致封装失败。
+            '-map', '0:v:0',
+            '-map', '0:a:0?',
+            '-sn',
             '-c:v', videoCodec,
-            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会离出 High10/Main10，浏览器普遍无法播放。
+            // 强制 8bit yuv420p：源为 10bit 时 libx264/x265 会产出 High10/Main10，浏览器普遍无法播放。
             '-pix_fmt', 'yuv420p',
         ];
+
+        if (videoCodec === 'libx265') {
+            // 标记 hvc1 以兼容 Chromium/Safari/macOS 原生硬解与播放器识别。
+            result.push('-tag:v', 'hvc1');
+        }
 
         if (args.videoPreset) {
             result.push('-preset', args.videoPreset);
         }
 
         result.push('-crf', `${crf}`);
+        if (typeof args.maxFps === 'number' && args.maxFps > 0) {
+            result.push('-fpsmax', `${args.maxFps}`);
+        }
         result.push('-c:a', audioCodec);
 
         if (typeof args.audioChannels === 'number' && args.audioChannels > 0) {
             result.push('-ac', `${Math.floor(args.audioChannels)}`);
+        }
+
+        if (typeof args.audioSampleRate === 'number' && args.audioSampleRate > 0) {
+            result.push('-ar', `${Math.floor(args.audioSampleRate)}`);
         }
 
         if (args.audioBitrate) {
@@ -183,10 +199,15 @@ export class DefaultFfmpegCommandBuilder implements FfmpegCommandBuilder {
         }
 
         if (typeof args.outputWidth === 'number' && args.outputWidth > 0) {
+            const width = Math.floor(args.outputWidth);
             // -2 保证高度取偶：libx264/x265 编码 yuv420p 要求宽高均为偶数，奇数高度会直接报错。
-            result.push('-vf', `scale=${Math.floor(args.outputWidth)}:-2`);
+            const scaleExpr = args.preventUpscale
+                ? `scale=min(${width}\\,iw):-2`
+                : `scale=${width}:-2`;
+            result.push('-vf', scaleExpr);
         }
 
+        result.push('-movflags', '+faststart');
         result.push(args.outputFile);
         return result;
     }

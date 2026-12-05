@@ -320,6 +320,25 @@
             "tooltipDescription": "当数据丢失或异常时，可从 word_video 文件夹重新构建词汇工坊片段记录。"
         },
         "wordClipsHint": "词汇工坊片段存储在 word_video 目录，需要时可在此重建数据库记录。",
+        "wordClipsCleanup": {
+            "title": "词汇工坊片段精简",
+            "description": "当单个单词积累的例句片段过多时，可按保留上限安全清理旧片段以释放磁盘空间。",
+            "limitTitle": "每个单词保留上限",
+            "limitDescription": "优先保留未标「不喜欢」且最近添加的片段；若某片段同时关联其他片段较少的生词，将自动保护保留。",
+            "limitOption": "最多 {{count}} 个",
+            "actionTitle": "清理超出上限的片段",
+            "unavailable": "存储目录不可用或正在保存路径，暂无法评估可清理片段。",
+            "calculating": "正在统计可清理的片段与磁盘占用...",
+            "previewFailed": "统计可清理片段失败，请稍后重试。",
+            "nothingToClean": "所有单词的关联片段均未超过 {{limit}} 个，无需清理。",
+            "previewSummary": "预计可清理 {{removable}} 个多余片段（涉及 {{words}} 个超出上限的单词），释放约 {{size}} 空间。",
+            "button": "清理多余片段",
+            "confirmTitle": "清理 {{count}} 个多余片段（释放 {{size}}）？",
+            "confirmDescription": "将为 {{words}} 个超出上限的单词保留最近且有效的 {{limit}} 个片段，同时保留被其他稀缺单词共用的片段。被删除的视频片段无法恢复。",
+            "confirmOk": "确认清理",
+            "success": "已清理 {{count}} 个多余片段，释放 {{size}} 空间",
+            "error": "清理失败：{{message}}"
+        },
         "usage": {
             "title": "存储用量",
             "totalLabel": "总占用",

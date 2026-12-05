@@ -1,0 +1,1 @@
+ALTER TABLE `dp_video_learning_clip` ADD `disliked` integer DEFAULT false NOT NULL;

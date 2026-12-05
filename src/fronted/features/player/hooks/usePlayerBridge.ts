@@ -14,6 +14,7 @@ import useTranslation from '@/fronted/features/player/translationStore';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import { TRANSCRIPTION_CHUNK_SECONDS } from '@/common/contracts/transcript/transcript-task';
+import { useAutoClipOnWatch } from '@/fronted/features/player/hooks/useAutoClipOnWatch';
 import {
     detectChineseOnlySubtitle,
     mergeChineseOnlySuspicion,
@@ -45,6 +46,9 @@ export function usePlayerBridge(navigate: (path: string) => void) {
     const subtitleReloadToken = useFile((s) => s.subtitleReloadToken);
 
     const lastLoadedFileRef = useRef<string | undefined>(undefined);
+
+    // 开启智能自动剪裁后，在常驻播放桥接层追踪真实有效观看时长
+    useAutoClipOnWatch({ videoPath, srtHash, subtitlePath });
 
     useEffect(() => {
         lastLoadedFileRef.current = undefined;

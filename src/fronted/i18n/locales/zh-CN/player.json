@@ -210,7 +210,13 @@
         "workflow4": "保存至词汇工坊以便复习",
         "suitableTitle": "适用场景：",
         "suitable1": "针对生词快速生成上下文语境视频",
-        "suitable2": "批量生成高频词汇复习切片"
+        "suitable2": "批量生成高频词汇复习切片",
+        "autoToggleLabel": "自动",
+        "autoToggleAria": "切换认真观看后自动提取生词片段",
+        "autoToggleOnHint": "已开启自动提取：有效观看视频达到总时长 30%（1 分钟至 8 分钟，短视频看满 50%–60%）后自动提取生词片段；每个视频仅触发一次。点击可关闭。",
+        "autoToggleOffHint": "开启后，在认真观看视频达到一定时长（视频时长的 30%，1 分钟至 8 分钟）时自动提取生词片段；每个视频只自动触发一次。",
+        "autoToggleFailed": "切换自动提取开关失败，请重试",
+        "autoTriggered": "检测到正在认真观看，已自动开始提取本视频的生词片段"
     },
     "dubbing": {
         "micLabel": "本句已配音",
