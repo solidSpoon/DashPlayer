@@ -51,6 +51,7 @@
     "sortAlphabetical": "按字母顺序",
     "sortByRecentVideo": "最近添加视频",
     "sortByRecentAdded": "最近加入词表",
+    "sortByRecentMastered": "最近标记掌握",
     "onlyWithClips": "有片段 ({{count}})",
     "onlyWithClipsHint": "只看已经有视频片段的单词",
     "wordStatusTabs": "单词掌握状态筛选",
