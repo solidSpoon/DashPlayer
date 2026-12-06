@@ -20,18 +20,18 @@ const config = {
  * @throws 迁移失败时抛出原始错误，交由上层进入恢复模式。
  */
 const runMigrate = async (): Promise<void> => {
+    const logger = getMainLogger('db-migrate');
     try {
+        logger.debug('runMigrate config', { config });
+        logger.debug('runMigrate resourcesPath', { resourcesPath: process.resourcesPath });
+        fs.readdirSync(config.migrationsFolder).forEach((file) => {
+            logger.debug('migration file', { file });
+        });
         migrate(db, config);
     } catch (error) {
-        getMainLogger('db-migrate').error('run migrate failed', { error });
+        logger.error('run migrate failed', { error });
         throw error;
     }
-}
+};
 
-const logger = getMainLogger('db-migrate');
-logger.debug('runMigrate config', { config });
-logger.debug('runMigrate resourcesPath', { resourcesPath: process.resourcesPath });
-fs.readdirSync(config.migrationsFolder).forEach((file) => {
-    logger.debug('migration file', { file });
-});
 export default runMigrate;
