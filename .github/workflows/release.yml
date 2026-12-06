@@ -92,3 +92,106 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 && yarn run ${{ inputs.package_only && 'make' || 'publish' }}
+
+  # Android 客户端构建与发布与桌面端解耦并行，任一方失败互不阻断
+  build-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Github checkout
+        uses: actions/checkout@v5
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION="$(jq -er '.version' package.json)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Android signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] && missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "${ANDROID_KEY_ALIAS:-}" ] && missing+=("ANDROID_KEY_ALIAS")
+          [ -z "${ANDROID_KEY_PASSWORD:-}" ] && missing+=("ANDROID_KEY_PASSWORD")
+
+          if [ "${#missing[@]}" -eq 0 ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/dashplayer-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ inputs.package_only }}" = "true" ] && [ "${#missing[@]}" -eq 4 ]; then
+            echo "package_only 干跑模式且未配置签名 Secrets，将输出未签名 APK 用于验证编译链路。"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Android 发布签名 Secrets 配置不完整，缺少：${missing[*]}"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease
+
+      - name: Package APK asset
+        id: apk
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          OUT_DIR="android/app/build/outputs/apk/release"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            SRC_APK="$OUT_DIR/app-release.apk"
+            DEST_NAME="DashPlayer-${VERSION}-android.apk"
+          else
+            SRC_APK="$OUT_DIR/app-release-unsigned.apk"
+            DEST_NAME="DashPlayer-${VERSION}-android-unsigned.apk"
+          fi
+          if [ ! -f "$SRC_APK" ]; then
+            echo "::error::找不到构建产物 APK：$SRC_APK"
+            exit 1
+          fi
+          DEST_PATH="$OUT_DIR/$DEST_NAME"
+          cp "$SRC_APK" "$DEST_PATH"
+          echo "path=$DEST_PATH" >> "$GITHUB_OUTPUT"
+          echo "name=$DEST_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact (package_only)
+        if: inputs.package_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+
+      - name: Upload APK to GitHub Release
+        if: ${{ !inputs.package_only }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.meta.outputs.version }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" "${{ steps.apk.outputs.path }}" --clobber
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dashplayer-release.jks"
