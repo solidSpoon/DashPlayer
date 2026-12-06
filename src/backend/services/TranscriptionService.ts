@@ -128,8 +128,17 @@ const BATCH_MAX_CHUNKS = 5;
 /** 单批目标归属时长上限（秒），与前端播放需求粒度对齐。 */
 const BATCH_TARGET_SECONDS = TRANSCRIPTION_CHUNK_SECONDS;
 
-/** 增量字幕推送节流间隔（毫秒）；首个有字短片不受限制，立即推送首屏。 */
-const INCREMENTAL_PUSH_MIN_INTERVAL_MS = 1500;
+/** 当前播放位置向后优先保障的即时窗口（秒），单批约 120s 可一次覆盖。 */
+const PLAYBACK_IMMEDIATE_AHEAD_SECONDS = 60;
+
+/** 当前播放位置向前优先预读的回看缓冲窗口（秒），约 2～3 个静音短片。 */
+const PLAYBACK_LOOKBEHIND_SECONDS = 60;
+
+/** 播放位置附近分片的增量推送最小间隔（毫秒）；首个有字短片或命中播放点时不受限制。 */
+const NEAR_PLAYBACK_PUSH_MIN_INTERVAL_MS = 1500;
+
+/** 远离播放位置的后台补齐分片的增量推送最小间隔（毫秒），降低长视频重渲与 IPC 频率。 */
+const FAR_PLAYBACK_PUSH_MIN_INTERVAL_MS = 5000;
 
 /** 单批识别最多尝试次数（首轮 + 重试 2 次）。 */
 const MAX_CHUNK_ATTEMPTS = 3;
@@ -160,11 +169,11 @@ function transcriptionJob(filePath: string): string {
 }
 
 /**
- * 从待识别队列中挑选距离当前播放位置最近的一批连续短片下标并移除。
+ * 按三档优先级从待识别队列中挑选下一批连续短片下标并移除。
  *
- * 先定位包含或最接近 `currentPosition` 的锚点短片（已播过的短片沉底按序补齐），
- * 再向后连续打包最多 `BATCH_MAX_CHUNKS` 个且累计归属时长不超过 `BATCH_TARGET_SECONDS + 15`
- * 的相邻短片，使单次进程加载的模型能连续处理约 2 分钟音频。
+ * 1. 即时窗口：包含当前播放位置及紧随其后 `PLAYBACK_IMMEDIATE_AHEAD_SECONDS` 秒内的分片，优先秒出；
+ * 2. 回看缓冲：紧接当前位置前 `PLAYBACK_LOOKBEHIND_SECONDS` 秒内的分片（仅打包 `cutEnd <= currentPosition`）；
+ * 3. 其余补齐：继续向后直到结尾，最后从片头按序补齐更早的远端分片。
  *
  * @param pending 升序排列的剩余待识别短片下标（会就地移除选中项）。
  * @param chunks 全片静音短片计划。
@@ -180,23 +189,26 @@ function pickNextBatchIndices(
         return [];
     }
 
-    let anchorPos = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < pending.length; i++) {
-        const chunk = chunks[pending[i]];
-        let distance: number;
-        if (chunk.cutStart <= currentPosition && currentPosition < chunk.cutEnd) {
-            distance = 0;
-        } else if (chunk.cutStart >= currentPosition) {
-            distance = chunk.cutStart - currentPosition;
-        } else {
-            // 已完整播过的分片沉到队列末尾，并按片号升序补齐。
-            distance = Number.MAX_SAFE_INTEGER - (chunks.length - pending[i]);
+    let anchorPos = pending.findIndex((chunkIndex) => {
+        const chunk = chunks[chunkIndex];
+        return chunk.cutEnd > currentPosition && chunk.cutStart < currentPosition + PLAYBACK_IMMEDIATE_AHEAD_SECONDS;
+    });
+    let restrictBeforeCurrent = false;
+
+    if (anchorPos < 0) {
+        const lookbehindStart = Math.max(0, currentPosition - PLAYBACK_LOOKBEHIND_SECONDS);
+        anchorPos = pending.findIndex((chunkIndex) => {
+            const chunk = chunks[chunkIndex];
+            return chunk.cutEnd > lookbehindStart && chunk.cutEnd <= currentPosition;
+        });
+        if (anchorPos >= 0) {
+            restrictBeforeCurrent = true;
         }
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            anchorPos = i;
-        }
+    }
+
+    if (anchorPos < 0) {
+        const aheadPos = pending.findIndex((chunkIndex) => chunks[chunkIndex].cutStart >= currentPosition);
+        anchorPos = aheadPos >= 0 ? aheadPos : 0;
     }
 
     const selected: number[] = [pending[anchorPos]];
@@ -207,7 +219,11 @@ function pickNextBatchIndices(
         if (candidateIndex !== selected[selected.length - 1] + 1) {
             break;
         }
-        const chunkDuration = chunks[candidateIndex].cutEnd - chunks[candidateIndex].cutStart;
+        const candidate = chunks[candidateIndex];
+        if (restrictBeforeCurrent && candidate.cutEnd > currentPosition) {
+            break;
+        }
+        const chunkDuration = candidate.cutEnd - candidate.cutStart;
         if (accumulatedSeconds + chunkDuration > BATCH_TARGET_SECONDS + 15) {
             break;
         }
@@ -217,6 +233,27 @@ function pickNextBatchIndices(
 
     pending.splice(anchorPos, selected.length);
     return selected;
+}
+
+/**
+ * 判断分片归属时间区间是否覆盖当前播放点。
+ *
+ * @param chunk 分片边界计划。
+ * @param currentPosition 当前播放位置（秒）。
+ */
+function isChunkCoveringPlayback(chunk: PlannedAudioChunk, currentPosition: number): boolean {
+    return chunk.cutStart <= currentPosition && currentPosition < chunk.cutEnd;
+}
+
+/**
+ * 判断分片是否落在当前播放位置附近的活跃窗口内（前方回看 + 后方单批范围）。
+ *
+ * @param chunk 分片边界计划。
+ * @param currentPosition 当前播放位置（秒）。
+ */
+function isChunkNearPlayback(chunk: PlannedAudioChunk, currentPosition: number): boolean {
+    const windowStart = Math.max(0, currentPosition - PLAYBACK_LOOKBEHIND_SECONDS);
+    return chunk.cutEnd >= windowStart && chunk.cutStart <= currentPosition + TRANSCRIPTION_CHUNK_SECONDS;
 }
 
 /**
@@ -647,6 +684,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         let previousPosition: number | null = null;
         let hasPushedAnyIncremental = false;
         let hasPendingIncrementalPush = false;
+        let hasPendingNearPush = false;
         let lastIncrementalPushAt = 0;
 
         while (pending.length > 0) {
@@ -742,13 +780,23 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                         if (lines.length > 0 && task) {
                             this.recordIncrementalChunk(task, filePath, entry.chunkIndex, entry.chunk, lines);
                             const now = Date.now();
-                            if (!hasPushedAnyIncremental || now - lastIncrementalPushAt >= INCREMENTAL_PUSH_MIN_INTERVAL_MS) {
+                            const latestPosition = task.currentPosition;
+                            const coveringPlayback = isChunkCoveringPlayback(entry.chunk, latestPosition);
+                            const nearPlayback = isChunkNearPlayback(entry.chunk, latestPosition);
+                            const minIntervalMs = nearPlayback
+                                ? NEAR_PLAYBACK_PUSH_MIN_INTERVAL_MS
+                                : FAR_PLAYBACK_PUSH_MIN_INTERVAL_MS;
+                            if (!hasPushedAnyIncremental || coveringPlayback || now - lastIncrementalPushAt >= minIntervalMs) {
                                 hasPushedAnyIncremental = true;
                                 hasPendingIncrementalPush = false;
+                                hasPendingNearPush = false;
                                 lastIncrementalPushAt = now;
                                 this.flushIncrementalChunks(task, filePath);
                             } else {
                                 hasPendingIncrementalPush = true;
+                                if (nearPlayback) {
+                                    hasPendingNearPush = true;
+                                }
                             }
                         }
                     }
@@ -771,8 +819,13 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
             if (progressError) {
                 throw progressError;
             }
-            if (hasPendingIncrementalPush && task) {
+            if (
+                hasPendingIncrementalPush
+                && task
+                && (hasPendingNearPush || (pending.length > 0 && Date.now() - lastIncrementalPushAt >= FAR_PLAYBACK_PUSH_MIN_INTERVAL_MS))
+            ) {
                 hasPendingIncrementalPush = false;
+                hasPendingNearPush = false;
                 lastIncrementalPushAt = Date.now();
                 this.flushIncrementalChunks(task, filePath);
             }
