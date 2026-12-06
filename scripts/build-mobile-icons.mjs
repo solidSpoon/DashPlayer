@@ -1,13 +1,15 @@
 /**
- * 生成手机页用的图标，全部从 assets/icons 里已有的素材派生，不做手工修图。
+ * 生成手机与平板端用的图标，全部从 assets/icons 里已有的素材派生，不做手工修图。
  *
- * 两份产物：
+ * 产物包括：
  * - `mobile-icon.svg`：从应用图标 icon.svg 的底板矩形与 glyph / star 路径 1:1 复刻，
  *   画布就是底板范围，去掉底板圆角和投影——也就是「满幅方图」。浏览器和 iOS 会给图标自己加圆角，
  *   图标自带圆角底板时就会出现「圆角矩形套圆角矩形」，四角还会露出一圈投影。
  * - `apple-touch-180.png`：iOS 主屏图标只认位图，这里把 icon@2x.png 按同一块底板范围裁切、
  *   按面积平均缩放到 180、四角透明处压成底板白，结果与上面那份 SVG 视觉一致。
  *   位图编解码用 node:zlib 自己实现（见文件末尾），不引入任何新依赖。
+ * - `android/app/src/main/res/`：Android 自适应图标（background + foreground 矢量 XML，
+ *   适配各类系统圆角/圆盘遮罩且保留 66dp 安全区）与 mdpi..xxxhdpi 多分辨率 `ic_launcher.png`。
  *
  * 用法：node scripts/build-mobile-icons.mjs（改完应用图标重跑一次即可）
  */
@@ -21,9 +23,23 @@ const masterPath = path.join(root, 'assets/icons/icon.svg');
 const rasterPath = path.join(root, 'assets/icons/icon@2x.png');
 const svgOutPath = path.join(root, 'assets/icons/mobile-icon.svg');
 const pngOutPath = path.join(root, 'assets/icons/apple-touch-180.png');
+const androidResDir = path.join(root, 'android/app/src/main/res');
 
 /** iOS 主屏图标边长（像素）。 */
 const TOUCH_ICON_SIZE = 180;
+
+/** Android 自适应图标标准画布边长与安全区前景映射尺寸（dp）。 */
+const ANDROID_ADAPTIVE_CANVAS_DP = 108;
+const ANDROID_FOREGROUND_BOX_DP = 64;
+
+/** Android 兜底位图各密度对应的图标边长（像素）。 */
+const ANDROID_MIPMAP_SIZES = [
+    { dir: 'mipmap-mdpi', size: 48 },
+    { dir: 'mipmap-hdpi', size: 72 },
+    { dir: 'mipmap-xhdpi', size: 96 },
+    { dir: 'mipmap-xxhdpi', size: 144 },
+    { dir: 'mipmap-xxxhdpi', size: 192 },
+];
 
 const master = fs.readFileSync(masterPath, 'utf8');
 
@@ -290,16 +306,17 @@ const encodePng = (data, width, height) => {
 };
 
 /**
- * 把 PNG 裁到底板范围、缩放到目标边长，并把透明处压成底板白。
+ * 把 PNG 裁到底板范围、缩放到指定边长，并把透明处压成底板白。
  *
  * 缩放用面积平均（每个目标像素取它在源图里的覆盖区域做平均），比最近邻少锯齿；
  * 先压白再平均，等价于「把图铺在白底上看」，不会出现边缘发黑的半透明混色。
  *
  * @param {{width: number, height: number, data: Uint8Array}} image 源图（RGBA）。
  * @param {{x: number, y: number, width: number, height: number, fill: string}} box 底板范围（按 1024 画布给出）。
+ * @param {number} size 目标正方形边长（像素）。
  * @returns {{data: Uint8Array, size: number}}
  */
-const buildTouchIcon = (image, box) => {
+const buildSquareIcon = (image, box, size) => {
     /** 把 #RRGGBB 解析成三个 0-255 通道。 */
     const parseHex = (hex) => {
         const value = hex.replace('#', '');
@@ -319,7 +336,6 @@ const buildTouchIcon = (image, box) => {
     };
     const [bgR, bgG, bgB] = parseHex(box.fill);
 
-    const size = TOUCH_ICON_SIZE;
     const out = new Uint8Array(size * size * 4);
     // 每个目标像素对应的源区域大小；裁切区域不是 1:1 时也能工作
     const stepX = crop.width / size;
@@ -368,11 +384,116 @@ const buildTouchIcon = (image, box) => {
     return { data: out, size };
 };
 
+/**
+ * 生成 Android 自适应图标 XML（配置背景与前景图层，不含 monochrome 以免单色填充吞掉星星）。
+ *
+ * @returns {string}
+ */
+const buildAndroidAdaptiveLauncherXml = () => [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- 由 scripts/build-mobile-icons.mjs 从 assets/icons/icon.svg 自动生成，请勿手改 -->',
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+    '    <background android:drawable="@drawable/ic_launcher_background" />',
+    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />',
+    '</adaptive-icon>',
+    '',
+].join('\n');
+
+/**
+ * 生成 Android 自适应图标纯色背景矢量 XML。
+ *
+ * @param {string} fillHex 背景底板十六进制色值。
+ * @returns {string}
+ */
+const buildAndroidBackgroundXml = (fillHex) => [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- 由 scripts/build-mobile-icons.mjs 从 assets/icons/icon.svg 自动生成，请勿手改 -->',
+    '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+    `    android:width="${ANDROID_ADAPTIVE_CANVAS_DP}dp"`,
+    `    android:height="${ANDROID_ADAPTIVE_CANVAS_DP}dp"`,
+    `    android:viewportWidth="${ANDROID_ADAPTIVE_CANVAS_DP}"`,
+    `    android:viewportHeight="${ANDROID_ADAPTIVE_CANVAS_DP}">`,
+    '    <path',
+    `        android:fillColor="${fillHex}"`,
+    `        android:pathData="M0,0h${ANDROID_ADAPTIVE_CANVAS_DP}v${ANDROID_ADAPTIVE_CANVAS_DP}h-${ANDROID_ADAPTIVE_CANVAS_DP}z" />`,
+    '</vector>',
+    '',
+].join('\n');
+
+/**
+ * 生成 Android 自适应图标前景矢量 XML，将原底板区域等比缩放并居中落入 66dp 安全圆内。
+ *
+ * @param {{x: number, y: number, width: number, height: number}} box 底板范围。
+ * @returns {string}
+ */
+const buildAndroidForegroundXml = (box) => {
+    const scale = ANDROID_FOREGROUND_BOX_DP / box.width;
+    const centerX = box.x + box.width / 2;
+    const centerY = box.y + box.height / 2;
+    const halfCanvas = ANDROID_ADAPTIVE_CANVAS_DP / 2;
+    const translateX = (halfCanvas - centerX * scale).toFixed(6);
+    const translateY = (halfCanvas - centerY * scale).toFixed(6);
+    const scaleText = scale.toFixed(6);
+    const normalizePath = (rawPath) => rawPath.trim().replace(/\s+/g, ' ');
+
+    return [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<!-- 由 scripts/build-mobile-icons.mjs 从 assets/icons/icon.svg 自动生成，请勿手改 -->',
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+        `    android:width="${ANDROID_ADAPTIVE_CANVAS_DP}dp"`,
+        `    android:height="${ANDROID_ADAPTIVE_CANVAS_DP}dp"`,
+        `    android:viewportWidth="${ANDROID_ADAPTIVE_CANVAS_DP}"`,
+        `    android:viewportHeight="${ANDROID_ADAPTIVE_CANVAS_DP}">`,
+        '    <group',
+        `        android:translateX="${translateX}"`,
+        `        android:translateY="${translateY}"`,
+        `        android:scaleX="${scaleText}"`,
+        `        android:scaleY="${scaleText}">`,
+        '        <path',
+        `            android:fillColor="${readAttr(glyph.attrs, 'fill', '#5A5A5A')}"`,
+        `            android:pathData="${normalizePath(glyph.body)}" />`,
+        '        <path',
+        `            android:fillColor="${readAttr(star.attrs, 'fill', '#FFD700')}"`,
+        `            android:pathData="${normalizePath(star.body)}" />`,
+        '    </group>',
+        '</vector>',
+        '',
+    ].join('\n');
+};
+
+/**
+ * 写入文件并在需要时自动创建父目录。
+ *
+ * @param {string} targetPath 目标文件绝对路径。
+ * @param {string | Buffer} content 文件内容。
+ */
+const writeFileEnsureDir = (targetPath, content) => {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, content);
+};
+
 const svg = buildMobileSvg();
 fs.writeFileSync(svgOutPath, svg);
 console.log(`生成 ${path.relative(root, svgOutPath)}（${svg.length} 字节）`);
 
 const source = decodePng(fs.readFileSync(rasterPath));
-const touch = buildTouchIcon(source, plateBox);
+const touch = buildSquareIcon(source, plateBox, TOUCH_ICON_SIZE);
 fs.writeFileSync(pngOutPath, encodePng(touch.data, touch.size, touch.size));
 console.log(`生成 ${path.relative(root, pngOutPath)}（${touch.size}×${touch.size}）`);
+
+const adaptiveFiles = [
+    [path.join(androidResDir, 'mipmap-anydpi-v26/ic_launcher.xml'), buildAndroidAdaptiveLauncherXml()],
+    [path.join(androidResDir, 'drawable/ic_launcher_background.xml'), buildAndroidBackgroundXml(plateBox.fill)],
+    [path.join(androidResDir, 'drawable/ic_launcher_foreground.xml'), buildAndroidForegroundXml(plateBox)],
+];
+for (const [filePath, xmlContent] of adaptiveFiles) {
+    writeFileEnsureDir(filePath, xmlContent);
+    console.log(`生成 ${path.relative(root, filePath)}`);
+}
+
+for (const { dir, size } of ANDROID_MIPMAP_SIZES) {
+    const icon = buildSquareIcon(source, plateBox, size);
+    const outPath = path.join(androidResDir, dir, 'ic_launcher.png');
+    writeFileEnsureDir(outPath, encodePng(icon.data, icon.size, icon.size));
+    console.log(`生成 ${path.relative(root, outPath)}（${icon.size}×${icon.size}）`);
+}
