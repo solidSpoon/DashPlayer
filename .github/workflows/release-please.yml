@@ -33,12 +33,14 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # 发版 PR 合并（release_created 为 true）时，直接调用 release.yml 执行四平台构建；
+  # 发版 PR 合并（release_created 为 true）时，直接调用 release.yml 执行桌面端四平台与 Android 端构建；
   # 构建上下文即本次 push 的 main 提交（发版 PR 的合并结果，与 tag 内容一致）。
-  # 安装包由 electron-forge publish 按 package.json 版本号自行挂到对应 Release，无需传 tag
+  # 安装包按 package.json 版本号自行挂到对应 Release，无需传 tag；
+  # secrets: inherit 用于把 ANDROID_KEYSTORE_* 签名密钥透传给被调用的 release.yml。
   build:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/release.yml
+    secrets: inherit
     permissions:
       contents: write

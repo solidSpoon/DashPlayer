@@ -1,0 +1,16 @@
+# Android 构建产物与缓存
+build/
+app/build/
+.gradle/
+.kotlin/
+.cxx/
+captures/
+
+# IDE 与本机 SDK 配置
+.idea/
+*.iml
+local.properties
+
+# 签名密钥文件（严禁提交到仓库）
+*.jks
+*.keystore
