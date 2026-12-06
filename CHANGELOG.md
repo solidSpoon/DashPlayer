@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.26.1](https://github.com/solidSpoon/DashPlayer/compare/v6.26.0...v6.26.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **migration:** 将数据库迁移目录扫描移入异常捕获避免绕过恢复页 ([1c95145](https://github.com/solidSpoon/DashPlayer/commit/1c951457fba6a69f71a90965497ff8bef09e8c7b))
+* **transcription:** 改为静音切分短片单进程批量流式识别并按词对齐合并 ([6e5da6c](https://github.com/solidSpoon/DashPlayer/commit/6e5da6c0e1b54b769ba1d8f422ab2be821a94f95))
+* **transcription:** 改为静音短片单进程批量流式识别并废弃 sherpa-onnx 字幕识别引擎 ([825e746](https://github.com/solidSpoon/DashPlayer/commit/825e746e991d7a700e10279821557c8c39ace707))
+
 ## [6.26.0](https://github.com/solidSpoon/DashPlayer/compare/v6.25.0...v6.26.0) (2026-12-05)
 
 
