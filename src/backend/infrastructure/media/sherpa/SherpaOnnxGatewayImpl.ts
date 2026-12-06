@@ -2,7 +2,11 @@ import { inject, injectable } from 'inversify';
 import * as fs from 'fs';
 import * as path from 'path';
 import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
-import { type SpeechRecognitionRequest, type SpeechRecognitionResult } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
+import {
+    type SpeechRecognitionBatchRequest,
+    type SpeechRecognitionRequest,
+    type SpeechRecognitionResult,
+} from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import TYPES from '@/backend/ioc/types';
 import { SherpaOnnxCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxCli';
 import { PARAKEET_MODEL_DIRECTORY } from '@/backend/services/models/parakeetModel';
@@ -55,6 +59,27 @@ export default class SherpaOnnxGatewayImpl implements SpeechRecognitionGateway {
                 start: output.timestamps[index],
             })),
         };
+    }
+
+    /**
+     * 顺序执行批量识别（兼容历史 sherpa-onnx 引擎：逐片拉起避免多流同时驻留撑爆内存）。
+     * @param request 音频路径列表、模型目录与生命周期回调。
+     * @returns 与 `audioPaths` 一一对应的识别结果。
+     */
+    public async transcribeBatch(request: SpeechRecognitionBatchRequest): Promise<SpeechRecognitionResult[]> {
+        const results: SpeechRecognitionResult[] = [];
+        for (let index = 0; index < request.audioPaths.length; index++) {
+            const result = await this.transcribe({
+                audioPath: request.audioPaths[index],
+                modelsRoot: request.modelsRoot,
+                job: request.job,
+                isCancelled: request.isCancelled,
+                onHeartbeat: request.onHeartbeat,
+            });
+            results.push(result);
+            request.onItemResult?.(index, result);
+        }
+        return results;
     }
 
     /** 终止当前 sherpa-onnx 进程。 */

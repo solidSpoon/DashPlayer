@@ -2,7 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { describeAbnormalExit, detectGpuFallback, parseWhisperCppOutput } from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
+import {
+    describeAbnormalExit,
+    detectGpuFallback,
+    parseWhisperCppOutput,
+    WhisperCppBatchStreamParser,
+} from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
 
 // 日志与运行时路径是系统边界：模块加载期会触达 Electron app，测试中静音并替换。
 vi.mock('@/backend/infrastructure/logger', () => ({
@@ -207,5 +212,150 @@ describe('异常退出诊断', () => {
     it('普通退出码与信号终止不编造诊断', () => {
         expect(describeAbnormalExit(134, engineDir)).toBeNull();
         expect(describeAbnormalExit(null, engineDir)).toBeNull();
+    });
+});
+
+describe('whisper.cpp 批量流式解析', () => {
+    it('多文件依次解码时每片完成立刻触发回调，且包含无声分片', () => {
+        const events: Array<{ index: number; text: string; tokenCount: number }> = [];
+        const parser = new WhisperCppBatchStreamParser(3, (index, output) => {
+            events.push({ index, text: output.text, tokenCount: output.tokens.length });
+        });
+
+        parser.push([
+            'Loading Parakeet model from: /models/parakeet.bin',
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 300] "Hello world."',
+            'Tokens [2]:',
+            '  [ 0] id=  100 frame=  2 dur_idx= 2 dur_val= 2 p=0.9900 plog=-0.0100 t0=  10 t1=  30 word_start=true "▁Hello"',
+            '  [ 1] id=  200 frame=  5 dur_idx= 2 dur_val= 2 p=0.9800 plog=-0.0200 t0=  30 t1=  60 word_start=true "▁world."',
+        ].join('\n') + '\n');
+
+        // 第 0 片刚收齐全部 token 就应立刻回调，无需等后续分片或进程结束
+        expect(events).toEqual([{ index: 0, text: 'Hello world.', tokenCount: 2 }]);
+
+        parser.push([
+            'Processing file: /tmp/chunk-1.wav',
+            'Segments (0):',
+            'Processing file: /tmp/chunk-2.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 200] "Next."',
+            'Tokens [1]:',
+            '  [ 0] id=  300 frame=  1 dur_idx= 2 dur_val= 2 p=0.9700 plog=-0.0300 t0=  20 t1=  50 word_start=true "▁Next."',
+        ].join('\n'));
+
+        const results = parser.finish();
+        expect(events).toEqual([
+            { index: 0, text: 'Hello world.', tokenCount: 2 },
+            { index: 1, text: '', tokenCount: 0 },
+            { index: 2, text: 'Next.', tokenCount: 1 },
+        ]);
+        expect(results).toEqual([
+            {
+                text: 'Hello world.',
+                tokens: [
+                    { text: ' Hello', start: 0.1, end: 0.3 },
+                    { text: ' world.', start: 0.3, end: 0.6 },
+                ],
+            },
+            { text: '', tokens: [] },
+            {
+                text: 'Next.',
+                tokens: [{ text: ' Next.', start: 0.2, end: 0.5 }],
+            },
+        ]);
+    });
+
+    it('独立空格占位 token 计入总数，不漏掉或卡住后续分片回调', () => {
+        const events: number[] = [];
+        const parser = new WhisperCppBatchStreamParser(1, (index) => events.push(index));
+
+        parser.push([
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 400] "He said"',
+            'Tokens [3]:',
+            '  [ 0] id= 1234 frame=  1 dur_idx= 1 dur_val= 1 p=0.9900 plog=-0.0100 t0=  10 t1=  20 word_start=true "▁He"',
+            '  [ 1] id= 7863 frame=  2 dur_idx= 1 dur_val= 1 p=0.9934 plog=-0.0066 t0=  20 t1=  30 word_start=true "▁"',
+            '  [ 2] id=  547 frame=  3 dur_idx= 1 dur_val= 1 p=0.9800 plog=-0.0200 t0=  30 t1=  50 word_start=true "▁said"',
+            '',
+        ].join('\n'));
+
+        expect(events).toEqual([0]);
+        expect(parser.finish()).toEqual([
+            {
+                text: 'He said',
+                tokens: [
+                    { text: ' He', start: 0.1, end: 0.2 },
+                    { text: ' said', start: 0.3, end: 0.5 },
+                ],
+            },
+        ]);
+    });
+
+    it('UTF-8 多字节词首符号跨 Buffer 切片不会乱码或丢词', () => {
+        const parser = new WhisperCppBatchStreamParser(1);
+        const raw = Buffer.from([
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 200] "Hello"',
+            'Tokens [1]:',
+            '  [ 0] id=  100 frame=  2 dur_idx= 2 dur_val= 2 p=0.9900 plog=-0.0100 t0=  10 t1=  30 word_start=true "▁Hello"',
+            '',
+        ].join('\n'), 'utf8');
+
+        // 故意在多字节字符 "▁"（\xE2\x96\x81）中间截断成两块喂入
+        const markerIndex = raw.indexOf(Buffer.from('▁', 'utf8'));
+        parser.push(raw.subarray(0, markerIndex + 1));
+        parser.push(raw.subarray(markerIndex + 1));
+
+        expect(parser.finish()).toEqual([
+            {
+                text: 'Hello',
+                tokens: [{ text: ' Hello', start: 0.1, end: 0.3 }],
+            },
+        ]);
+    });
+
+    it('前一个分片未输出 Segments 就切到下一个文件时立即抛错', () => {
+        const parser = new WhisperCppBatchStreamParser(2);
+        parser.push('Processing file: /tmp/bad.wav\nerror: failed to read audio\n');
+
+        expect(() => parser.push('Processing file: /tmp/next.wav\n')).toThrow('未返回第 1 个分片的识别结果');
+    });
+
+    it('进程结束时实际产出分片数少于预期数量时抛错', () => {
+        const parser = new WhisperCppBatchStreamParser(2);
+        parser.push([
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (0):',
+            '',
+        ].join('\n'));
+
+        expect(() => parser.finish()).toThrow('仅完成 1/2 个音频分片识别');
+    });
+
+    it('流式解析遇到非法或非单调时间戳时立即抛错', () => {
+        const invalidParser = new WhisperCppBatchStreamParser(1);
+        expect(() => invalidParser.push([
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 100] "Hi"',
+            'Tokens [1]:',
+            '  [ 0] id=  100 frame=  1 dur_idx= 1 dur_val= 1 p=1.0000 plog=0.0000 t0=  50 t1=  20 word_start=true "▁Hi"',
+            '',
+        ].join('\n'))).toThrow('非法时间戳');
+
+        const nonMonotonicParser = new WhisperCppBatchStreamParser(1);
+        expect(() => nonMonotonicParser.push([
+            'Processing file: /tmp/chunk-0.wav',
+            'Segments (1):',
+            'Segment 0: [0 -> 100] "Hi there"',
+            'Tokens [2]:',
+            '  [ 0] id=  100 frame=  2 dur_idx= 1 dur_val= 1 p=1.0000 plog=0.0000 t0=  50 t1=  60 word_start=true "▁Hi"',
+            '  [ 1] id=  101 frame=  1 dur_idx= 1 dur_val= 1 p=1.0000 plog=0.0000 t0=  20 t1=  40 word_start=true "▁there"',
+            '',
+        ].join('\n'))).toThrow('单调递增');
     });
 });

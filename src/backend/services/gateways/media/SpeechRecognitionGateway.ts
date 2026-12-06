@@ -37,6 +37,24 @@ export interface SpeechRecognitionResult {
 }
 
 /**
+ * 批量本地语音识别请求；按输入文件顺序逐一产出结果。
+ */
+export interface SpeechRecognitionBatchRequest {
+    /** 单声道 PCM WAV 文件路径列表。 */
+    audioPaths: string[];
+    /** 模型根目录。 */
+    modelsRoot: string;
+    /** 所属后台任务身份标识，如 `transcription:<filePath>`。 */
+    job?: string;
+    /** 任务是否已取消。 */
+    isCancelled?: () => boolean;
+    /** 识别进程存活期间的心跳回调。 */
+    onHeartbeat?: () => void;
+    /** 单个音频文件识别完成时的流式回调，index 对应 `audioPaths` 下标。 */
+    onItemResult?: (index: number, result: SpeechRecognitionResult) => void;
+}
+
+/**
  * 本地语音识别基础设施端口。
  */
 export default interface SpeechRecognitionGateway {
@@ -45,6 +63,12 @@ export default interface SpeechRecognitionGateway {
      * @param request 音频、模型与取消参数。
      */
     transcribe(request: SpeechRecognitionRequest): Promise<SpeechRecognitionResult>;
+
+    /**
+     * 批量识别多个音频文件并支持单文件完成时立即回调。
+     * @param request 音频路径列表、模型、回调与取消参数。
+     */
+    transcribeBatch(request: SpeechRecognitionBatchRequest): Promise<SpeechRecognitionResult[]>;
 
     /** 终止当前活跃的底层识别进程。 */
     cancelActive(): void;

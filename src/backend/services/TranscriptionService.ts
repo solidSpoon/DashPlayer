@@ -25,7 +25,7 @@ import type SubtitleService from '@/backend/services/SubtitleService';
 import type TranscriptionEngineSelector from '@/backend/services/TranscriptionEngineSelector';
 import type { Sentence } from '@/common/types/SentenceC';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
-import { pcmDurationSeconds } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import { type PlannedAudioChunk, planSilenceAlignedChunks } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 
 /**
  * 本地转录任务的持久化、排队、执行与取消契约。
@@ -105,14 +105,6 @@ export interface TranscriptionService {
     cancel(filePath: string): boolean;
 }
 
-/** 音频分段的时间区间（秒）。 */
-interface ChunkRange {
-    /** 分段起始时间（秒，已含向前重叠区）。 */
-    start: number;
-    /** 分段结束时间（秒）。 */
-    end: number;
-}
-
 /** 排队或执行中的单条转录任务上下文，仅存活于当前主进程生命周期。 */
 interface ActiveTranscriptionTask {
     /** 本次增量字幕会话标识，兼作前端翻译缓存隔离键。 */
@@ -131,14 +123,32 @@ interface ActiveTranscriptionTask {
     snapshotVisible: boolean;
 }
 
-/** 单段识别最多尝试次数（首轮 + 重试 2 次）。 */
+/** 单批最多合并传入识别进程的静音短片数。 */
+const BATCH_MAX_CHUNKS = 5;
+
+/** 单批目标归属时长上限（秒），与前端播放需求粒度对齐。 */
+const BATCH_TARGET_SECONDS = TRANSCRIPTION_CHUNK_SECONDS;
+
+/** 增量字幕推送节流间隔（毫秒）；首个有字短片不受限制，立即推送首屏。 */
+const INCREMENTAL_PUSH_MIN_INTERVAL_MS = 1500;
+
+/** 单批识别最多尝试次数（首轮 + 重试 2 次）。 */
 const MAX_CHUNK_ATTEMPTS = 3;
 
-/** 分段识别失败后重试前的退避基数（毫秒）。 */
+/** 识别失败后重试前的退避基数（毫秒）。 */
 const CHUNK_RETRY_BACKOFF_MS = 500;
 
-/** 相邻音频分段的语音重叠时长（秒），用于避免切分边界切到单词。 */
-const CHUNK_OVERLAP_SECONDS = 1;
+/**
+ * 单个识别批内的一条短片任务条目。
+ */
+interface BatchChunkEntry {
+    /** 在全片 `PlannedAudioChunk[]` 中的下标。 */
+    chunkIndex: number;
+    /** 静音对齐的分段边界计划。 */
+    chunk: PlannedAudioChunk;
+    /** 本批次内该槽位对应的临时 WAV 文件路径。 */
+    wavPath: string;
+}
 
 /**
  * 生成转录任务的日志检索键。
@@ -151,48 +161,63 @@ function transcriptionJob(filePath: string): string {
 }
 
 /**
- * 按真实音轨时长规划含重叠边界的识别分段区间。
+ * 从待识别队列中挑选距离当前播放位置最近的一批连续短片下标并移除。
  *
- * @param durationSeconds 音轨实际总时长（秒）。
- * @returns 按时间顺序排列的分段区间。
- */
-function planChunkRanges(durationSeconds: number): ChunkRange[] {
-    const ranges: ChunkRange[] = [];
-    for (let start = 0; start < durationSeconds; start += TRANSCRIPTION_CHUNK_SECONDS) {
-        // 非首段向前多留出重叠区，保证切分边界处的单词完整出现在相邻两段中。
-        const overlapStart = Math.max(0, start - CHUNK_OVERLAP_SECONDS);
-        ranges.push({
-            start: overlapStart,
-            end: Math.min(durationSeconds, start + TRANSCRIPTION_CHUNK_SECONDS),
-        });
-    }
-    return ranges;
-}
-
-/**
- * 从待识别队列中挑选距离当前播放位置最近的分片序号并移除。
+ * 先定位包含或最接近 `currentPosition` 的锚点短片（已播过的短片沉底按序补齐），
+ * 再向后连续打包最多 `BATCH_MAX_CHUNKS` 个且累计归属时长不超过 `BATCH_TARGET_SECONDS + 15`
+ * 的相邻短片，使单次进程加载的模型能连续处理约 2 分钟音频。
  *
- * 已经完整播过的分片距离设为极大值，沉到队列末尾补齐。
- *
- * @param pending 剩余待识别的分片序号列表（会就地移除选中项）。
- * @param ranges 全部分段区间。
+ * @param pending 升序排列的剩余待识别短片下标（会就地移除选中项）。
+ * @param chunks 全片静音短片计划。
  * @param currentPosition 当前播放位置（秒）。
- * @returns 本轮选中的分片序号。
+ * @returns 本轮选中并按时间升序排列的短片下标列表。
  */
-function pickNextChunkIndex(pending: number[], ranges: ChunkRange[], currentPosition: number): number {
-    let bestPos = 0;
+function pickNextBatchIndices(
+    pending: number[],
+    chunks: PlannedAudioChunk[],
+    currentPosition: number,
+): number[] {
+    if (pending.length === 0) {
+        return [];
+    }
+
+    let anchorPos = 0;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (let i = 0; i < pending.length; i++) {
-        const range = ranges[pending[i]];
-        const distance = range.end <= currentPosition
-            ? Number.MAX_SAFE_INTEGER
-            : Math.abs(range.start - currentPosition);
+        const chunk = chunks[pending[i]];
+        let distance: number;
+        if (chunk.cutStart <= currentPosition && currentPosition < chunk.cutEnd) {
+            distance = 0;
+        } else if (chunk.cutStart >= currentPosition) {
+            distance = chunk.cutStart - currentPosition;
+        } else {
+            // 已完整播过的分片沉到队列末尾，并按片号升序补齐。
+            distance = Number.MAX_SAFE_INTEGER - (chunks.length - pending[i]);
+        }
         if (distance < bestDistance) {
             bestDistance = distance;
-            bestPos = i;
+            anchorPos = i;
         }
     }
-    return pending.splice(bestPos, 1)[0];
+
+    const selected: number[] = [pending[anchorPos]];
+    let accumulatedSeconds = chunks[pending[anchorPos]].cutEnd - chunks[pending[anchorPos]].cutStart;
+
+    for (let offset = 1; anchorPos + offset < pending.length && selected.length < BATCH_MAX_CHUNKS; offset++) {
+        const candidateIndex = pending[anchorPos + offset];
+        if (candidateIndex !== selected[selected.length - 1] + 1) {
+            break;
+        }
+        const chunkDuration = chunks[candidateIndex].cutEnd - chunks[candidateIndex].cutStart;
+        if (accumulatedSeconds + chunkDuration > BATCH_TARGET_SECONDS + 15) {
+            break;
+        }
+        selected.push(candidateIndex);
+        accumulatedSeconds += chunkDuration;
+    }
+
+    pending.splice(anchorPos, selected.length);
+    return selected;
 }
 
 /**
@@ -535,30 +560,39 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
     }
 
     /**
-     * 缓存当前分片的增量字幕行并向前端推送最新增量结果。
+     * 写入指定分片的增量字幕行（不立即推送，由节流刷新统一同步前端）。
      *
      * @param task 当前活跃任务上下文。
      * @param filePath 媒体绝对路径。
      * @param chunkIndex 分片序号。
-     * @param range 分片时间区间。
+     * @param chunk 分片边界计划。
      * @param lines 本分片切出的字幕行。
      */
-    private publishIncrementalChunk(
+    private recordIncrementalChunk(
         task: ActiveTranscriptionTask,
         filePath: string,
         chunkIndex: number,
-        range: ChunkRange,
+        chunk: PlannedAudioChunk,
         lines: SrtLine[],
     ): void {
         // 增量阶段使用全局稳定序号，避免各块的局部字幕序号互相覆盖。
-        const chunk: TranscriptChunkResult = {
+        const chunkResult: TranscriptChunkResult = {
             filePath,
             chunkIndex,
-            start: range.start,
-            end: range.end,
+            start: chunk.cutStart,
+            end: chunk.cutEnd,
             sentences: lines.map((line) => ({ ...line, index: chunkIndex * 100000 + line.index })),
         };
-        task.chunks.set(chunkIndex, chunk);
+        task.chunks.set(chunkIndex, chunkResult);
+    }
+
+    /**
+     * 将当前任务已完成的增量字幕组装并推送到渲染进程。
+     *
+     * @param task 当前活跃任务上下文。
+     * @param filePath 媒体绝对路径。
+     */
+    private flushIncrementalChunks(task: ActiveTranscriptionTask, filePath: string): void {
         const allLines = Array.from(task.chunks.values())
             .sort((a, b) => a.chunkIndex - b.chunkIndex)
             .flatMap((c) => c.sentences);
@@ -579,7 +613,8 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
      * 执行本地语音识别并生成适合播放器展示的 SRT。
      *
      * 引擎在任务启动时按设置选定并全程固定，避免中途切换导致各块时间轴风格不一致；
-     * 先整轨解码为单份 PCM 再按字节切片，彻底消除多次 seek 失败和音画时长差引发的空片错误。
+     * 先整轨解码为单份 PCM 并按静音能量切出 15～28 秒短片，再按批送入单进程流式识别，
+     * 兼顾首屏低延迟、无长音频跳句与多平台资源占用可控。
      *
      * @param opts 转录所需的输入路径、临时目录与取消信号。
      */
@@ -602,90 +637,151 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
             throw new CancelByUserError('Transcription cancelled by user');
         }
 
-        // 以解码后的真实 PCM 字节计算时长，避免容器头时长虚高导致尾片无音频数据。
-        const pcmBytes = await this.fileSystemGateway.getFileSize(pcmPath);
-        const audioDuration = pcmDurationSeconds(pcmBytes);
+        // 流式扫描真实 PCM 字节与分窗能量，避免容器头时长虚高并在自然停顿处切分短片。
+        const { durationSeconds: audioDuration, energies } = await this.ffmpegService.scanPcmEnergies(pcmPath);
         if (!Number.isFinite(audioDuration) || audioDuration <= 0) {
             throw new Error('媒体文件没有可用音频内容');
         }
 
-        const ranges = planChunkRanges(audioDuration);
-        this.logger.info('transcription started', { job, durationSecond: audioDuration, chunkCount: ranges.length });
+        const chunks = planSilenceAlignedChunks(energies, audioDuration);
+        this.logger.info('transcription started', { job, durationSecond: audioDuration, chunkCount: chunks.length });
 
-        const chunkWavPath = path.join(tempFolder, 'chunk.wav');
-        const chunkTimelines: SpeechRecognitionToken[][] = Array.from({ length: ranges.length }, () => []);
-        const pending = ranges.map((_, index) => index);
+        const chunkTimelines: SpeechRecognitionToken[][] = Array.from({ length: chunks.length }, () => []);
+        const pending = chunks.map((_, index) => index);
         const totalChunks = pending.length;
-        let previousIndex: number | null = null;
+        const settledChunks = new Set<number>();
+        let previousEndIndex: number | null = null;
         let previousPosition: number | null = null;
+        let hasPushedAnyIncremental = false;
+        let hasPendingIncrementalPush = false;
+        let lastIncrementalPushAt = 0;
 
-        for (let processed = 0; processed < totalChunks; processed++) {
+        while (pending.length > 0) {
             if (signal.aborted) {
                 throw new CancelByUserError('Transcription cancelled by user');
             }
 
             const task = this.tasks.get(filePath);
             const position = task?.currentPosition ?? 0;
-            const index = pickNextChunkIndex(pending, ranges, position);
-            if (previousIndex !== null && position !== previousPosition && index !== previousIndex + 1) {
+            const batchIndices = pickNextBatchIndices(pending, chunks, position);
+            if (batchIndices.length === 0) {
+                break;
+            }
+            if (previousEndIndex !== null && position !== previousPosition && batchIndices[0] !== previousEndIndex + 1) {
                 this.logger.info('chunk selection diverted by playback demand', {
                     job,
-                    previousChunkIndex: previousIndex,
-                    chunkIndex: index,
+                    previousChunkIndex: previousEndIndex,
+                    chunkIndex: batchIndices[0],
                     currentPosition: position,
                 });
             }
-            previousIndex = index;
+            previousEndIndex = batchIndices[batchIndices.length - 1];
             previousPosition = position;
 
-            const progress = Math.min(99, Math.floor((processed / Math.max(totalChunks, 1)) * 100));
-            await this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, progress, {
-                phase: 'generating',
-                currentChunk: processed,
-                totalChunks,
-            });
+            const batchEntries: BatchChunkEntry[] = [];
+            for (let slot = 0; slot < batchIndices.length; slot++) {
+                const chunkIndex = batchIndices[slot];
+                const chunk = chunks[chunkIndex];
+                const wavPath = path.join(tempFolder, `batch-${slot}.wav`);
+                const hasAudio = await this.ffmpegService.slicePcmToWav({
+                    pcmPath,
+                    outputWavPath: wavPath,
+                    startSecond: chunk.audioStart,
+                    endSecond: chunk.audioEnd,
+                });
+                if (!hasAudio) {
+                    settledChunks.add(chunkIndex);
+                    continue;
+                }
+                batchEntries.push({ chunkIndex, chunk, wavPath });
+            }
 
-            const range = ranges[index];
-            const hasAudio = await this.ffmpegService.slicePcmToWav({
-                pcmPath,
-                outputWavPath: chunkWavPath,
-                startSecond: range.start,
-                endSecond: range.end,
-            });
-            if (!hasAudio) {
+            if (batchEntries.length === 0) {
                 continue;
             }
 
-            const result = await this.transcribeChunkWithRetry({
-                wavPath: chunkWavPath,
+            const batchStartProgress = Math.min(99, Math.floor((settledChunks.size / Math.max(totalChunks, 1)) * 100));
+            await this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, batchStartProgress, {
+                phase: 'generating',
+                currentChunk: settledChunks.size,
+                totalChunks,
+            });
+
+            let progressChain: Promise<void> = Promise.resolve();
+            let progressError: unknown = null;
+
+            await this.transcribeBatchWithRetry({
+                entries: batchEntries,
                 modelsRoot,
                 signal,
-                filePath,
-                progress,
-                currentChunk: processed,
-                totalChunks,
                 job,
                 gateway: speechRecognitionGateway,
+                onHeartbeat: () => {
+                    const currentSettled = settledChunks.size;
+                    const currentProgress = Math.min(99, Math.floor((currentSettled / Math.max(totalChunks, 1)) * 100));
+                    void this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, currentProgress, {
+                        phase: 'generating',
+                        currentChunk: currentSettled,
+                        totalChunks,
+                    });
+                },
+                onEntryResult: (entry, result) => {
+                    settledChunks.add(entry.chunkIndex);
+                    const currentSettled = settledChunks.size;
+                    const progress = Math.min(99, Math.floor((currentSettled / Math.max(totalChunks, 1)) * 100));
+
+                    if (result.tokens.length === 0) {
+                        this.logger.debug('silent or non-speech chunk skipped', { job, chunkIndex: entry.chunkIndex });
+                    } else {
+                        const offset = entry.chunk.audioStart;
+                        const timeline = result.tokens.map((token) => ({
+                            ...token,
+                            start: token.start + offset,
+                            end: token.end === undefined ? undefined : token.end + offset,
+                        }));
+                        chunkTimelines[entry.chunkIndex] = timeline;
+
+                        // 按真实切分点 [cutStart, cutEnd) 排除左右重叠区，避免边界词重复或截断。
+                        const nextCut = entry.chunkIndex === chunks.length - 1
+                            ? Number.POSITIVE_INFINITY
+                            : entry.chunk.cutEnd;
+                        const lines = this.subtitleSegmenter.segment([timeline], [entry.chunk.cutStart, nextCut]);
+                        if (lines.length > 0 && task) {
+                            this.recordIncrementalChunk(task, filePath, entry.chunkIndex, entry.chunk, lines);
+                            const now = Date.now();
+                            if (!hasPushedAnyIncremental || now - lastIncrementalPushAt >= INCREMENTAL_PUSH_MIN_INTERVAL_MS) {
+                                hasPushedAnyIncremental = true;
+                                hasPendingIncrementalPush = false;
+                                lastIncrementalPushAt = now;
+                                this.flushIncrementalChunks(task, filePath);
+                            } else {
+                                hasPendingIncrementalPush = true;
+                            }
+                        }
+                    }
+
+                    progressChain = progressChain.then(async () => {
+                        if (!signal.aborted) {
+                            await this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, progress, {
+                                phase: 'generating',
+                                currentChunk: currentSettled,
+                                totalChunks,
+                            });
+                        }
+                    }).catch((err) => {
+                        progressError ??= err;
+                    });
+                },
             });
-            // 无声或纯音乐片段返回空 token 列表，正常跳过并继续后续分片。
-            if (result.tokens.length === 0) {
-                this.logger.debug('silent or non-speech chunk skipped', { job, chunkIndex: index });
-                continue;
+
+            await progressChain;
+            if (progressError) {
+                throw progressError;
             }
-
-            const offset = range.start;
-            const timeline = result.tokens.map((token) => ({
-                ...token,
-                start: token.start + offset,
-                end: token.end === undefined ? undefined : token.end + offset,
-            }));
-            chunkTimelines[index] = timeline;
-
-            // 增量展示同样按下一块切点排除重叠区，避免边界词在相邻两块的行里各出现一次。
-            const nextCut = ranges[index + 1]?.start ?? Number.POSITIVE_INFINITY;
-            const lines = this.subtitleSegmenter.segment([timeline], [range.start, nextCut]);
-            if (lines.length > 0 && task) {
-                this.publishIncrementalChunk(task, filePath, index, range, lines);
+            if (hasPendingIncrementalPush && task) {
+                hasPendingIncrementalPush = false;
+                lastIncrementalPushAt = Date.now();
+                this.flushIncrementalChunks(task, filePath);
             }
         }
 
@@ -696,7 +792,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
 
         const lines = this.subtitleSegmenter.segment(
             chunkTimelines,
-            ranges.map((range) => range.start),
+            chunks.map((chunk) => chunk.cutStart),
         );
         if (lines.length === 0) {
             throw new Error('未识别出可用字幕（视频可能没有语音内容）');
@@ -717,67 +813,88 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         this.logger.info('transcription done', {
             job,
             elapsedMs: Date.now() - startedAt,
-            chunkCount: ranges.length,
+            chunkCount: chunks.length,
             srtPath: srtFileName,
         });
     }
 
     /**
-     * 识别单个音频分段；失败时按取消状态区分退避重试与直接退出。
+     * 批量识别一组音频短片；失败时仅重试尚未完成的剩余分片，避免浪费已吐出的结果。
      *
-     * @param opts 音频分段、模型目录、取消信号与进度信息。
-     * @returns 识别结果；重试耗尽后抛出最后一次错误。
+     * @param opts 批次条目、模型目录、取消信号与流式回调。
      */
-    private async transcribeChunkWithRetry(opts: {
-        wavPath: string;
+    private async transcribeBatchWithRetry(opts: {
+        entries: BatchChunkEntry[];
         modelsRoot: string;
         signal: AbortSignal;
-        filePath: string;
-        progress: number;
-        currentChunk: number;
-        totalChunks: number;
         job: string;
         gateway: SpeechRecognitionGateway;
-    }): Promise<SpeechRecognitionResult> {
-        const { wavPath, modelsRoot, signal, filePath, progress, currentChunk, totalChunks, job, gateway } = opts;
+        onHeartbeat: () => void;
+        onEntryResult: (entry: BatchChunkEntry, result: SpeechRecognitionResult) => void;
+    }): Promise<void> {
+        const { entries, modelsRoot, signal, job, gateway, onHeartbeat, onEntryResult } = opts;
+        const completedInBatch = new Set<number>();
+
         for (let attempt = 1; attempt <= MAX_CHUNK_ATTEMPTS; attempt++) {
+            const remaining = entries.filter((entry) => !completedInBatch.has(entry.chunkIndex));
+            if (remaining.length === 0) {
+                return;
+            }
             if (signal.aborted) {
                 throw new CancelByUserError('Transcription cancelled by user');
             }
-            let chunkSettled = false;
+            let batchSettled = false;
             try {
                 // whisper 信号量统一限制识别任务并发；未配置时跳过锁顺序校验。
-                return await concurrency.withSemaphore('whisper', async () => {
-                    return await gateway.transcribe({
-                        audioPath: wavPath,
+                await concurrency.withSemaphore('whisper', async () => {
+                    await gateway.transcribeBatch({
+                        audioPaths: remaining.map((entry) => entry.wavPath),
                         modelsRoot,
                         job,
                         isCancelled: () => signal.aborted,
                         onHeartbeat: () => {
-                            if (chunkSettled || signal.aborted) {
+                            if (batchSettled || signal.aborted) {
                                 return;
                             }
-                            void this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, progress, {
-                                phase: 'generating',
-                                currentChunk,
-                                totalChunks,
-                            });
+                            onHeartbeat();
+                        },
+                        onItemResult: (index, result) => {
+                            const entry = remaining[index];
+                            if (!entry || completedInBatch.has(entry.chunkIndex)) {
+                                return;
+                            }
+                            completedInBatch.add(entry.chunkIndex);
+                            onEntryResult(entry, result);
                         },
                     });
                 }, { skipOrderCheck: true });
+                return;
             } catch (error) {
                 if (signal.aborted || error instanceof CancelByUserError) {
                     throw new CancelByUserError('Transcription cancelled by user');
                 }
                 const message = error instanceof Error ? error.message : String(error);
+                const failedTarget = remaining.find((entry) => !completedInBatch.has(entry.chunkIndex)) ?? remaining[0];
                 if (attempt >= MAX_CHUNK_ATTEMPTS) {
-                    this.logger.error('Chunk transcription failed after retries', { job, wavPath, attempt, message });
+                    this.logger.error('Chunk transcription failed after retries', {
+                        job,
+                        wavPath: failedTarget.wavPath,
+                        chunkIndex: failedTarget.chunkIndex,
+                        attempt,
+                        message,
+                    });
                     throw error;
                 }
-                this.logger.warn('Chunk transcription failed, retrying', { job, wavPath, attempt, message });
+                this.logger.warn('Chunk transcription failed, retrying', {
+                    job,
+                    wavPath: failedTarget.wavPath,
+                    chunkIndex: failedTarget.chunkIndex,
+                    attempt,
+                    message,
+                });
                 await sleepWithAbort(CHUNK_RETRY_BACKOFF_MS * attempt, signal);
             } finally {
-                chunkSettled = true;
+                batchSettled = true;
             }
         }
         throw new Error('Chunk transcription failed');

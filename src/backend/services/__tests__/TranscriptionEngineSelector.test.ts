@@ -31,6 +31,9 @@ function gatewayStub(name: string): SpeechRecognitionGateway {
         transcribe: () => {
             throw new Error('测试替身不执行识别');
         },
+        transcribeBatch: () => {
+            throw new Error('测试替身不执行批量识别');
+        },
         cancelActive: () => {
             throw new Error('测试替身不执行取消');
         },

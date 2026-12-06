@@ -2,7 +2,11 @@ import { inject, injectable } from 'inversify';
 import * as fs from 'fs';
 import * as path from 'path';
 import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
-import { type SpeechRecognitionRequest, type SpeechRecognitionResult } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
+import {
+    type SpeechRecognitionBatchRequest,
+    type SpeechRecognitionRequest,
+    type SpeechRecognitionResult,
+} from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import TYPES from '@/backend/ioc/types';
 import { WhisperCppCli } from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
 import { WHISPER_CPP_MODEL_DIRECTORY, WHISPER_CPP_REQUIRED_FILES } from '@/backend/services/models/whisperCppModel';
@@ -26,19 +30,28 @@ export default class WhisperCppGatewayImpl implements SpeechRecognitionGateway {
     constructor(@inject(TYPES.WhisperCppCli) private readonly cli: WhisperCppCli) {}
 
     /**
-     * 使用 Parakeet v3 GGUF（q8_0）模型识别音频。
-     * @param request 音频路径、模型目录与生命周期回调。
-     * @returns 完整文本及带起止时间的子词时间轴。
+     * 校验并返回 Parakeet v3 GGUF 主模型文件绝对路径。
+     * @param modelsRoot 模型根目录。
+     * @returns GGUF 模型文件绝对路径。
      */
-    public async transcribe(request: SpeechRecognitionRequest): Promise<SpeechRecognitionResult> {
-        const modelDir = path.join(request.modelsRoot, WHISPER_CPP_MODEL_DIRECTORY);
+    private resolveModelPath(modelsRoot: string): string {
+        const modelDir = path.join(modelsRoot, WHISPER_CPP_MODEL_DIRECTORY);
         for (const fileName of WHISPER_CPP_REQUIRED_FILES) {
             const filePath = path.join(modelDir, fileName);
             if (!fs.existsSync(filePath)) {
                 throw new Error(`whisper.cpp 模型文件缺失：${filePath}，请先在设置中心下载模型`);
             }
         }
-        const modelPath = path.join(modelDir, WHISPER_CPP_REQUIRED_FILES[0]);
+        return path.join(modelDir, WHISPER_CPP_REQUIRED_FILES[0]);
+    }
+
+    /**
+     * 使用 Parakeet v3 GGUF（q8_0）模型识别音频。
+     * @param request 音频路径、模型目录与生命周期回调。
+     * @returns 完整文本及带起止时间的子词时间轴。
+     */
+    public async transcribe(request: SpeechRecognitionRequest): Promise<SpeechRecognitionResult> {
+        const modelPath = this.resolveModelPath(request.modelsRoot);
 
         const output = await this.cli.run({
             modelPath,
@@ -52,6 +65,34 @@ export default class WhisperCppGatewayImpl implements SpeechRecognitionGateway {
             text: output.text,
             tokens: output.tokens,
         };
+    }
+
+    /**
+     * 单进程批量识别多个音频文件，单文件解码完成后立即通过 `onItemResult` 回调。
+     * @param request 音频路径列表、模型目录、心跳与单项回调。
+     * @returns 与 `audioPaths` 顺序对应的识别结果数组。
+     */
+    public async transcribeBatch(request: SpeechRecognitionBatchRequest): Promise<SpeechRecognitionResult[]> {
+        if (request.audioPaths.length === 0) {
+            return [];
+        }
+        const modelPath = this.resolveModelPath(request.modelsRoot);
+
+        const outputs = await this.cli.runBatch({
+            modelPath,
+            audioPaths: request.audioPaths,
+            numThreads: WHISPER_CPP_NUM_THREADS,
+            job: request.job,
+            isCancelled: request.isCancelled,
+            onHeartbeat: request.onHeartbeat,
+            onFileResult: request.onItemResult
+                ? (index, output) => request.onItemResult?.(index, { text: output.text, tokens: output.tokens })
+                : undefined,
+        });
+        return outputs.map((output) => ({
+            text: output.text,
+            tokens: output.tokens,
+        }));
     }
 
     /** 终止当前 whisper.cpp 识别进程。 */

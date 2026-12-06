@@ -9,6 +9,7 @@ import { CancelByUserError } from '@/backend/utils/errors/errors';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
 import type FfmpegGateway from '@/backend/services/gateways/media/FfmpegGateway';
 import { FfmpegExecutionError, type SlicePcmToWavArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
+import type { PcmEnergyProfile } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 
 /**
  * 视频裁剪编码档位：
@@ -197,6 +198,11 @@ export default interface FfmpegService {
      * 从本地 PCM 文件切出单段 16kHz 单声道 WAV；区间无可用音频数据时返回 false。
      */
     slicePcmToWav(args: SlicePcmToWavArgs): Promise<boolean>;
+
+    /**
+     * 流式扫描本地 PCM 文件，返回每 100ms 窗口的均方根能量轮廓与实际总时长。
+     */
+    scanPcmEnergies(pcmPath: string): Promise<PcmEnergyProfile>;
 
     /**
      * 按时间范围裁剪音频并转码为 MP3。
@@ -616,6 +622,15 @@ export class FfmpegServiceImpl implements FfmpegService {
      */
     public async slicePcmToWav(args: SlicePcmToWavArgs): Promise<boolean> {
         return await this.ffmpegGateway.slicePcmToWav(args);
+    }
+
+    /**
+     * 流式扫描本地 PCM 文件的分窗能量轮廓（纯本地文件 I/O，不占用 ffmpeg 并发槽位）。
+     * @param pcmPath 原始 PCM 文件路径。
+     * @returns 音频实际时长与归一化能量序列。
+     */
+    public async scanPcmEnergies(pcmPath: string): Promise<PcmEnergyProfile> {
+        return await this.ffmpegGateway.scanPcmEnergies(pcmPath);
     }
 
     /**

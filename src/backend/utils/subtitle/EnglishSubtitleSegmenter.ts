@@ -64,6 +64,19 @@ const INTERNAL_PAUSE_COST = 250;
 /** 每行基础代价：让总代价在同分时偏向更少的行。 */
 const LINE_BASE_COST = 1;
 
+/** 相邻分段切点处搜索重叠锚点词的时间窗半径（秒）。 */
+const OVERLAP_SEARCH_WINDOW_SECONDS = 2.0;
+
+/** 重叠区同一单词在相邻分段中允许的最大时间戳漂移（秒）。 */
+const OVERLAP_MAX_TIME_DELTA_SECONDS = 0.6;
+
+/**
+ * 归一化用于重叠边界对齐的单词文本：转小写并剥离首尾标点。
+ */
+function normalizeWordForOverlap(word: string): string {
+    return word.toLowerCase().replace(/^[,.;:!?]+|[,.;:!?]+$/g, '');
+}
+
 /**
  * 英文字幕分段器，将模型子词时间轴转换为播放器使用的字幕行。
  *
@@ -74,15 +87,144 @@ const LINE_BASE_COST = 1;
 export default class EnglishSubtitleSegmenter {
     /**
      * 将多个分段的 SentencePiece 子词时间轴合并为英文字幕行。
-     * 每个分段按切分点分区负责 [ownCut, nextCut) 的时间区间，重叠区由后续分段独占，
-     * 从而避免切分边界处的内容重复出现。
+     * 多分段场景下先将各片子词归并为单词，再在切点附近按词序列对齐衔接，
+     * 消除帧步长漂移导致的边界重复词与双标点。
      * @param chunkTimelines 每个分段的时间轴；时间戳均已加上该分段的起始偏移。
      * @param cutPoints 每个分段的原始切分点（秒）：第 0 段为 0，第 i 段为上一个切分点（不含重叠）。
      * @returns 已按阅读时长、字数和停顿切分的字幕行。
      */
     public segment(chunkTimelines: SpeechRecognitionToken[][], cutPoints: number[]): SrtLine[] {
-        const timeline = this.mergeTimelines(chunkTimelines, cutPoints);
-        return this.segmentTimeline(timeline);
+        const words = this.mergeChunkWords(chunkTimelines, cutPoints);
+        return this.createSegments(words).map((segment, index) => ({
+            index: index + 1,
+            start: segment.start,
+            end: segment.end,
+            contentEn: segment.text,
+            contentZh: '',
+        }));
+    }
+
+    /**
+     * 将多段时间轴归并为单调递增的单词序列。
+     * 单分段直接沿用 `[ownCut, nextCut)` 区间过滤，多分段在切点处做词级重叠对齐拼接。
+     */
+    private mergeChunkWords(chunkTimelines: SpeechRecognitionToken[][], cutPoints: number[]): TimedWord[] {
+        if (chunkTimelines.length === 0) {
+            return [];
+        }
+        if (chunkTimelines.length === 1) {
+            return this.createWords(this.mergeTimelines(chunkTimelines, cutPoints));
+        }
+
+        let merged: TimedWord[] = [];
+        for (let index = 0; index < chunkTimelines.length; index++) {
+            const currentWords = this.createWords(chunkTimelines[index]);
+            if (currentWords.length === 0) {
+                continue;
+            }
+            if (merged.length === 0) {
+                merged = currentWords;
+                continue;
+            }
+            const cutPoint = cutPoints[index] ?? 0;
+            merged = this.stitchWordsAtBoundary(merged, currentWords, cutPoint);
+        }
+        return merged;
+    }
+
+    /**
+     * 在相邻分段切点附近按词序列最长公共连续匹配做边界拼接。
+     *
+     * 命中重叠锚点时，单词匹配保留左侧词（保自然大小写），多词匹配取中点交接；
+     * 未命中匹配（如切点本身处于长静音）时退回按 `cutPoint` 时间切分拼接，并保证结果起止单调。
+     */
+    private stitchWordsAtBoundary(leftWords: TimedWord[], rightWords: TimedWord[], cutPoint: number): TimedWord[] {
+        const searchStart = cutPoint - OVERLAP_SEARCH_WINDOW_SECONDS;
+        const searchEnd = cutPoint + OVERLAP_SEARCH_WINDOW_SECONDS;
+
+        let leftFrom = leftWords.length;
+        for (let i = 0; i < leftWords.length; i++) {
+            if (leftWords[i].start >= searchStart) {
+                leftFrom = i;
+                break;
+            }
+        }
+        let rightTo = 0;
+        for (let j = 0; j < rightWords.length; j++) {
+            if (rightWords[j].start <= searchEnd) {
+                rightTo = j + 1;
+            } else {
+                break;
+            }
+        }
+
+        let bestLen = 0;
+        let bestLeftStart = -1;
+        let bestRightStart = -1;
+        let bestAvgDelta = Number.POSITIVE_INFINITY;
+
+        for (let i = leftFrom; i < leftWords.length; i++) {
+            const leftNorm = normalizeWordForOverlap(leftWords[i].word);
+            if (!leftNorm) continue;
+            for (let j = 0; j < rightTo; j++) {
+                const rightNorm = normalizeWordForOverlap(rightWords[j].word);
+                if (leftNorm !== rightNorm) continue;
+                if (Math.abs(leftWords[i].start - rightWords[j].start) > OVERLAP_MAX_TIME_DELTA_SECONDS) continue;
+
+                let len = 0;
+                let deltaSum = 0;
+                while (i + len < leftWords.length && j + len < rightTo) {
+                    const ln = normalizeWordForOverlap(leftWords[i + len].word);
+                    const rn = normalizeWordForOverlap(rightWords[j + len].word);
+                    if (!ln || ln !== rn) break;
+                    const delta = Math.abs(leftWords[i + len].start - rightWords[j + len].start);
+                    if (delta > OVERLAP_MAX_TIME_DELTA_SECONDS) break;
+                    deltaSum += delta;
+                    len += 1;
+                }
+
+                const avgDelta = deltaSum / len;
+                if (len > bestLen || (len === bestLen && avgDelta < bestAvgDelta)) {
+                    bestLen = len;
+                    bestLeftStart = i;
+                    bestRightStart = j;
+                    bestAvgDelta = avgDelta;
+                }
+            }
+        }
+
+        let leftPrefix: TimedWord[];
+        let rightSuffix: TimedWord[];
+        if (bestLen > 0) {
+            const splitOffset = bestLen === 1 ? 1 : Math.floor(bestLen / 2);
+            leftPrefix = leftWords.slice(0, bestLeftStart + splitOffset);
+            rightSuffix = rightWords.slice(bestRightStart + splitOffset);
+        } else {
+            leftPrefix = leftWords.filter((w) => w.start < cutPoint);
+            rightSuffix = rightWords.filter((w) => w.start >= cutPoint);
+        }
+
+        if (leftPrefix.length === 0) {
+            return rightSuffix;
+        }
+        if (rightSuffix.length === 0) {
+            return leftPrefix;
+        }
+
+        // 若衔接处右侧词时间戳因跨片帧抖动而略早于左侧尾词，钳制为单调递增，防止断句丢行。
+        let minStart = leftPrefix[leftPrefix.length - 1].start;
+        const adjustedRight = rightSuffix.map((w) => {
+            if (w.start >= minStart) {
+                minStart = w.start;
+                return w;
+            }
+            return {
+                word: w.word,
+                start: minStart,
+                end: Math.max(minStart, w.end),
+            };
+        });
+        return [...leftPrefix, ...adjustedRight];
     }
 
     /**

@@ -270,4 +270,66 @@ describe('英文字幕分段（多块合并）', () => {
         expect(lines).toHaveLength(1);
         expect(lines[0].contentEn).toBe('Hi');
     });
+
+    it('重叠区同一词因帧步长出现时间漂移时，合并后不重复', () => {
+        const chunk0 = [
+            word('government', 16.8, 17.4),
+            punct(',', 17.4, 17.44),
+            word('and', 17.52, 17.7),
+            word('that', 17.76, 17.95),
+        ];
+        const chunk1 = [
+            word('Of', 16.63, 16.8),
+            word('government', 16.87, 17.5),
+            punct(',', 17.5, 17.51),
+            word('and', 17.67, 17.9),
+            word('that', 17.99, 18.2),
+            word('is', 18.31, 18.5),
+            word('security', 18.6, 19.0),
+            punct('.', 19.0, 19.0),
+        ];
+
+        const lines = segmenter.segment([chunk0, chunk1], [0, 17.55]);
+
+        expect(lines.map((line) => line.contentEn).join(' ')).toBe('government, and that is security.');
+    });
+
+    it('重叠区句末标点跨切点漂移且后块首词自动大写时，不产生双句号且保留自然大小写', () => {
+        const chunk0 = [
+            word('preserving', 69.5, 70.0),
+            word('sovereignty', 70.05, 70.6),
+            word('to', 70.67, 70.95),
+            word('come', 70.99, 71.22),
+            punct('.', 71.23, 71.23),
+        ];
+        const chunk1 = [
+            word('To', 70.73, 71.0),
+            word('come', 71.05, 71.35),
+            punct('.', 71.37, 71.37),
+            word('Losing', 71.69, 72.0),
+            word('this', 72.05, 72.3),
+            word('race', 72.35, 72.65),
+            word('is', 72.7, 72.85),
+            word('not', 72.9, 73.1),
+            word('an', 73.15, 73.3),
+            word('option', 73.35, 73.8),
+            punct('.', 73.8, 73.8),
+        ];
+
+        const lines = segmenter.segment([chunk0, chunk1], [0, 71.25]);
+
+        expect(lines.map((line) => line.contentEn)).toEqual([
+            'preserving sovereignty to come.',
+            'Losing this race is not an option.',
+        ]);
+    });
+
+    it('重叠区处于静音无重合词时，按切分点平滑拼接且不丢词', () => {
+        const chunk0 = [word('First', 10.0, 10.4), punct('.', 10.4, 10.4)];
+        const chunk1 = [word('Second', 14.0, 14.5), punct('.', 14.5, 14.5)];
+
+        const lines = segmenter.segment([chunk0, chunk1], [0, 12.0]);
+
+        expect(lines.map((line) => line.contentEn)).toEqual(['First.', 'Second.']);
+    });
 });
