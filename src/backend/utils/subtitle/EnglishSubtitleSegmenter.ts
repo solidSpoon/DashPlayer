@@ -1,4 +1,5 @@
 import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
+import type { TranscriptionSegmentationMode } from '@/common/contracts/transcript/transcript-task';
 import type { SrtLine } from '@/common/utils/subtitle';
 
 /** 语音识别时间轴归并后的英文单词。 */
@@ -19,17 +20,47 @@ interface LineMetrics {
     wordCount: number;
     /** 行内停顿次数：相邻词间隔达到自然停顿阈值。 */
     pauseCount: number;
+    /** 行内句末标点次数：相邻词满足句子结束边界。 */
+    sentenceEndCount: number;
+}
+
+/**
+ * 字幕分句长度风格的约束与代价参数配置。
+ */
+interface SegmentationProfile {
+    /** 行时间跨度硬上限（秒）。 */
+    maxLineSeconds: number;
+    /** 行实词数硬上限。 */
+    maxLineWords: number;
+    /** 行展示字符数硬上限。 */
+    maxLineChars: number;
+    /** 逗号、分号、冒号后断行的代价。 */
+    breakAfterMediumPunctCost: number;
+    /** 中等停顿（无标点）处断行的代价。 */
+    breakAfterMediumPauseCost: number;
+    /** 无标点、无停顿硬切行的代价。 */
+    breakHardCutCost: number;
+    /** 短行惩罚触发字符数阈值。 */
+    shortLineChars: number;
+    /** 短行每少一字符的线性惩罚。 */
+    shortLineCostPerChar: number;
+    /** 长行平方惩罚触发字符数阈值。 */
+    longLineChars: number;
+    /** 长行超出字符数的平方惩罚系数。 */
+    longLineCostK: number;
+    /** 行时长惩罚触发阈值（秒）。 */
+    longDurationStartSeconds: number;
+    /** 行时长超时每秒线性惩罚。 */
+    longDurationCostPerSecond: number;
+    /** 把两句话跨长停顿并成一行的惩罚。 */
+    internalPauseCost: number;
+    /** 把两个带句末标点的完整句并成一行的惩罚。 */
+    internalSentenceEndCost: number;
 }
 
 /** 纯标点 token（附着到前一个词，不单独成词）。 */
 const PUNCTUATION_TOKEN = /^[,.;:!?]+$/;
 
-/** 行时间跨度硬上限（秒）。 */
-const MAX_LINE_SECONDS = 6.5;
-/** 行实词数硬上限。 */
-const MAX_LINE_WORDS = 16;
-/** 行展示字符数硬上限。 */
-const MAX_LINE_CHARS = 80;
 /** 词间停顿达到该值（秒）视为自然断点。 */
 const PAUSE_BREAK_SECONDS = 0.6;
 /** 中等停顿阈值（秒）：无标点时也优于硬切。 */
@@ -41,28 +72,48 @@ const ESTIMATED_TOKEN_MAX_SECONDS = 0.8;
 /** 时间轴末尾子词的估算展示时长（秒）。 */
 const LAST_TOKEN_TAIL_SECONDS = 0.32;
 
-/** 断点代价：句末标点与自然停顿免费，逗号类与中等停顿次之，无信号硬切最贵。 */
-const BREAK_AFTER_MEDIUM_PUNCT_COST = 30;
-const BREAK_AFTER_MEDIUM_PAUSE_COST = 45;
-const BREAK_HARD_CUT_COST = 140;
-
-/** 行代价：短行按字符差线性惩罚，阈值与斜率见常量。 */
-const SHORT_LINE_CHARS = 24;
-const SHORT_LINE_COST_PER_CHAR = 6;
-/** 行代价：超过该字符数后按平方惩罚，鼓励拆成两条而不是一条长行。 */
-const LONG_LINE_CHARS = 40;
-const LONG_LINE_COST_K = 0.05;
 /** 行代价：阅读速度超过舒适值（字符/秒）后按平方惩罚，另有封顶。 */
 const COMFORT_CPS = 18;
 const FAST_CPS_COST_K = 0.5;
 const FAST_CPS_COST_CAP = 300;
-/** 行代价：行时长超过该值（秒）后线性惩罚。 */
-const LONG_DURATION_START_SECONDS = 5.5;
-const LONG_DURATION_COST_PER_SECOND = 20;
-/** 行代价：把两句话跨长停顿并成一行（行内含静音段）的惩罚。 */
-const INTERNAL_PAUSE_COST = 250;
 /** 每行基础代价：让总代价在同分时偏向更少的行。 */
 const LINE_BASE_COST = 1;
+
+/** 两种字幕分句长度风格对应的参数预设。 */
+const SEGMENTATION_PROFILES: Record<TranscriptionSegmentationMode, SegmentationProfile> = {
+    standard: {
+        maxLineSeconds: 6.5,
+        maxLineWords: 16,
+        maxLineChars: 80,
+        breakAfterMediumPunctCost: 30,
+        breakAfterMediumPauseCost: 45,
+        breakHardCutCost: 140,
+        shortLineChars: 24,
+        shortLineCostPerChar: 6,
+        longLineChars: 40,
+        longLineCostK: 0.05,
+        longDurationStartSeconds: 5.5,
+        longDurationCostPerSecond: 20,
+        internalPauseCost: 250,
+        internalSentenceEndCost: 0,
+    },
+    sentence: {
+        maxLineSeconds: 12,
+        maxLineWords: 32,
+        maxLineChars: 160,
+        breakAfterMediumPunctCost: 90,
+        breakAfterMediumPauseCost: 100,
+        breakHardCutCost: 220,
+        shortLineChars: 14,
+        shortLineCostPerChar: 3,
+        longLineChars: 110,
+        longLineCostK: 0.02,
+        longDurationStartSeconds: 10,
+        longDurationCostPerSecond: 15,
+        internalPauseCost: 250,
+        internalSentenceEndCost: 120,
+    },
+};
 
 /** 相邻分段切点处搜索重叠锚点词的时间窗半径（秒）。 */
 const OVERLAP_SEARCH_WINDOW_SECONDS = 2.0;
@@ -91,11 +142,17 @@ export default class EnglishSubtitleSegmenter {
      * 消除帧步长漂移导致的边界重复词与双标点。
      * @param chunkTimelines 每个分段的时间轴；时间戳均已加上该分段的起始偏移。
      * @param cutPoints 每个分段的原始切分点（秒）：第 0 段为 0，第 i 段为上一个切分点（不含重叠）。
+     * @param mode 分句长度风格，默认 `'standard'`。
      * @returns 已按阅读时长、字数和停顿切分的字幕行。
      */
-    public segment(chunkTimelines: SpeechRecognitionToken[][], cutPoints: number[]): SrtLine[] {
+    public segment(
+        chunkTimelines: SpeechRecognitionToken[][],
+        cutPoints: number[],
+        mode: TranscriptionSegmentationMode = 'standard',
+    ): SrtLine[] {
+        const profile = this.resolveProfile(mode);
         const words = this.mergeChunkWords(chunkTimelines, cutPoints);
-        return this.createSegments(words).map((segment, index) => ({
+        return this.createSegments(words, profile).map((segment, index) => ({
             index: index + 1,
             start: segment.start,
             end: segment.end,
@@ -263,16 +320,35 @@ export default class EnglishSubtitleSegmenter {
     /**
      * 将全局子词时间轴转换为英文字幕行。
      * @param tokens 按时间顺序排列的模型子词。
+     * @param mode 分句长度风格，默认 `'standard'`。
      * @returns 已按全局最优代价切分的字幕行。
      */
-    public segmentTimeline(tokens: SpeechRecognitionToken[]): SrtLine[] {
-        return this.createSegments(this.createWords(tokens)).map((segment, index) => ({
+    public segmentTimeline(
+        tokens: SpeechRecognitionToken[],
+        mode: TranscriptionSegmentationMode = 'standard',
+    ): SrtLine[] {
+        const profile = this.resolveProfile(mode);
+        return this.createSegments(this.createWords(tokens), profile).map((segment, index) => ({
             index: index + 1,
             start: segment.start,
             end: segment.end,
             contentEn: segment.text,
             contentZh: '',
         }));
+    }
+
+    /**
+     * 根据分句长度风格获取对应的参数配置；遇到未知档位立即抛错。
+     *
+     * @param mode 分句长度风格。
+     * @returns 对应风格的参数配置。
+     */
+    private resolveProfile(mode: TranscriptionSegmentationMode): SegmentationProfile {
+        const profile = SEGMENTATION_PROFILES[mode];
+        if (!profile) {
+            throw new Error(`未知的字幕分句风格: ${String(mode)}`);
+        }
+        return profile;
     }
 
     /**
@@ -339,14 +415,17 @@ export default class EnglishSubtitleSegmenter {
      * @param words 按时间顺序排列的单词。
      * @returns 切好的字幕段。
      */
-    private createSegments(words: TimedWord[]): Array<{ start: number; end: number; text: string }> {
+    private createSegments(
+        words: TimedWord[],
+        profile: SegmentationProfile,
+    ): Array<{ start: number; end: number; text: string }> {
         const total = words.length;
         if (total === 0) return [];
         const bestCost = new Array<number>(total + 1).fill(Number.POSITIVE_INFINITY);
         const bestFrom = new Array<number>(total + 1).fill(-1);
         bestCost[0] = 0;
         for (let end = 1; end <= total; end++) {
-            const metrics: LineMetrics = { chars: 0, wordCount: 0, pauseCount: 0 };
+            const metrics: LineMetrics = { chars: 0, wordCount: 0, pauseCount: 0, sentenceEndCount: 0 };
             for (let start = end - 1; start >= 0; start--) {
                 const word = words[start];
                 const isPunctuation = PUNCTUATION_TOKEN.test(word.word);
@@ -357,27 +436,53 @@ export default class EnglishSubtitleSegmenter {
                     metrics.chars += word.word.length + (isPunctuation ? 0 : 1);
                     const gap = words[start + 1].start - word.end;
                     if (gap >= PAUSE_BREAK_SECONDS) metrics.pauseCount++;
+                    if (this.isSentenceBoundary(word, words[start + 1])) metrics.sentenceEndCount++;
                 }
                 const span = words[end - 1].end - word.start;
                 const singleWord = start === end - 1;
                 const withinLimits = singleWord
-                    || (metrics.chars <= MAX_LINE_CHARS && metrics.wordCount <= MAX_LINE_WORDS && span <= MAX_LINE_SECONDS);
+                    || (
+                        metrics.chars <= profile.maxLineChars
+                        && metrics.wordCount <= profile.maxLineWords
+                        && span <= profile.maxLineSeconds
+                    );
                 if (withinLimits) {
                     const candidate = bestCost[start]
-                        + this.breakCost(words, start)
-                        + this.lineCost(metrics, span)
+                        + this.breakCost(words, start, profile)
+                        + this.lineCost(metrics, span, profile)
                         + LINE_BASE_COST;
                     if (candidate < bestCost[end]) {
                         bestCost[end] = candidate;
                         bestFrom[end] = start;
                     }
                 }
-                if (!singleWord && (metrics.chars > MAX_LINE_CHARS || metrics.wordCount > MAX_LINE_WORDS || span > MAX_LINE_SECONDS)) {
+                if (
+                    !singleWord
+                    && (
+                        metrics.chars > profile.maxLineChars
+                        || metrics.wordCount > profile.maxLineWords
+                        || span > profile.maxLineSeconds
+                    )
+                ) {
                     break;
                 }
             }
         }
-        return this.buildLines(words, bestFrom);
+        return this.buildLines(words, bestFrom, profile);
+    }
+
+    /**
+     * 判断相邻两个单词之间是否为句末边界。
+     *
+     * 要求前词以句末标点（含常见尾随引号/括号）结尾，且后词以大写字母开头，
+     * 避免把 "U.S." 这类缩写词误判为句子结束。
+     *
+     * @param previous 前一个单词。
+     * @param next 后一个单词。
+     * @returns 是否为句子结束边界。
+     */
+    private isSentenceBoundary(previous: TimedWord, next: TimedWord): boolean {
+        return /[.!?]["')]*$/.test(previous.word) && /^[A-Z]/.test(next.word);
     }
 
     /**
@@ -390,33 +495,41 @@ export default class EnglishSubtitleSegmenter {
      * @param wordIndex 断点所在单词下标。
      * @returns 断点代价。
      */
-    private breakCost(words: TimedWord[], wordIndex: number): number {
+    private breakCost(words: TimedWord[], wordIndex: number, profile: SegmentationProfile): number {
         if (wordIndex === 0) return 0;
         const previous = words[wordIndex - 1];
         const next = words[wordIndex];
-        if (/[.!?]$/.test(previous.word) && /^[A-Z]/.test(next.word)) return 0;
+        if (this.isSentenceBoundary(previous, next)) return 0;
         const gap = next.start - previous.end;
         if (gap >= PAUSE_BREAK_SECONDS) return 0;
-        if (/[,;:]$/.test(previous.word)) return BREAK_AFTER_MEDIUM_PUNCT_COST;
-        if (gap >= MEDIUM_PAUSE_SECONDS) return BREAK_AFTER_MEDIUM_PAUSE_COST;
-        return BREAK_HARD_CUT_COST;
+        if (/[,;:]$/.test(previous.word)) return profile.breakAfterMediumPunctCost;
+        if (gap >= MEDIUM_PAUSE_SECONDS) return profile.breakAfterMediumPauseCost;
+        return profile.breakHardCutCost;
     }
 
     /**
      * 计算一条候选行的展示代价：阅读速度过快、行过短/过长、
-     * 行时长过久与行内横跨自然停顿都会被惩罚。
+     * 行时长过久、跨长停顿与跨句末标点合并都会被惩罚。
      * @param metrics 行的累计指标。
      * @param span 行时间跨度（秒）。
+     * @param profile 分句长度风格的参数配置。
      * @returns 行展示代价。
      */
-    private lineCost(metrics: LineMetrics, span: number): number {
+    private lineCost(metrics: LineMetrics, span: number, profile: SegmentationProfile): number {
         const duration = Math.max(span, 0.2);
         const cps = metrics.chars / duration;
         const fastCost = Math.min(FAST_CPS_COST_CAP, FAST_CPS_COST_K * Math.max(0, cps - COMFORT_CPS) ** 2);
-        const shortCost = SHORT_LINE_COST_PER_CHAR * Math.max(0, SHORT_LINE_CHARS - metrics.chars);
-        const longCost = LONG_LINE_COST_K * Math.max(0, metrics.chars - LONG_LINE_CHARS) ** 2;
-        const lingeringCost = LONG_DURATION_COST_PER_SECOND * Math.max(0, span - LONG_DURATION_START_SECONDS);
-        return fastCost + shortCost + longCost + lingeringCost + metrics.pauseCount * INTERNAL_PAUSE_COST;
+        const shortCost = profile.shortLineCostPerChar * Math.max(0, profile.shortLineChars - metrics.chars);
+        const longCost = profile.longLineCostK * Math.max(0, metrics.chars - profile.longLineChars) ** 2;
+        const lingeringCost = profile.longDurationCostPerSecond * Math.max(0, span - profile.longDurationStartSeconds);
+        return (
+            fastCost
+            + shortCost
+            + longCost
+            + lingeringCost
+            + metrics.pauseCount * profile.internalPauseCost
+            + metrics.sentenceEndCount * profile.internalSentenceEndCost
+        );
     }
 
     /**
@@ -424,9 +537,14 @@ export default class EnglishSubtitleSegmenter {
      * 展示时长做最短时长、下一行起点与行时长上限的三向钳制。
      * @param words 单词时间轴。
      * @param bestFrom 动态规划记录的每段行首下标。
+     * @param profile 分句长度风格的参数配置。
      * @returns 可直接序列化的字幕段。
      */
-    private buildLines(words: TimedWord[], bestFrom: number[]): Array<{ start: number; end: number; text: string }> {
+    private buildLines(
+        words: TimedWord[],
+        bestFrom: number[],
+        profile: SegmentationProfile,
+    ): Array<{ start: number; end: number; text: string }> {
         const total = words.length;
         const starts: number[] = [];
         for (let boundary = total; boundary > 0; boundary = bestFrom[boundary]) {
@@ -444,7 +562,7 @@ export default class EnglishSubtitleSegmenter {
             const end = Math.min(
                 nextStart,
                 Math.max(words[to - 1].end, start + MIN_DISPLAY_SECONDS),
-                start + MAX_LINE_SECONDS,
+                start + profile.maxLineSeconds,
             );
             segments.push({ start, end, text });
         }

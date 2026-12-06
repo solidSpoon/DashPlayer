@@ -22,6 +22,7 @@ import {
 } from '@/common/contracts/transcript/transcript-task';
 import type TranscriptionTaskRepository from '@/backend/services/repositories/TranscriptionTaskRepository';
 import type SubtitleService from '@/backend/services/SubtitleService';
+import type SettingService from '@/backend/services/SettingService';
 import type { Sentence } from '@/common/types/SentenceC';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { type PlannedAudioChunk, planSilenceAlignedChunks } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
@@ -302,6 +303,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         @inject(TYPES.FileSystemGateway) private fileSystemGateway: FileSystemGateway,
         @inject(TYPES.TranscriptionTaskRepository) private transcriptionTaskRepository: TranscriptionTaskRepository,
         @inject(TYPES.SubtitleService) private subtitleService: SubtitleService,
+        @inject(TYPES.SettingService) private settingService: SettingService,
     ) {}
 
     /**
@@ -655,6 +657,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         const startedAt = Date.now();
         const modelsRoot = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.MODELS);
         const speechRecognitionGateway = this.speechRecognitionGateway;
+        const segmentationMode = await this.settingService.getTranscriptionSegmentationMode();
 
         await this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, 0, { phase: 'preparing' });
         if (signal.aborted) {
@@ -776,7 +779,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                         const nextCut = entry.chunkIndex === chunks.length - 1
                             ? Number.POSITIVE_INFINITY
                             : entry.chunk.cutEnd;
-                        const lines = this.subtitleSegmenter.segment([timeline], [entry.chunk.cutStart, nextCut]);
+                        const lines = this.subtitleSegmenter.segment([timeline], [entry.chunk.cutStart, nextCut], segmentationMode);
                         if (lines.length > 0 && task) {
                             this.recordIncrementalChunk(task, filePath, entry.chunkIndex, entry.chunk, lines);
                             const now = Date.now();
@@ -839,6 +842,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         const lines = this.subtitleSegmenter.segment(
             chunkTimelines,
             chunks.map((chunk) => chunk.cutStart),
+            segmentationMode,
         );
         if (lines.length === 0) {
             throw new Error('未识别出可用字幕（视频可能没有语音内容）');
@@ -860,6 +864,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
             job,
             elapsedMs: Date.now() - startedAt,
             chunkCount: chunks.length,
+            segmentationMode,
             srtPath: srtFileName,
         });
     }

@@ -201,7 +201,21 @@
         "tooltipTitle": "生成字幕",
         "tooltipBody": "使用 AI 为当前视频自动生成字幕。字幕文件将保存在视频同级目录，并在完成后自动载入。",
         "noVideoSelected": "请先选择一个视频文件",
-        "addedToQueue": "已添加到转录队列"
+        "addedToQueue": "已添加到转录队列",
+        "tooltipCurrentMode": "当前分句：{{mode}}",
+        "segmentationMenuAria": "选择字幕分句方式",
+        "segmentationMenuTitle": "字幕分句方式",
+        "segmentationSaveFailed": "保存字幕分句设置失败",
+        "segmentationMode": {
+            "standard": {
+                "label": "标准",
+                "desc": "兼顾单行阅读舒适度，长句按停顿与逗号适度拆行"
+            },
+            "sentence": {
+                "label": "完整句",
+                "desc": "尽量保持完整句子，适合精听与整句复读"
+            }
+        }
     },
     "autoClip": {
         "button": "提取生词片段",

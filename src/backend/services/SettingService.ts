@@ -30,6 +30,10 @@ import { AI_API_FORMATS } from '@/common/utils/cloud-ai-api-format';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type LocalAiService from '@/backend/services/LocalAiService';
 import {
+    TRANSCRIPTION_SEGMENTATION_MODES,
+    type TranscriptionSegmentationMode,
+} from '@/common/contracts/transcript/transcript-task';
+import {
     isRuntimeSettingKey,
     runtimeSettingKeys,
     type RuntimeSettingSaveRequest,
@@ -90,6 +94,12 @@ export default interface SettingService {
     getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'>;
     getOpenAiSubtitleCustomStyle(): Promise<string>;
     getCurrentDictionaryProvider(): Promise<'openai' | 'local' | null>;
+    /**
+     * 读取本地语音识别的字幕生成分句长度风格。
+     *
+     * @returns 合法的分句长度风格；存储值非法时立即抛错。
+     */
+    getTranscriptionSegmentationMode(): Promise<TranscriptionSegmentationMode>;
     testOpenAi(modelId: string): Promise<{ success: boolean, message: string }>;
     testTencent(): Promise<{ success: boolean, message: string }>;
 }
@@ -268,6 +278,11 @@ export class SettingServiceImpl implements SettingService {
             ['zh', 'simple_en', 'custom'] as const,
             'features.openai.subtitleTranslationMode',
         );
+        this.warnInvalidEnum(
+            values['transcription.segmentationMode'],
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
+        );
         if (!this.isValidPlaybackRateStack(values['userSelect.playbackRateStack'])) {
             this.logger.warn(
                 `设置项 userSelect.playbackRateStack 存储值非法: ${values['userSelect.playbackRateStack']}`,
@@ -290,6 +305,9 @@ export class SettingServiceImpl implements SettingService {
             case 'player.autoPlayNext':
             case 'player.autoClipOnWatch':
                 value = this.requireBooleanString(value, request.key) ? 'true' : 'false';
+                break;
+            case 'transcription.segmentationMode':
+                value = this.requireEnumValue(value, TRANSCRIPTION_SEGMENTATION_MODES, request.key);
                 break;
             case 'userSelect.playbackRateStack':
                 if (!this.isValidPlaybackRateStack(value)) {
@@ -447,6 +465,12 @@ export class SettingServiceImpl implements SettingService {
             'features.openai.subtitleTranslationMode',
             invalidValues,
         );
+        const transcriptionSegmentationMode = this.readEnumOrInvalid(
+            this.getValue('transcription.segmentationMode'),
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
+            invalidValues,
+        );
         const subtitleCustomStyle = this.getValue('features.openai.subtitleCustomStyle');
 
         return {
@@ -467,6 +491,9 @@ export class SettingServiceImpl implements SettingService {
             providers: {
                 subtitleTranslationEngine,
                 dictionaryEngine,
+            },
+            transcription: {
+                segmentationMode: transcriptionSegmentationMode,
             },
             invalidValues,
         };
@@ -511,6 +538,13 @@ export class SettingServiceImpl implements SettingService {
                 settings.openai.subtitleTranslationMode,
                 ['zh', 'simple_en', 'custom'] as const,
                 'openai.subtitleTranslationMode',
+            );
+        const transcriptionSegmentationMode = settings.transcription.segmentationMode === 'invalid'
+            ? null
+            : this.requireEnumValue(
+                settings.transcription.segmentationMode,
+                TRANSCRIPTION_SEGMENTATION_MODES,
+                'transcription.segmentationMode',
             );
         const availableModels = this.parseOpenAiModels(this.getValue('models.openai.available'));
         const sentenceLearningSlot = this.resolveFeatureModelSlot(
@@ -559,6 +593,11 @@ export class SettingServiceImpl implements SettingService {
             await this.setValue('features.openai.subtitleTranslationMode', subtitleTranslationMode);
         }
         await this.setValue('features.openai.subtitleCustomStyle', settings.openai.subtitleCustomStyle);
+        if (transcriptionSegmentationMode === null) {
+            this.logger.warn('transcription.segmentationMode 为非法占位值，跳过保存并保留原存储值');
+        } else {
+            await this.setValue('transcription.segmentationMode', transcriptionSegmentationMode);
+        }
 
         await this.setValue('models.openai.sentenceLearning', sentenceLearningSlot);
         await this.setValue('models.openai.subtitleTranslation', subtitleTranslationSlot);
@@ -791,6 +830,15 @@ export class SettingServiceImpl implements SettingService {
             return engine;
         }
         return null;
+    }
+
+    /** {@inheritDoc SettingService.getTranscriptionSegmentationMode} */
+    public async getTranscriptionSegmentationMode(): Promise<TranscriptionSegmentationMode> {
+        return this.requireEnumValue(
+            this.getValue('transcription.segmentationMode'),
+            TRANSCRIPTION_SEGMENTATION_MODES,
+            'transcription.segmentationMode',
+        );
     }
 
     /**

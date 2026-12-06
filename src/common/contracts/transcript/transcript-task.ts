@@ -2,6 +2,18 @@
  * 转录任务共享契约：后端渲染事件与前端队列共用，避免前后端各自定义导致漂移。
  */
 
+/**
+ * 转录任务的字幕分句长度风格合法取值：
+ * - `standard`：标准模式，兼顾单行阅读舒适度，长句按停顿与逗号适度拆行；
+ * - `sentence`：完整句模式，尽量保持完整句子，适合精听与整句复读。
+ */
+export const TRANSCRIPTION_SEGMENTATION_MODES = ['standard', 'sentence'] as const;
+
+/**
+ * 字幕生成分句长度风格。
+ */
+export type TranscriptionSegmentationMode = (typeof TRANSCRIPTION_SEGMENTATION_MODES)[number];
+
 /** 转录任务状态，取值与 db 的 DpTaskState 保持一致（兼容已持久化的队列数据）。 */
 export enum TranscriptTaskState {
     INIT = 'init',

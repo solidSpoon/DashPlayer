@@ -19,6 +19,10 @@ import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/set
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { OPENAI_SUBTITLE_DEFAULT_STYLES } from '@/common/constants/openaiSubtitlePrompts';
 import type { LocalAiModelStatus } from '@/common/contracts/local-ai';
+import {
+    TRANSCRIPTION_SEGMENTATION_MODES,
+    type TranscriptionSegmentationMode,
+} from '@/common/contracts/transcript/transcript-task';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ServiceCredentialSettingDetailVO } from '@/common/types/vo/service-credentials-setting-vo';
 import {
@@ -828,6 +832,27 @@ const ServiceResourceSetting: React.FC = () => {
                                         {downloadAgentModel}
                                     </SelectItem>
                                 )}
+                            </SelectContent>
+                        </Select>
+                    </SettingRow>
+
+                    <SettingRow
+                        title={t('resources.preference.transcriptionSegmentationLabel')}
+                        description={t('resources.preference.transcriptionSegmentationDesc')}
+                        icon={Captions}
+                    >
+                        <Select
+                            value={watched.transcription?.segmentationMode}
+                            onValueChange={(value: TranscriptionSegmentationMode) => {
+                                if ((TRANSCRIPTION_SEGMENTATION_MODES as readonly string[]).includes(value)) {
+                                    setValue('transcription.segmentationMode', value, { shouldDirty: true });
+                                }
+                            }}
+                        >
+                            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="standard">{t('resources.preference.transcriptionSegmentationStandard')}</SelectItem>
+                                <SelectItem value="sentence">{t('resources.preference.transcriptionSegmentationSentence')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </SettingRow>

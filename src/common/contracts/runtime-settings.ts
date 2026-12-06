@@ -35,6 +35,7 @@ export const runtimeSettingKeys = [
     'i18n.language',
     'player.autoPlayNext',
     'player.autoClipOnWatch',
+    'transcription.segmentationMode',
 ] as const satisfies readonly SettingKey[];
 
 /**
@@ -49,6 +50,7 @@ export type RuntimeWritableSettingKey =
     | 'appearance.theme'
     | 'player.autoPlayNext'
     | 'player.autoClipOnWatch'
+    | 'transcription.segmentationMode'
     | 'userSelect.playbackRateStack';
 
 /**
