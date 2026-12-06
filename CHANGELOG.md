@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.27.0](https://github.com/solidSpoon/DashPlayer/compare/v6.26.1...v6.27.0) (2026-12-06)
+
+
+### Features
+
+* **transcription:** 新增字幕生成分句长度档位（标准/完整句） ([27f71ed](https://github.com/solidSpoon/DashPlayer/commit/27f71ed04d43ec4fdf9af100d0a63764757b3227))
+* **transcription:** 新增字幕生成分句长度档位并优化播放控制面板 ([7f72ded](https://github.com/solidSpoon/DashPlayer/commit/7f72ded62f7e71fbc90dead8cbd7a98fb7a48e56))
+
+
+### Bug Fixes
+
+* **player:** 修复增量字幕头插时侧栏反复跳底再滚顶并稳定列表渲染 ([edf72c3](https://github.com/solidSpoon/DashPlayer/commit/edf72c308ce2e805182cee44a9d73278ea60639d))
+* **player:** 修复增量字幕头插滚动跳动并优化前方缓冲调度与分层推送 ([ea8caac](https://github.com/solidSpoon/DashPlayer/commit/ea8caaca317171d2d7b040661f83deab8fd30192))
+
+
+### Performance Improvements
+
+* **transcription:** 优先补齐播放位置前方缓冲并按距离分层节流增量推送 ([9ec068c](https://github.com/solidSpoon/DashPlayer/commit/9ec068cec6bc24c5a97f98c1df92b1f7642dadb1))
+
 ## [6.26.1](https://github.com/solidSpoon/DashPlayer/compare/v6.26.0...v6.26.1) (2026-12-06)
 
 
