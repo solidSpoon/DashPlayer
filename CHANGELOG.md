@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.28.0](https://github.com/solidSpoon/DashPlayer/compare/v6.27.0...v6.28.0) (2026-12-06)
+
+
+### Features
+
+* **android:** 新增 Android 原生客户端 ([43323aa](https://github.com/solidSpoon/DashPlayer/commit/43323aa5a93ded95730795ba6599b793fa251d62))
+* **mobile:** 新增词汇漫游、完整词汇表与掌握状态移动端接口 ([fafc834](https://github.com/solidSpoon/DashPlayer/commit/fafc834d68ce11ac27d299cca64fbe9e2ec529af))
+* 新增 Android 原生客户端并配置自动化 APK 发版 ([effc9bf](https://github.com/solidSpoon/DashPlayer/commit/effc9bfca29cadc7a1a5230d29fff780b2bf9ae7))
+
 ## [6.27.0](https://github.com/solidSpoon/DashPlayer/compare/v6.26.1...v6.27.0) (2026-12-06)
 
 
