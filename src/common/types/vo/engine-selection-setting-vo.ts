@@ -1,3 +1,5 @@
+import type { TranscriptionSegmentationMode } from '@/common/contracts/transcript/transcript-task';
+
 /**
  * 功能设置详情 VO。
  *
@@ -25,12 +27,20 @@ export type EngineSelectionSettingVO = {
         /** 词典引擎；`'invalid'` 表示存储值非法（含已移除的 youdao 旧值），等待用户重新选择。 */
         dictionaryEngine: 'openai' | 'local' | 'none' | 'invalid';
     };
+    /** 本地语音识别的字幕生成分句偏好。 */
+    transcription: {
+        /** 字幕生成分句长度风格；`'invalid'` 表示存储值非法，等待用户重新选择。 */
+        segmentationMode: TranscriptionSegmentationMode | 'invalid';
+    };
     /**
      * 存储值不在当前合法枚举内的设置项。
      * 键为设置仓库键，值为存储的原始值；用户重新保存合法值后该项消失。
      */
     invalidValues: Partial<Record<
-        'providers.subtitleTranslation' | 'providers.dictionary' | 'features.openai.subtitleTranslationMode',
+        | 'providers.subtitleTranslation'
+        | 'providers.dictionary'
+        | 'features.openai.subtitleTranslationMode'
+        | 'transcription.segmentationMode',
         string
     >>;
 };

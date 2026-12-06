@@ -9,7 +9,7 @@ import {
 import { Button } from '@/fronted/components/ui/button';
 import { Input } from '@/fronted/components/ui/input';
 import { Slider } from '@/fronted/components/ui/slider';
-import { CornerDownRight, Mic, Repeat, Gauge, Sliders, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { useTrainingModeStore } from '@/fronted/features/player/trainingStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
@@ -35,7 +35,7 @@ interface TrainingSettingsDialogProps {
 export function TrainingSettingsDialog({ open, onOpenChange }: TrainingSettingsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent className="sm:max-w-[400px] sm:rounded-2xl">
         <TrainingSettingsForm onRequestClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
@@ -103,25 +103,23 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base">
-          <Sliders className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+        <DialogTitle className="text-base font-semibold tracking-tight text-foreground">
           {t('trainingSettings.title')}
         </DialogTitle>
       </DialogHeader>
 
-      <div className="flex flex-col gap-5 py-3 text-xs">
+      <div className="divide-y divide-border/60">
         {/* 1. 影子跟读 */}
-        <div className="flex flex-col gap-2 p-3 rounded-lg border bg-muted/30">
-          <div className="flex items-center justify-between font-medium">
-            <span className="flex items-center gap-1.5 text-stone-900 dark:text-stone-100">
-              <Mic className="w-3.5 h-3.5 text-emerald-500" />
+        <div className="flex flex-col gap-2 pb-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-foreground">
               {t('trainingSettings.shadowingRatio')}
             </span>
-            <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+            <span className="font-mono text-xs font-medium tabular-nums text-foreground bg-muted px-2 py-0.5 rounded-md">
               {shadowingRatio.toFixed(1)}x
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground leading-relaxed">
             {t('trainingSettings.shadowingRatioHint', { ratio: shadowingRatio.toFixed(1) })}
           </p>
           <Slider
@@ -130,22 +128,21 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
             max={3.0}
             step={0.1}
             onValueChange={([v]) => setShadowingRatio(v)}
-            className="mt-1"
+            className="pt-1.5"
           />
         </div>
 
         {/* 2. 每句重复遍数 */}
-        <div className="flex flex-col gap-2 p-3 rounded-lg border bg-muted/30">
-          <div className="flex items-center justify-between font-medium">
-            <span className="flex items-center gap-1.5 text-stone-900 dark:text-stone-100">
-              <Repeat className="w-3.5 h-3.5 text-amber-500" />
+        <div className="flex flex-col gap-2 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-foreground">
               {t('trainingSettings.repeatTimes')}
             </span>
-            <span className="font-mono text-amber-600 dark:text-amber-400 font-semibold">
+            <span className="font-mono text-xs font-medium tabular-nums text-foreground bg-muted px-2 py-0.5 rounded-md">
               {t('trainingSettings.repeatTimesCount', { times: repeatTimes })}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground leading-relaxed">
             {t('trainingSettings.repeatTimesHint')}
           </p>
           <Slider
@@ -154,38 +151,32 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
             max={10}
             step={1}
             onValueChange={([v]) => setRepeatTimes(v)}
-            className="mt-1"
+            className="pt-1.5"
           />
         </div>
 
         {/* 3. 递进倍速精听 */}
-        <div className="flex flex-col gap-2 p-3 rounded-lg border bg-muted/30">
-          <div className="flex items-center justify-between font-medium">
-            <span className="flex items-center gap-1.5 text-stone-900 dark:text-stone-100">
-              <Gauge className="w-3.5 h-3.5 text-purple-500" />
-              {t('trainingSettings.progressiveRates')}
-            </span>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
+        <div className="flex flex-col gap-2 pt-4">
+          <span className="text-sm font-medium text-foreground">
+            {t('trainingSettings.progressiveRates')}
+          </span>
+          <p className="text-xs text-muted-foreground leading-relaxed">
             {t('trainingSettings.progressiveRatesHint')}
           </p>
-          <div className="flex items-center gap-2 mt-1">
-            <Input
-              value={progressiveRatesStr}
-              onChange={(e) => setProgressiveRatesStr(e.target.value)}
-              placeholder={t('trainingSettings.progressiveRatesPlaceholder')}
-              className="h-8 text-xs font-mono"
-            />
-          </div>
+          <Input
+            value={progressiveRatesStr}
+            onChange={(e) => setProgressiveRatesStr(e.target.value)}
+            placeholder={t('trainingSettings.progressiveRatesPlaceholder')}
+            className="h-9 text-xs font-mono mt-1"
+          />
         </div>
-
-        {passThroughShortcut && (
-          <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
-            <CornerDownRight className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-            <span>{t('trainingSettings.passThroughHint', { shortcut: passThroughShortcut })}</span>
-          </div>
-        )}
       </div>
+
+      {passThroughShortcut && (
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {t('trainingSettings.passThroughHint', { shortcut: passThroughShortcut })}
+        </p>
+      )}
 
       <DialogFooter className="flex items-center justify-between sm:justify-between w-full pt-2">
         <Button
@@ -193,9 +184,9 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
           variant="ghost"
           size="sm"
           onClick={handleReset}
-          className="text-xs text-muted-foreground hover:text-foreground gap-1 px-2"
+          className="text-xs text-muted-foreground hover:text-foreground gap-1.5 px-2"
         >
-          <RotateCcw className="w-3 h-3" />
+          <RotateCcw className="w-3.5 h-3.5" />
           {t('trainingSettings.reset')}
         </Button>
         <div className="flex items-center gap-2">
@@ -212,7 +203,7 @@ function TrainingSettingsForm({ onRequestClose }: { onRequestClose: () => void }
             type="button"
             size="sm"
             onClick={handleSave}
-            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="text-xs"
           >
             {t('trainingSettings.save')}
           </Button>

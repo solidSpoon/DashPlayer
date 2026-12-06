@@ -201,7 +201,21 @@
         "tooltipTitle": "Generate subtitles",
         "tooltipBody": "Automatically generate subtitles using AI. Subtitles will be saved in the video folder and loaded automatically.",
         "noVideoSelected": "Please select a video file first.",
-        "addedToQueue": "Added to transcription queue"
+        "addedToQueue": "Added to transcription queue",
+        "tooltipCurrentMode": "Current segmentation: {{mode}}",
+        "segmentationMenuAria": "Choose subtitle segmentation mode",
+        "segmentationMenuTitle": "Subtitle segmentation",
+        "segmentationSaveFailed": "Failed to save subtitle segmentation setting",
+        "segmentationMode": {
+            "standard": {
+                "label": "Standard",
+                "desc": "Balanced line length for comfortable reading"
+            },
+            "sentence": {
+                "label": "Full sentence",
+                "desc": "Keeps complete sentences intact for repeating and intensive listening"
+            }
+        }
     },
     "autoClip": {
         "button": "Extract vocabulary clips",

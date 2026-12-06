@@ -16,7 +16,6 @@ import {
     Settings2,
     SkipBack,
     SkipForward,
-    Sparkles,
     SquareDashedBottom,
 } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
@@ -350,8 +349,7 @@ export function PlaybackModeControls({
                         sideOffset={popoverOffset}
                         className={cn('w-64', CONTROL_POPOVER_PANEL)}
                     >
-                        <div className={cn('flex items-center gap-1.5', CONTROL_POPOVER_LABEL)}>
-                            <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                        <div className={CONTROL_POPOVER_LABEL}>
                             {t('controlBar.trainingMenuLabel')}
                         </div>
                         <div className={CONTROL_POPOVER_SEPARATOR} />

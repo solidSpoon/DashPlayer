@@ -43,14 +43,17 @@ function expectFullCoverage(tokens: SpeechRecognitionToken[], lines: SrtLine[]):
 }
 
 /** 断言行满足硬上限（单个词的行不受字符/词数上限约束）且行与行时间不重叠。 */
-function expectWellFormed(lines: SrtLine[]): void {
+function expectWellFormed(
+    lines: SrtLine[],
+    limits = { maxSeconds: 6.5, maxChars: 80, maxWords: 16 },
+): void {
     lines.forEach((line, index) => {
         expect(line.end, `第 ${index + 1} 行结束时间应晚于开始时间`).toBeGreaterThan(line.start);
-        expect(line.end - line.start, `第 ${index + 1} 行展示时长不应超过上限`).toBeLessThanOrEqual(6.5);
+        expect(line.end - line.start, `第 ${index + 1} 行展示时长不应超过上限`).toBeLessThanOrEqual(limits.maxSeconds);
         const wordCount = line.contentEn.split(' ').filter(Boolean).length;
         if (wordCount > 1) {
-            expect(line.contentEn.length, `第 ${index + 1} 行字符数不应超过上限`).toBeLessThanOrEqual(80);
-            expect(wordCount, `第 ${index + 1} 行词数不应超过上限`).toBeLessThanOrEqual(16);
+            expect(line.contentEn.length, `第 ${index + 1} 行字符数不应超过上限`).toBeLessThanOrEqual(limits.maxChars);
+            expect(wordCount, `第 ${index + 1} 行词数不应超过上限`).toBeLessThanOrEqual(limits.maxWords);
         }
         expect(line.index).toBe(index + 1);
         const next = lines[index + 1];
@@ -331,5 +334,91 @@ describe('英文字幕分段（多块合并）', () => {
         const lines = segmenter.segment([chunk0, chunk1], [0, 12.0]);
 
         expect(lines.map((line) => line.contentEn)).toEqual(['First.', 'Second.']);
+    });
+});
+
+describe('英文字幕分段（完整句模式）', () => {
+    it('含逗号的长句在标准模式拆行，但在完整句模式保持一整行', () => {
+        const tokens = [
+            word('When', 0, 0.25),
+            word('you', 0.3, 0.45),
+            word('open', 0.5, 0.8),
+            word('the', 0.85, 0.95),
+            word('project', 1.0, 1.4),
+            punct(',', 1.4, 1.4),
+            word('please', 1.45, 1.8),
+            word('check', 1.85, 2.15),
+            word('every', 2.2, 2.5),
+            word('single', 2.55, 2.9),
+            word('detail', 2.95, 3.3),
+            word('carefully', 3.35, 3.85),
+            punct('.', 3.85, 3.85),
+        ];
+
+        const standardLines = segmenter.segmentTimeline(tokens, 'standard');
+        const sentenceLines = segmenter.segmentTimeline(tokens, 'sentence');
+
+        expect(standardLines.length).toBeGreaterThan(1);
+        expect(sentenceLines).toHaveLength(1);
+        expect(sentenceLines[0].contentEn).toBe('When you open the project, please check every single detail carefully.');
+        expectFullCoverage(tokens, sentenceLines);
+    });
+
+    it('两个紧挨着的短句在完整句模式下按句末标点拆成两行，不跨句粘连', () => {
+        const tokens = [
+            word('Are', 0, 0.25),
+            word('you', 0.3, 0.45),
+            word('ready', 0.5, 0.8),
+            word('for', 0.85, 1.0),
+            word('this', 1.05, 1.3),
+            punct('?', 1.3, 1.3),
+            word('Yes', 1.45, 1.75),
+            punct(',', 1.75, 1.75),
+            word('let', 1.8, 2.0),
+            word('us', 2.05, 2.2),
+            word('start', 2.25, 2.55),
+            word('now', 2.6, 2.9),
+            punct('.', 2.9, 2.9),
+        ];
+
+        const lines = segmenter.segmentTimeline(tokens, 'sentence');
+
+        expect(lines.map((line) => line.contentEn)).toEqual([
+            'Are you ready for this?',
+            'Yes, let us start now.',
+        ]);
+        expectWellFormed(lines, { maxSeconds: 12, maxChars: 160, maxWords: 32 });
+        expectFullCoverage(tokens, lines);
+    });
+
+    it('无标点超长语音流在完整句模式下按 12 秒 / 160 字符 / 32 词上限切分且不丢词', () => {
+        const wordTexts = Array.from({ length: 40 }, (_, index) => `word${String(index + 1).padStart(2, '0')}`);
+        const tokens = continuousSpeech(wordTexts);
+
+        const lines = segmenter.segmentTimeline(tokens, 'sentence');
+
+        expect(lines.length).toBeGreaterThanOrEqual(2);
+        expectWellFormed(lines, { maxSeconds: 12, maxChars: 160, maxWords: 32 });
+        expectFullCoverage(tokens, lines);
+    });
+
+    it('超过 6.5 秒但在 12 秒内的完整句在完整句模式下不被 6.5 秒截断', () => {
+        const wordTexts = ['Every', 'morning', 'we', 'gather', 'together', 'around', 'the', 'table', 'to', 'share', 'stories'];
+        const tokens: SpeechRecognitionToken[] = [];
+        let at = 0;
+        wordTexts.forEach((text) => {
+            tokens.push(word(text, at, at + 0.65));
+            at += 0.75;
+        });
+        const endAt = at - 0.1;
+        tokens.push(punct('.', endAt, endAt));
+
+        const lines = segmenter.segmentTimeline(tokens, 'sentence');
+
+        expect(lines).toHaveLength(1);
+        expect(lines[0].end - lines[0].start).toBeGreaterThan(6.5);
+        expect(lines[0].end).toBeCloseTo(endAt, 5);
+        expectWellFormed(lines, { maxSeconds: 12, maxChars: 160, maxWords: 32 });
+        expectFullCoverage(tokens, lines);
     });
 });

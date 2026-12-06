@@ -103,6 +103,9 @@ describe('OnboardingView Component', () => {
                 subtitleTranslationEngine: 'openai',
                 dictionaryEngine: 'openai',
             },
+            transcription: {
+                segmentationMode: 'standard',
+            },
             invalidValues: {},
         });
     });

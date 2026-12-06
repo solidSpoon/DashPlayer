@@ -342,27 +342,38 @@ const PlayerWithControlsPage = () => {
             return next;
         });
     }, [setSearchParams]);
+    const gridRef = useRef<HTMLDivElement>(null);
     const posRef = useRef<HTMLDivElement>(null);
     const [pos, setPos] = useState({x: 0, y: 0, scale: 1});
     useLayoutEffect(() => {
         const updatePos = () => {
-            if (posRef.current === null) {
+            if (posRef.current === null || gridRef.current === null) {
                 return;
             }
+            const gridRect = gridRef.current.getBoundingClientRect();
             const rect = posRef.current.getBoundingClientRect();
+            if (gridRect.width <= 0 || gridRect.height <= 0) {
+                return;
+            }
+            // 按可用区域宽高同时约束缩放比并居中，避免上方控制区撑高时把视频挤出底边
+            const scale = Math.min(rect.width / gridRect.width, rect.height / gridRect.height);
             setPos({
-                x: rect.x,
-                y:
-                    rect.y -
-                    titleBarHeight +
-                    (window.innerHeight - titleBarHeight) * 0.05,
-                scale: rect.width / window.innerWidth
+                x: (rect.left - gridRect.left) + (rect.width - gridRect.width * scale) / 2,
+                y: (rect.top - gridRect.top) + (rect.height - gridRect.height * scale) / 2,
+                scale,
             });
         };
         updatePos();
         window.addEventListener('resize', updatePos);
+        const observer = typeof ResizeObserver !== 'undefined' && posRef.current
+            ? new ResizeObserver(updatePos)
+            : null;
+        if (observer && posRef.current) {
+            observer.observe(posRef.current);
+        }
         return () => {
             window.removeEventListener('resize', updatePos);
+            observer?.disconnect();
         };
     }, [titleBarHeight]);
 
@@ -382,10 +393,11 @@ const PlayerWithControlsPage = () => {
     return (
         <div className={cn('relative w-full h-full ')}>
             <div
+                ref={gridRef}
                 className="absolute inset-0 grid grid-cols-3 grid-rows-2 overflow-hidden"
                 style={{
                     gridTemplateColumns: gridTemplate(),
-                    gridTemplateRows: '30% 70%' // 这里定义每行的大小
+                    gridTemplateRows: 'auto minmax(0, 1fr)' // 播放控制区自适应内容高度，剩余空间全部给播放器
                 }}
             >
                 {showSideBar && (

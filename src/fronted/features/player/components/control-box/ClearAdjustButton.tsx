@@ -50,7 +50,8 @@ export default function ClearAdjustButton({ className }: ClearAdjustButtonProps)
   return (
     <TooltippedButton
       icon={Eraser}
-      text={t('clearAdjust.button')}
+      iconClassName="mr-2 h-4 w-4 shrink-0"
+      text={<span className="truncate">{t('clearAdjust.button')}</span>}
       onClick={handleClick}
       tooltipMd={tooltipMd}
       variant="ghost"

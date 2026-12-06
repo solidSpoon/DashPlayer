@@ -243,23 +243,24 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   return (
     <div
       className={cn(
-        'inline-flex items-center h-8 rounded-lg border border-border/70 bg-muted/30 shadow-none',
+        'flex items-center w-full h-9 rounded-xl border border-border/70 bg-muted/25 hover:border-border transition-colors shadow-none',
         className,
       )}
     >
       <TooltippedButton
         icon={Scissors}
-        text={getButtonText()}
+        iconClassName="mr-2 h-4 w-4 shrink-0"
+        text={<span className="truncate">{getButtonText()}</span>}
         disabled={isDisabled}
         onClick={!isDisabled ? handleClick : undefined}
         tooltipMd={tooltipMd}
         variant="ghost"
-        className="h-full rounded-l-[7px] rounded-r-none border-0 bg-transparent hover:bg-muted/70 pl-3 pr-2.5 text-xs font-normal text-muted-foreground hover:text-foreground transition-colors shadow-none"
+        className="flex-1 min-w-0 h-full rounded-l-[11px] rounded-r-none border-0 bg-transparent hover:bg-muted/50 pl-3 pr-2 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors shadow-none"
       />
 
       <span
         className={cn(
-          'h-3.5 w-px shrink-0 transition-colors',
+          'h-4 w-px shrink-0 transition-colors',
           autoClipOnWatch ? 'bg-transparent' : 'bg-border/70',
         )}
         aria-hidden
@@ -274,10 +275,10 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
               aria-label={t('autoClip.autoToggleAria')}
               onClick={handleToggleAutoClipOnWatch}
               className={cn(
-                'h-full rounded-r-[7px] rounded-l-none px-2.5 text-xs font-medium transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
+                'h-full rounded-r-[11px] rounded-l-none px-2.5 text-xs font-medium transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
                 autoClipOnWatch
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                  : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-muted/70',
+                  : 'bg-transparent text-foreground/80 hover:text-foreground hover:bg-muted/50',
               )}
             >
               {t('autoClip.autoToggleLabel')}
