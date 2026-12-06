@@ -29,13 +29,6 @@ export const transcriptApi = {
     clearTasks: () => backendClient.call('transcript/clear'),
 
     /**
-     * 查询本地转录模型是否可用。
-     *
-     * @returns 当前模型状态。
-     */
-    getModelStatus: () => backendClient.call('parakeet/models/status'),
-
-    /**
      * 启动指定视频的转录任务。
      *
      * @param filePath 视频绝对路径。

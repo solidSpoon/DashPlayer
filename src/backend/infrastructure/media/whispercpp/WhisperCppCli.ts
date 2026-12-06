@@ -502,7 +502,7 @@ export class WhisperCppCli {
                                 pid: child.pid,
                                 // 不中断识别：CPU 回退结果正确仅速度慢，
                                 // 日志用于归因"生成慢"类反馈
-                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式；建议切换 sherpa-onnx 引擎',
+                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式，识别速度可能较慢',
                             });
                         }
                         resolve(parseWhisperCppOutput(stdout, stderr));
@@ -632,7 +632,7 @@ export class WhisperCppCli {
                             this.logger.warn('whisper.cpp ran on CPU fallback', {
                                 job: request.job,
                                 pid: child.pid,
-                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式；建议切换 sherpa-onnx 引擎',
+                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式，识别速度可能较慢',
                             });
                         }
                         resolve(parser.finish());

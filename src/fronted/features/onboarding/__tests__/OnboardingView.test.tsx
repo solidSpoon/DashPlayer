@@ -28,7 +28,6 @@ vi.mock('@/fronted/features/settings/settingsApi', () => ({
         cancelLocalMtDownload: vi.fn(),
         getEngineSelection: vi.fn(),
         saveEngineSelection: vi.fn(),
-        saveTranscriptionEngine: vi.fn(),
     },
 }));
 
@@ -74,7 +73,6 @@ describe('OnboardingView Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(markOnboardingCompleted).mockResolvedValue();
-        vi.mocked(settingsApi.saveTranscriptionEngine).mockResolvedValue();
         vi.mocked(settingsApi.getStorageStatus).mockResolvedValue({
             configuredPath: '',
             resolvedPath: '/Users/test/DashPlayer',
@@ -152,8 +150,6 @@ describe('OnboardingView Component', () => {
                     }),
                 })
             );
-            // 核显模型已就绪，识别引擎切到 whisper.cpp（GPU 优先）
-            expect(settingsApi.saveTranscriptionEngine).toHaveBeenCalledWith('whisper-cpp');
             expect(markOnboardingCompleted).toHaveBeenCalledWith(CURRENT_ONBOARDING_VERSION);
         });
         // 进入完成页
@@ -175,7 +171,7 @@ describe('OnboardingView Component', () => {
         expect(markOnboardingCompleted).not.toHaveBeenCalled();
     });
 
-    it('跳过下载时保存保守配置，不切换识别引擎', async () => {
+    it('跳过下载时保存保守配置', async () => {
         render(<OnboardingView />);
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.skip'));
@@ -190,8 +186,6 @@ describe('OnboardingView Component', () => {
                     }),
                 })
             );
-            // 核显模型未就绪，保留当前引擎（老用户为 sherpa-onnx），不存指向缺失模型的引擎
-            expect(settingsApi.saveTranscriptionEngine).not.toHaveBeenCalled();
             expect(markOnboardingCompleted).toHaveBeenCalledWith(CURRENT_ONBOARDING_VERSION);
         });
     });
@@ -225,8 +219,6 @@ describe('OnboardingView Component', () => {
         fireEvent.click(await screen.findByText('steps.download.finish'));
 
         expect(await screen.findByText('startUsing')).toBeDefined();
-        // 资源全部就绪时完成引导，识别引擎随之切到核显引擎
-        expect(settingsApi.saveTranscriptionEngine).toHaveBeenCalledWith('whisper-cpp');
         fireEvent.click(screen.getByText('startUsing'));
         expect(onCompleted).toHaveBeenCalled();
     });

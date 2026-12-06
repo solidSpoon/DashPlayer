@@ -74,7 +74,7 @@ const INSTALLER_OPTIONS: ModelArchiveInstallerOptions = {
     archiveFileName: 'model.tar.bz2',
     modelDirectoryName: 'test-model',
     requiredFiles: ['model.onnx', 'tokens.txt'],
-    progressEventName: 'settings/parakeet-model-download-progress',
+    progressEventName: 'settings/whisper-cpp-model-download-progress',
     cancelledMessage: '测试模型下载已取消',
     modelDisplayName: '测试模型',
 };
@@ -138,7 +138,7 @@ describe('模型归档安装器', () => {
             expect(result.message).toBe('测试模型 模型已就绪');
             // 下载结束时向前端广播 idle 终态
             expect(rendererGateway.events).toContainEqual({
-                path: 'settings/parakeet-model-download-progress',
+                path: 'settings/whisper-cpp-model-download-progress',
                 params: { percent: 0, downloaded: 0, total: 0, phase: 'idle' },
             });
         });
@@ -161,7 +161,7 @@ describe('模型归档安装器', () => {
             archiveKind: 'raw',
             modelDirectoryName: 'test-raw-model',
             requiredFiles: ['model.bin'],
-            progressEventName: 'settings/parakeet-model-download-progress',
+            progressEventName: 'settings/whisper-cpp-model-download-progress',
             cancelledMessage: '测试模型下载已取消',
             modelDisplayName: '测试模型',
         };
@@ -284,7 +284,7 @@ describe('模型归档安装器', () => {
 
                 expect(result.success).toBe(true);
                 expect(rendererGateway.events).toContainEqual({
-                    path: 'settings/parakeet-model-download-progress',
+                    path: 'settings/whisper-cpp-model-download-progress',
                     params: { percent: 100, downloaded: 0, total: 0, phase: 'verifying' },
                 });
                 expect(fs.readFileSync(installedModelPath(), 'utf-8')).toBe(RAW_BODY);

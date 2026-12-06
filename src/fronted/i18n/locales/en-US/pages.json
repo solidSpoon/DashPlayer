@@ -173,7 +173,7 @@
     "subtitleWorkspace": {
         "title": "Subtitle Generator",
         "description": "Generate high-accuracy subtitles for videos using AI speech recognition",
-        "modelMissing": "Please download the subtitle model first in Settings Center > Service Credentials.",
+        "modelMissing": "Please download the subtitle model first in Settings Center > Services & Resources.",
         "importSectionTitle": "Files & Media",
         "importSectionDesc": "Select local media files or recent projects to add to the queue",
         "queueSectionTitle": "Task Queue",

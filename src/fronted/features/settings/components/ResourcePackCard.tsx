@@ -15,7 +15,6 @@ import {
 import toast from 'react-hot-toast';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/fronted/components/ui/select';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -31,7 +30,6 @@ import { ManualDownloadGuide } from '@/fronted/components/shared/ManualDownloadG
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
 import type { LocalMtStatus } from '@/common/contracts/local-mt';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
 /** 资源包内的资源标识。 */
@@ -79,11 +77,9 @@ interface PackItem {
  * 本地基础资源包卡片：发音、字幕识别、轻量翻译三合一。
  *
  * 默认只显示"就绪状态 + 一个下载按钮"，下载时是一条整体进度（按项数均分），
- * 识别方式、手动下载教程等技术细节收在「查看详情」里。
+ * 手动下载教程等技术细节收在「查看详情」里。
  */
 export interface ResourcePackCardProps {
-    /** 当前字幕识别方式。 */
-    transcriptionEngine: TranscriptionEngine;
     /** 发音模型状态。 */
     ttsStatus: ModelInstallationStatusVO | null;
     /** 字幕识别模型状态。 */
@@ -92,17 +88,13 @@ export interface ResourcePackCardProps {
     localMtStatus: LocalMtStatus | null;
     /** 下载/删除结束后刷新外层聚合状态。 */
     onRefresh: () => void;
-    /** 切换字幕识别方式。 */
-    onChangeEngine: (engine: TranscriptionEngine) => void;
 }
 
 export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
-    transcriptionEngine,
     ttsStatus,
     transcriptionStatus,
     localMtStatus,
     onRefresh,
-    onChangeEngine,
 }) => {
     const { t } = useTranslation('settings');
 
@@ -179,12 +171,10 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
 
         window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
         window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('parakeet-model-download-progress', handleArchiveProgress);
         window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
         return () => {
             window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
             window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('parakeet-model-download-progress', handleArchiveProgress);
             window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
         };
     }, [onRefresh, trackProgress]);
@@ -237,32 +227,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             title: t('resources.pack.itemTranscription'),
             description: t('resources.pack.itemTranscriptionDesc'),
             ready: transcriptionStatus?.ready ?? false,
-            modelLabel: transcriptionEngine === 'whisper-cpp'
-                ? t('serviceCredentials.transcription.whisperCppModelFile')
-                : t('serviceCredentials.transcription.sherpaOnnxModelFile'),
+            modelLabel: t('serviceCredentials.transcription.whisperCppModelFile'),
             urls: transcriptionStatus?.downloadUrls ?? [],
             targetPath: transcriptionStatus?.archivePath ?? '',
-            download: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.downloadWhisperCppModel();
-                } else {
-                    await settingsApi.downloadParakeetModel();
-                }
-            },
-            cancel: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.cancelWhisperCppModelDownload();
-                } else {
-                    await settingsApi.cancelParakeetModelDownload();
-                }
-            },
-            remove: async () => {
-                if (transcriptionEngine === 'whisper-cpp') {
-                    await settingsApi.deleteWhisperCppModel();
-                } else {
-                    await settingsApi.deleteParakeetModel();
-                }
-            },
+            download: async () => { await settingsApi.downloadWhisperCppModel(); },
+            cancel: async () => { await settingsApi.cancelWhisperCppModelDownload(); },
+            remove: async () => { await settingsApi.deleteWhisperCppModel(); },
         },
         {
             key: 'mt',
@@ -499,22 +469,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                     </Button>
                                 )}
                             </div>
-
-                            {item.key === 'transcription' && (
-                                <div className="flex items-center gap-2">
-                                    <span className="text-xs text-muted-foreground">{t('resources.pack.engineLabel')}</span>
-                                    <Select
-                                        value={transcriptionEngine}
-                                        onValueChange={(value) => onChangeEngine(value as TranscriptionEngine)}
-                                    >
-                                        <SelectTrigger className="h-8 w-48 text-xs"><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="whisper-cpp">{t('resources.pack.engineHardware')}</SelectItem>
-                                            <SelectItem value="sherpa-onnx">{t('resources.pack.engineCompat')}</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            )}
 
                             {!item.ready && (
                                 <ManualDownloadGuide variant="plain" title={t('resources.pack.manualTitle')}>

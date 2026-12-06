@@ -318,23 +318,27 @@ const llamaDependencyPrefixesFor = (platform) => platform === 'win32'
 }
 
 {
-    // sherpa-onnx 离线识别与 TTS CLI：同源压缩包一次下载解压
+    // sherpa-onnx 离线 TTS CLI（字幕识别已全面迁移至 whisper.cpp parakeet-cli，仅保留语音合成）
     const platformDir = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux';
     const archDir = arch === 'arm64' ? 'arm64' : 'x64';
     const basePath = path.join(dir, 'sherpa-onnx', archDir, platformDir);
     mkdirp(basePath);
 
-    const exeName = platform === 'win32' ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline';
+    const legacyAsrExeName = platform === 'win32' ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline';
+    const legacyAsrExePath = path.join(basePath, legacyAsrExeName);
+    if (fs.existsSync(legacyAsrExePath)) {
+        fs.rmSync(legacyAsrExePath, { force: true });
+        console.info(chalk.gray(`🧹 Removed legacy sherpa-onnx ASR binary: ${legacyAsrExePath}`));
+    }
+
     const ttsExeName = platform === 'win32' ? 'sherpa-onnx-offline-tts.exe' : 'sherpa-onnx-offline-tts';
     const missingTargets = [];
-    for (const name of [exeName, ttsExeName]) {
-        const res = await verifyExistence({ dir: basePath, file: name });
-        if (res === 'need_download') {
-            missingTargets.push({
-                outputPath: path.join(basePath, name),
-                binaryNameCandidates: [name],
-            });
-        }
+    const res = await verifyExistence({ dir: basePath, file: ttsExeName });
+    if (res === 'need_download') {
+        missingTargets.push({
+            outputPath: path.join(basePath, ttsExeName),
+            binaryNameCandidates: [ttsExeName],
+        });
     }
 
     if (missingTargets.length > 0) {

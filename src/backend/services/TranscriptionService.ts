@@ -22,7 +22,6 @@ import {
 } from '@/common/contracts/transcript/transcript-task';
 import type TranscriptionTaskRepository from '@/backend/services/repositories/TranscriptionTaskRepository';
 import type SubtitleService from '@/backend/services/SubtitleService';
-import type TranscriptionEngineSelector from '@/backend/services/TranscriptionEngineSelector';
 import type { Sentence } from '@/common/types/SentenceC';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { type PlannedAudioChunk, planSilenceAlignedChunks } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
@@ -254,9 +253,6 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
     /** 当前正在持有识别互斥锁执行的文件路径。 */
     private activeFilePath: string | null = null;
 
-    /** 当前正在识别的文件使用的网关；任务结束后置空，供取消时终止底层进程。 */
-    private activeRecognitionGateway: SpeechRecognitionGateway | null = null;
-
     private readonly logger = getMainLogger('LocalTranscriptionService');
 
     private readonly subtitleSegmenter = new EnglishSubtitleSegmenter();
@@ -264,7 +260,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
     constructor(
         @inject(TYPES.FfmpegService) private ffmpegService: FfmpegService,
         @inject(TYPES.RendererGateway) private rendererGateway: RendererGateway,
-        @inject(TYPES.TranscriptionEngineSelector) private transcriptionEngineSelector: TranscriptionEngineSelector,
+        @inject(TYPES.WhisperCppGateway) private speechRecognitionGateway: SpeechRecognitionGateway,
         @inject(TYPES.StorageDirectoryProvider) private storageDirectoryProvider: StorageDirectoryProvider,
         @inject(TYPES.FileSystemGateway) private fileSystemGateway: FileSystemGateway,
         @inject(TYPES.TranscriptionTaskRepository) private transcriptionTaskRepository: TranscriptionTaskRepository,
@@ -519,7 +515,6 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                 this.logger.warn('Failed to cleanup temporary files', { cleanupError });
             }
             this.activeFilePath = null;
-            this.activeRecognitionGateway = null;
         }
     }
 
@@ -612,7 +607,6 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
     /**
      * 执行本地语音识别并生成适合播放器展示的 SRT。
      *
-     * 引擎在任务启动时按设置选定并全程固定，避免中途切换导致各块时间轴风格不一致；
      * 先整轨解码为单份 PCM 并按静音能量切出 15～28 秒短片，再按批送入单进程流式识别，
      * 兼顾首屏低延迟、无长音频跳句与多平台资源占用可控。
      *
@@ -623,8 +617,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         const job = transcriptionJob(filePath);
         const startedAt = Date.now();
         const modelsRoot = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.MODELS);
-        const speechRecognitionGateway = this.transcriptionEngineSelector.select();
-        this.activeRecognitionGateway = speechRecognitionGateway;
+        const speechRecognitionGateway = this.speechRecognitionGateway;
 
         await this.sendProgress(filePath, TranscriptTaskState.IN_PROGRESS, 0, { phase: 'preparing' });
         if (signal.aborted) {
@@ -914,7 +907,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         }
         task.abortController.abort();
         if (this.activeFilePath === normalizedFilePath) {
-            this.activeRecognitionGateway?.cancelActive();
+            this.speechRecognitionGateway.cancelActive();
         }
         return true;
     }

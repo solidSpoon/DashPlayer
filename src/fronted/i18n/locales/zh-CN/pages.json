@@ -173,7 +173,7 @@
     "subtitleWorkspace": {
         "title": "视频字幕生成",
         "description": "基于 AI 语音识别，为视频自动生成高精度时间轴字幕",
-        "modelMissing": "需要先下载字幕模型，请前往“设置中心 > 服务凭据”中下载",
+        "modelMissing": "需要先下载字幕模型，请前往“设置中心 > 服务与资源”中下载",
         "importSectionTitle": "资源与文件",
         "importSectionDesc": "选择本地媒体文件或已浏览的项目添加至转录队列",
         "queueSectionTitle": "任务队列",

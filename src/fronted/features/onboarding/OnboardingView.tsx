@@ -379,8 +379,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
             cancel: async () => { await settingsApi.cancelSherpaTtsModelDownload(); },
         },
         {
-            // 字幕识别固定走 whisper.cpp 核显引擎（GPU 优先）；老用户的 sherpa-onnx
-            // 只是升级初期的过渡，完成后设置页仍可手动切回。
+            // 字幕识别统一走 whisper.cpp（支持核显加速与 CPU 自动回退）。
             key: 'transcription',
             title: t('steps.models.transcriptionTitle'),
             ready: transcriptionStatus?.ready ?? false,
@@ -426,18 +425,15 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
     /**
      * 保存引导结果并进入完成页。
      *
-     * 识别引擎 GPU 优先：whisper.cpp 模型就绪时切到核显引擎；未就绪时保留当前
-     * 引擎（走过老版本迁移的用户为 sherpa-onnx CPU），避免存下指向缺失模型的引擎。
      * 字幕翻译只在轻量模型确实就绪时才指向它，否则关闭：避免存下一个指向未下载模型的引擎。
      * 词典固定走内置词库（引擎关闭），超出词库的查询留到设置页再配。
      */
     const finishOnboarding = async () => {
         setFinishing(true);
         try {
-            const [current, localMt, whisperCpp] = await Promise.all([
+            const [current, localMt] = await Promise.all([
                 settingsApi.getEngineSelection(),
                 settingsApi.getLocalMtStatus(),
-                settingsApi.getWhisperCppModelStatus(),
             ]);
             await settingsApi.saveEngineSelection({
                 ...current,
@@ -447,9 +443,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
                     dictionaryEngine: 'none',
                 },
             });
-            if (whisperCpp.ready) {
-                await settingsApi.saveTranscriptionEngine('whisper-cpp');
-            }
             await markOnboardingCompleted(CURRENT_ONBOARDING_VERSION);
             setScreen('done');
         } catch (error) {

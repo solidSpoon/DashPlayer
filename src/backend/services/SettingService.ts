@@ -35,7 +35,6 @@ import {
     type RuntimeSettingSaveRequest,
     type RuntimeSettingsSnapshot,
 } from '@/common/contracts/runtime-settings';
-import { TRANSCRIPTION_ENGINES, type TranscriptionEngine } from '@/common/contracts/transcription-engine';
 
 /** 字幕翻译引擎的合法取值；设置校验与运行时查询共用，避免各处字面量漂移。 */
 const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local', 'local-mt', 'tencent', 'none'] as const;
@@ -78,7 +77,6 @@ export default interface SettingService {
     saveServiceCredentials(settings: ServiceCredentialSettingSaveVO): Promise<void>;
     getEngineSelectionDetail(): Promise<EngineSelectionSettingVO>;
     saveEngineSelection(settings: EngineSelectionSettingVO): Promise<void>;
-    saveTranscriptionEngine(engine: TranscriptionEngine): Promise<void>;
     getShortcutSettingsDetail(): Promise<ShortcutSettingDetailVO>;
     saveShortcutSettings(settings: ShortcutSettingSaveVO): Promise<void>;
     getAppearanceSettingDetail(): Promise<AppearanceSettingVO>;
@@ -354,15 +352,6 @@ export class SettingServiceImpl implements SettingService {
         const allowedRates = new Set(['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2']);
         const rates = value.split(',');
         return !rates.some((rate) => !allowedRates.has(rate)) && new Set(rates).size === rates.length;
-    }
-
-    /**
-     * 保存本地语音识别引擎设置，非法值立即抛错。
-     */
-    public async saveTranscriptionEngine(engine: TranscriptionEngine): Promise<void> {
-        const validated = this.requireEnumValue(engine, TRANSCRIPTION_ENGINES, 'transcription.engine');
-        this.logger.info('update transcription engine', { engine: validated });
-        await this.setValue('transcription.engine', validated);
     }
 
     /**
