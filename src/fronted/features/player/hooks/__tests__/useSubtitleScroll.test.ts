@@ -39,6 +39,8 @@ const resetStore = () => {
             syncPending: false,
             interrupted: false,
             holdActive: false,
+            compensatingPrepend: false,
+            compensateTimer: undefined,
         },
     });
 };
@@ -408,5 +410,92 @@ describe('useSubtitleScroll', () => {
 
         expect(virtuoso.scrollBy).toHaveBeenCalledWith({ top: 140 });
         expect(useSubtitleScroll.getState().internal.lastSyncIndex).toBe(7);
+    });
+
+    it('增量头插平移当前句下标后，重挂当前行 ref 不会误触发切句滚动', () => {
+        const virtuoso = mockVirtuoso();
+        useSubtitleScroll.setState({
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                virtuoso: virtuoso.handle,
+                currentListPosition: 5,
+                currentRefPosition: 5,
+                currentRef: mockRow(100, 140),
+                lastSyncedPosition: 5,
+                lastSyncIndex: 5,
+            },
+        });
+
+        // 头部插入 8 条句子后，原第 5 句顺移到下标 13（即使暂被挤出下界等待头插补偿）
+        useSubtitleScroll.getState().beginPrependCompensation({ from: 5, to: 13 });
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(600, 640), 13);
+        vi.advanceTimersByTime(0);
+
+        expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+        expect(virtuoso.scrollBy).not.toHaveBeenCalled();
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+        expect(useSubtitleScroll.getState().internal.lastSyncIndex).toBe(13);
+        expect(useSubtitleScroll.getState().internal.lastSyncedPosition).toBe(13);
+    });
+
+    it('头插补偿保护窗口内的滚动事件不影响原有滚动状态，窗口结束后恢复正常越界判定', () => {
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640), // 越界（安全下界 500）
+            },
+        });
+
+        useSubtitleScroll.getState().beginPrependCompensation();
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+
+        // 浏览态下同样不会被误清掉或干扰
+        useSubtitleScroll.setState({
+            scrollState: 'USER_BROWSING',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(100, 140), // 边界内
+            },
+        });
+        useSubtitleScroll.getState().refreshPrependGuard();
+        useSubtitleScroll.getState().onScrolling();
+        vi.advanceTimersByTime(200);
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
+
+        // 保护窗口结束，再出现越界滚动时恢复正常状态机判定
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640),
+            },
+        });
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
+    });
+
+    it('头插补偿保护窗口内用户主动输入中断会立刻解除保护，随后越界滚动正常进入浏览态', () => {
+        useSubtitleScroll.setState({
+            scrollState: 'NORMAL',
+            internal: {
+                ...useSubtitleScroll.getState().internal,
+                currentRefPosition: 10,
+                currentRef: mockRow(600, 640),
+            },
+        });
+
+        useSubtitleScroll.getState().beginPrependCompensation();
+        expect(useSubtitleScroll.getState().internal.compensatingPrepend).toBe(true);
+
+        useSubtitleScroll.getState().onUserInterrupt();
+        expect(useSubtitleScroll.getState().internal.compensatingPrepend).toBe(false);
+
+        useSubtitleScroll.getState().onScrolling();
+        expect(useSubtitleScroll.getState().scrollState).toBe('USER_BROWSING');
     });
 });
