@@ -7,9 +7,7 @@ import UrlUtil from '@/common/utils/UrlUtil';
 import { inject, injectable } from 'inversify';
 import type ChatService from '@/backend/services/ChatService';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import type ParakeetModelService from '@/backend/services/ParakeetModelService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
-import type TranscriptionEngineSelector from '@/backend/services/TranscriptionEngineSelector';
 import {
     type TranscriptTask,
     type TranscriptTaskResult,
@@ -55,14 +53,8 @@ export class AiFuncServiceImpl implements AiFuncService {
     @inject(TYPES.StorageDirectoryProvider)
     private storageDirectoryProvider!: StorageDirectoryProvider;
 
-    @inject(TYPES.ParakeetModelService)
-    private parakeetModelService!: ParakeetModelService;
-
     @inject(TYPES.WhisperCppModelService)
     private whisperCppModelService!: WhisperCppModelService;
-
-    @inject(TYPES.TranscriptionEngineSelector)
-    private transcriptionEngineSelector!: TranscriptionEngineSelector;
 
     @inject(TYPES.LocalTranscriptionService)
     private localTranscriptionService!: TranscriptionService;
@@ -121,16 +113,12 @@ export class AiFuncServiceImpl implements AiFuncService {
         await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         await this.localTranscriptionService.enqueue(filePath);
 
-        // 引擎按设置路由：whisper.cpp 走 GGUF 模型，sherpa-onnx 走 INT8 模型，各自独立下载。
-        const engine = this.transcriptionEngineSelector.currentEngine();
-        const modelStatus = engine === 'whisper-cpp'
-            ? await this.whisperCppModelService.getStatus()
-            : await this.parakeetModelService.getStatus();
+        const modelStatus = await this.whisperCppModelService.getStatus();
         if (!modelStatus.ready) {
-            this.logger.warn('Transcription model not downloaded', { engine, modelPath: modelStatus?.modelPath });
+            this.logger.warn('Transcription model not downloaded', { modelPath: modelStatus.modelPath });
             const result: TranscriptTaskResult = {
                 error: '字幕模型尚未下载',
-                message: '请先到“设置中心 > 服务凭据”中下载字幕模型',
+                message: '请先到“设置中心 > 服务与资源”中下载字幕模型',
             };
             await this.localTranscriptionService.updateTask(filePath, TranscriptTaskState.FAILED, result);
             return 'model_missing';

@@ -9,7 +9,7 @@ import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { DefaultFfmpegCommandBuilder, type FfmpegCommandBuilder } from '@/backend/infrastructure/media/ffmpeg/FfmpegCommandBuilder';
 import { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
 import { HardwareEncoderProbe, type RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
-import { slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import { type PcmEnergyProfile, scanPcmRmsEnergies, slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 import type { AudioTrackInfo } from '@/common/contracts/playback-repair';
 
@@ -380,6 +380,16 @@ export default class FfmpegGatewayImpl implements FfmpegGateway {
         this.assertInputFileExists(args.pcmPath);
         this.assertOutputDirectoryExists(args.outputWavPath);
         return await slicePcmFileToWav(args);
+    }
+
+    /**
+     * 流式扫描本地 PCM 文件的分窗均方根能量轮廓。
+     * @param pcmPath 原始 PCM 文件路径。
+     * @returns 音频实际时长与归一化能量序列。
+     */
+    public async scanPcmEnergies(pcmPath: string): Promise<PcmEnergyProfile> {
+        this.assertInputFileExists(pcmPath);
+        return await scanPcmRmsEnergies(pcmPath);
     }
 
     /**

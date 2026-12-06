@@ -192,7 +192,7 @@
     },
     "transcript": {
         "button": "生成字幕",
-        "modelMissing": "需要先下载字幕模型，请前往“设置中心 > 服务凭据”下载",
+        "modelMissing": "需要先下载字幕模型，请前往“设置中心 > 服务与资源”下载",
         "statusInit": "准备中...",
         "statusPreparing": "预处理中...",
         "statusGenerating": "生成字幕 {{progress}}%",

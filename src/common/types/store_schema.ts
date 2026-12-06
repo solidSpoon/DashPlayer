@@ -31,7 +31,6 @@ export const SettingKeyObj = {
     'apiKeys.openAi.apiFormat': 'openai',
     'apiKeys.openAi.stream': 'on',
     'translation.engine': 'tencent',
-    'transcription.engine': 'whisper-cpp',
     'providers.subtitleTranslation': 'openai',
     'providers.dictionary': 'openai',
     'features.openai.enableSentenceLearning': 'true',

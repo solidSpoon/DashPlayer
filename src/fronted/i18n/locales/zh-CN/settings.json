@@ -405,8 +405,7 @@
             "usageDownloadAgent": "视频下载"
         },
         "transcription": {
-            "whisperCppModelFile": "Parakeet TDT 0.6B v3（GGUF q8_0，约 640 MB）",
-            "sherpaOnnxModelFile": "Parakeet TDT 0.6B v3（ONNX int8，约 640 MB）"
+            "whisperCppModelFile": "Parakeet TDT 0.6B v3（GGUF q8_0，约 640 MB）"
         },
         "localTts": {
             "modelFile": "Piper en_US Amy Low（约 18 MB）"
@@ -485,9 +484,6 @@
             "itemMtDesc": "离线字幕翻译，译文偏直白。",
             "itemReady": "已就绪",
             "itemMissing": "未下载",
-            "engineLabel": "识别方式",
-            "engineHardware": "硬件加速（推荐）",
-            "engineCompat": "兼容模式",
             "manualTitle": "网络不佳？查看手动下载教程",
             "manualModel": "需要的文件：{{model}}",
             "mtFiles": "仓库里的全部文件（含 onnx 子目录），需保持原有目录结构",

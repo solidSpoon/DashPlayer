@@ -405,8 +405,7 @@
             "usageDownloadAgent": "Video download"
         },
         "transcription": {
-            "whisperCppModelFile": "Parakeet TDT 0.6B v3 (GGUF q8_0, ~640 MB)",
-            "sherpaOnnxModelFile": "Parakeet TDT 0.6B v3 (ONNX int8, ~640 MB)"
+            "whisperCppModelFile": "Parakeet TDT 0.6B v3 (GGUF q8_0, ~640 MB)"
         },
         "localTts": {
             "modelFile": "Piper en_US Amy Low (~18 MB)"
@@ -485,9 +484,6 @@
             "itemMtDesc": "Offline subtitle translation with a literal style.",
             "itemReady": "Ready",
             "itemMissing": "Not downloaded",
-            "engineLabel": "Recognition mode",
-            "engineHardware": "Hardware accelerated (recommended)",
-            "engineCompat": "Compatibility mode",
             "manualTitle": "Slow network? See the manual download guide",
             "manualModel": "File needed: {{model}}",
             "mtFiles": "All files in the repository (including the onnx subfolder), keeping the original folder structure",

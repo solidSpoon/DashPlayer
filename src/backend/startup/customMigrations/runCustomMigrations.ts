@@ -8,6 +8,7 @@ import { storeSchemaProviderMigrationV1 } from './migrations/storeSchemaProvider
 import { transcriptionEngineSherpaDefaultMigrationV1 } from './migrations/transcriptionEngineSherpaDefaultMigrationV1';
 import { storeSchemaDictionaryYoudaoMigrationV2 } from './migrations/storeSchemaDictionaryYoudaoMigrationV2';
 import { storeSchemaCloudAiEndpointMigrationV3 } from './migrations/storeSchemaCloudAiEndpointMigrationV3';
+import { transcriptionEngineDropSherpaMigrationV1 } from './migrations/transcriptionEngineDropSherpaMigrationV1';
 
 const logger = getMainLogger('custom-migrations');
 
@@ -22,6 +23,7 @@ const customMigrations: CustomMigration[] = [
     transcriptionEngineSherpaDefaultMigrationV1,
     storeSchemaDictionaryYoudaoMigrationV2,
     storeSchemaCloudAiEndpointMigrationV3,
+    transcriptionEngineDropSherpaMigrationV1,
 ];
 
 /**
@@ -58,6 +60,7 @@ const runCustomMigrations = async (): Promise<void> => {
         };
         try {
             await migration.run(ctx);
+            await markCustomMigrationCompleted(migration.id);
         } catch (error) {
             logger.error('custom migration failed, stopping remaining migrations', {
                 id: migration.id,
@@ -67,7 +70,6 @@ const runCustomMigrations = async (): Promise<void> => {
             // 包装失败身份后上抛：启动流程据此进入恢复模式（gate 页），marker 不落库。
             throw new MigrationRunError(migration.id, migration.description, error);
         }
-        await markCustomMigrationCompleted(migration.id);
         logger.info('custom migration done', { id: migration.id });
     }
 };

@@ -27,10 +27,10 @@ export function isTaskPendingOrRunning(status?: TranscriptTaskState): boolean {
 }
 
 /**
- * 增量转录单个识别分块的时长（秒）。
+ * 单批识别调度与播放位置需求上报的目标时间窗口（秒）。
  *
- * 后端据此切分音频块，前端据此推导播放位置的上报去重粒度；两侧必须共用同一来源，
- * 否则前端会按错误的边界判断"块优先级是否可能变化"。
+ * 后端据此把静音切分出的短片打包为每批约该时长的推理批次，前端据此推导播放位置的
+ * 上报去重粒度；两侧必须共用同一来源，否则前端会按错误的边界判断"批优先级是否可能变化"。
  */
 export const TRANSCRIPTION_CHUNK_SECONDS = 120;
 

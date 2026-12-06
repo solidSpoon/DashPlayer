@@ -43,7 +43,6 @@ import type {
     ServiceCredentialSettingSaveVO,
 } from '@/common/types/vo/service-credentials-setting-vo';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
@@ -296,7 +295,6 @@ interface SettingsDef {
     'settings/resource-fallback/detail': { params: void, return: ResourceFallbackSnapshot };
     'settings/resource-status/detail': { params: void, return: ResourceStatusSnapshot };
     'settings/engine-selection/save': { params: EngineSelectionSettingVO, return: void };
-    'settings/transcription-engine/save': { params: TranscriptionEngine, return: void };
     'migration-failure/detail': { params: void, return: MigrationFailureDetail };
     'migration-failure/retry': { params: void, return: void };
     'migration-failure/reset-and-relaunch': { params: void, return: void };
@@ -310,13 +308,6 @@ interface SettingsDef {
     'settings/proxy/save': { params: ProxySettingSaveVO, return: void };
     'settings/mobile-access/detail': { params: void, return: MobileAccessSettingDetailVO };
     'settings/mobile-access/save': { params: MobileAccessSettingSaveVO, return: void };
-}
-
-interface ParakeetModelDef {
-    'parakeet/models/status': { params: void, return: ModelInstallationStatusVO };
-    'parakeet/models/download': { params: void, return: { success: boolean; message: string } };
-    'parakeet/models/cancel-download': { params: void, return: { cancelled: boolean } };
-    'parakeet/models/delete': { params: void, return: { success: boolean; message: string } };
 }
 
 interface WhisperCppModelDef {
@@ -565,7 +556,6 @@ export type ApiDefinitions = ApiDefinition
     & SubtitleTimestampAdjustmentControllerDef
     & StorageDef
     & SettingsDef
-    & ParakeetModelDef
     & WhisperCppModelDef
     & PlaybackRepairDef
     & FavoriteClipsDef

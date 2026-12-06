@@ -19,7 +19,6 @@ import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/set
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { OPENAI_SUBTITLE_DEFAULT_STYLES } from '@/common/constants/openaiSubtitlePrompts';
 import type { LocalAiModelStatus } from '@/common/contracts/local-ai';
-import type { TranscriptionEngine } from '@/common/contracts/transcription-engine';
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ServiceCredentialSettingDetailVO } from '@/common/types/vo/service-credentials-setting-vo';
 import {
@@ -237,16 +236,6 @@ const ServiceResourceSetting: React.FC = () => {
         window.addEventListener('local-ai-model-download-progress', handler);
         return () => window.removeEventListener('local-ai-model-download-progress', handler);
     }, [refreshResourceStatus]);
-
-    /** 切换字幕识别方式并刷新聚合状态。 */
-    const changeTranscriptionEngine = async (engine: TranscriptionEngine) => {
-        try {
-            await settingsApi.saveTranscriptionEngine(engine);
-            await refreshResourceStatus();
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : String(error));
-        }
-    };
 
     /**
      * 清除当前配置产生的字幕翻译与查词缓存。
@@ -592,12 +581,10 @@ const ServiceResourceSetting: React.FC = () => {
                     ])}
                 >
                     <ResourcePackCard
-                        transcriptionEngine={resourceStatus.transcriptionEngine}
                         ttsStatus={resourceStatus?.tts ?? null}
                         transcriptionStatus={resourceStatus?.transcription ?? null}
                         localMtStatus={resourceStatus?.localMt ?? null}
                         onRefresh={() => { void refreshResourceStatus(); }}
-                        onChangeEngine={(engine) => { void changeTranscriptionEngine(engine); }}
                     />
                 </SettingCard>
 

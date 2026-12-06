@@ -1,11 +1,12 @@
 import { ChildProcess, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { StringDecoder } from 'string_decoder';
 import { injectable } from 'inversify';
 import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
-import { LOG_TAIL_LINES, tailLines } from '@/backend/utils/output-tail';
+import { LOG_TAIL_LINES, OutputTail, tailLines } from '@/backend/utils/output-tail';
 import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 
 /** token 调试行的时间单位为 10ms，除以该常数得到秒。 */
@@ -13,6 +14,18 @@ const TOKEN_TIME_UNIT_MS = 100;
 
 /** whisper.cpp 输出的 Segments 汇总行（无对白时仍会打印 `Segments (0):`）。 */
 const SEGMENTS_HEADER_PATTERN = /^Segments\s*\(\d+\):/m;
+
+/** 批量模式下每个输入文件开始处理时的 stderr 标记行。 */
+const PROCESSING_FILE_PATTERN = /^Processing file:\s*(.+)$/;
+
+/** 单文件 Segments 汇总行，捕获段落数。 */
+const SEGMENTS_COUNT_PATTERN = /^Segments\s*\((\d+)\):$/;
+
+/** 单段文本摘要行，捕获引号内文本。 */
+const SEGMENT_TEXT_PATTERN = /^Segment\s+\d+:\s+\[-?\d+\s*->\s*-?\d+\]\s+"(.*)"$/;
+
+/** 单段 token 总数标记行。 */
+const TOKENS_COUNT_PATTERN = /^Tokens\s*\[(\d+)\]:$/;
 
 /** whisper.cpp 逐 token 调试行格式。 */
 const TOKEN_LINE_PATTERN = /^\s*\[\s*\d+\]\s+.*?\bt0=\s*(-?\d+)\s+t1=\s*(-?\d+)\s+word_start=(?:true|false)\s+"(.*)"$/;
@@ -112,6 +125,227 @@ export interface WhisperCppOutput {
     text: string;
     /** 子词时间轴，start/end 单位为秒。 */
     tokens: SpeechRecognitionToken[];
+}
+
+/**
+ * whisper.cpp CLI 单进程批量执行请求。
+ */
+export interface WhisperCppBatchRunRequest {
+    /** 模型 GGUF 文件绝对路径。 */
+    modelPath: string;
+    /** 待识别音频路径列表（16k 单声道 WAV），按顺序逐个产出结果。 */
+    audioPaths: string[];
+    /** 推理线程数；核显模式下影响很小，CPU 模式下 4 为实测最优。 */
+    numThreads: number;
+    /** 所属后台任务身份标识。 */
+    job?: string;
+    /** 取消判定；返回 true 时立即终止识别。 */
+    isCancelled?: () => boolean;
+    /** 识别进程存活期间的心跳回调。 */
+    onHeartbeat?: () => void;
+    /** 单个音频文件在进程内刚完成解码时的流式回调，fileIndex 对应 audioPaths 下标。 */
+    onFileResult?: (fileIndex: number, output: WhisperCppOutput) => void;
+}
+
+/**
+ * 流式解析单进程多文件 `parakeet-cli` stderr 输出的状态机。
+ *
+ * `parakeet-cli` 每次执行只加载一次模型并按顺序遍历多个输入文件，
+ * 每解码完一个文件就立即向无缓冲的 `stderr` 打印 `Processing file:`、`Segments (N):`、
+ * `Segment i:`、`Tokens [M]:` 和逐行 token 调试信息。
+ * 本状态机负责在字节流到达时按行增量解析并在单文件最后一行 token 到达时立刻回调，
+ * 同时在缺少 `Segments`（如文件读取失败被 CLI 跳过）或时间戳非法时立即抛错。
+ */
+export class WhisperCppBatchStreamParser {
+    private readonly decoder = new StringDecoder('utf8');
+    private lineBuffer = '';
+    private readonly results: WhisperCppOutput[] = [];
+    private currentFileIndex = -1;
+    private fileEmitted = false;
+    private expectedSegments: number | null = null;
+    private segmentsSeen = 0;
+    private segmentTexts: string[] = [];
+    private expectedTokensInSegment: number | null = null;
+    private rawTokenLinesSeen = 0;
+    private tokens: SpeechRecognitionToken[] = [];
+
+    constructor(
+        private readonly expectedCount: number,
+        private readonly onFileResult?: (fileIndex: number, output: WhisperCppOutput) => void,
+    ) {}
+
+    /**
+     * 喂入一段 stderr 输出块，可能触发 0 到多次 `onFileResult` 回调。
+     *
+     * @param chunk 子进程 stderr 数据块。
+     */
+    public push(chunk: Buffer | string): void {
+        const text = typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
+        this.lineBuffer += text;
+
+        let newlineIndex = this.lineBuffer.indexOf('\n');
+        while (newlineIndex !== -1) {
+            const line = this.lineBuffer.slice(0, newlineIndex).replace(/\r$/, '');
+            this.lineBuffer = this.lineBuffer.slice(newlineIndex + 1);
+            this.processLine(line);
+            newlineIndex = this.lineBuffer.indexOf('\n');
+        }
+    }
+
+    /**
+     * 刷新编码器残余字节并校验是否所有预期文件都已完整产出结果。
+     *
+     * @returns 按输入文件顺序排列的全部识别结果。
+     */
+    public finish(): WhisperCppOutput[] {
+        const tail = this.decoder.end();
+        if (tail) {
+            this.lineBuffer += tail;
+        }
+        if (this.lineBuffer.length > 0) {
+            for (const line of this.lineBuffer.split(/\r?\n/)) {
+                if (line) {
+                    this.processLine(line);
+                }
+            }
+            this.lineBuffer = '';
+        }
+
+        if (this.results.length !== this.expectedCount) {
+            throw new Error(`whisper.cpp 仅完成 ${this.results.length}/${this.expectedCount} 个音频分片识别`);
+        }
+        return this.results;
+    }
+
+    /** 重置当前文件内部的解析游标。 */
+    private resetFileState(): void {
+        this.fileEmitted = false;
+        this.expectedSegments = null;
+        this.segmentsSeen = 0;
+        this.segmentTexts = [];
+        this.expectedTokensInSegment = null;
+        this.rawTokenLinesSeen = 0;
+        this.tokens = [];
+    }
+
+    /** 发射当前文件的识别输出并推进已完成计数。 */
+    private emitCurrentFile(output: WhisperCppOutput): void {
+        this.fileEmitted = true;
+        this.results.push(output);
+        this.onFileResult?.(this.currentFileIndex, output);
+    }
+
+    /** 在段内全部 token 行收集完毕时校验并提交当前文件结果。 */
+    private finalizeCurrentFile(): void {
+        const text = this.segmentTexts.join(' ').trim();
+        if (!text) {
+            if (this.tokens.length === 0) {
+                this.emitCurrentFile({ text: '', tokens: [] });
+                return;
+            }
+            throw new Error(`whisper.cpp 第 ${this.currentFileIndex + 1} 个分片未返回识别文本`);
+        }
+        if (this.tokens.length === 0) {
+            throw new Error(`whisper.cpp 第 ${this.currentFileIndex + 1} 个分片未返回 token 时间轴`);
+        }
+        this.emitCurrentFile({ text, tokens: this.tokens });
+    }
+
+    /** 解析单行 stderr 文本。 */
+    private processLine(line: string): void {
+        const trimmed = line.trim();
+        if (!trimmed) {
+            return;
+        }
+
+        const processingMatch = PROCESSING_FILE_PATTERN.exec(trimmed);
+        if (processingMatch) {
+            if (this.currentFileIndex >= 0 && !this.fileEmitted) {
+                throw new Error(`whisper.cpp 未返回第 ${this.currentFileIndex + 1} 个分片的识别结果`);
+            }
+            this.currentFileIndex += 1;
+            if (this.currentFileIndex >= this.expectedCount) {
+                throw new Error(`whisper.cpp 返回的分片数量超出预期（期望 ${this.expectedCount} 个）`);
+            }
+            this.resetFileState();
+            return;
+        }
+
+        if (this.currentFileIndex < 0 || this.fileEmitted) {
+            return;
+        }
+
+        const segmentsMatch = SEGMENTS_COUNT_PATTERN.exec(trimmed);
+        if (segmentsMatch) {
+            const count = Number(segmentsMatch[1]);
+            this.expectedSegments = count;
+            this.segmentsSeen = 0;
+            this.segmentTexts = [];
+            this.expectedTokensInSegment = null;
+            this.rawTokenLinesSeen = 0;
+            this.tokens = [];
+            if (count === 0) {
+                this.emitCurrentFile({ text: '', tokens: [] });
+            }
+            return;
+        }
+
+        if (this.expectedSegments === null) {
+            return;
+        }
+
+        const segmentTextMatch = SEGMENT_TEXT_PATTERN.exec(trimmed);
+        if (segmentTextMatch) {
+            this.segmentTexts.push(segmentTextMatch[1]);
+            this.segmentsSeen += 1;
+            this.expectedTokensInSegment = null;
+            this.rawTokenLinesSeen = 0;
+            return;
+        }
+
+        const tokensCountMatch = TOKENS_COUNT_PATTERN.exec(trimmed);
+        if (tokensCountMatch && this.segmentsSeen > 0) {
+            this.expectedTokensInSegment = Number(tokensCountMatch[1]);
+            this.rawTokenLinesSeen = 0;
+            if (this.expectedTokensInSegment === 0 && this.segmentsSeen === this.expectedSegments) {
+                this.finalizeCurrentFile();
+            }
+            return;
+        }
+
+        if (this.expectedTokensInSegment === null) {
+            return;
+        }
+
+        const tokenMatch = TOKEN_LINE_PATTERN.exec(line);
+        if (!tokenMatch) {
+            return;
+        }
+
+        // `Tokens [N]:` 计入 CLI 打印的每一行（含独立空格占位 "▁"），必须在跳过前累加。
+        this.rawTokenLinesSeen += 1;
+
+        const startMs = Number(tokenMatch[1]);
+        const endMs = Number(tokenMatch[2]);
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs < startMs) {
+            throw new Error(`whisper.cpp 返回了非法时间戳：${trimmed}`);
+        }
+
+        const tokenText = tokenMatch[3].replace(/▁/g, ' ');
+        if (tokenText.trim()) {
+            const start = startMs / TOKEN_TIME_UNIT_MS;
+            const end = endMs / TOKEN_TIME_UNIT_MS;
+            const previous = this.tokens[this.tokens.length - 1];
+            if (previous && start < previous.start) {
+                throw new Error('whisper.cpp 返回的 token 时间轴不是单调递增的');
+            }
+            this.tokens.push({ text: tokenText, start, end });
+        }
+
+        if (this.segmentsSeen === this.expectedSegments && this.rawTokenLinesSeen === this.expectedTokensInSegment) {
+            this.finalizeCurrentFile();
+        }
+    }
 }
 
 /**
@@ -268,7 +502,7 @@ export class WhisperCppCli {
                                 pid: child.pid,
                                 // 不中断识别：CPU 回退结果正确仅速度慢，
                                 // 日志用于归因"生成慢"类反馈
-                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式；建议切换 sherpa-onnx 引擎',
+                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式，识别速度可能较慢',
                             });
                         }
                         resolve(parseWhisperCppOutput(stdout, stderr));
@@ -278,6 +512,136 @@ export class WhisperCppCli {
                             pid: child.pid,
                             error,
                             stderrTail: tailLines(stderr, LOG_TAIL_LINES),
+                        });
+                        reject(error);
+                    }
+                });
+            });
+        } finally {
+            this.activeProcess = null;
+        }
+    }
+
+    /**
+     * 单进程批量识别多个音频文件，每片解码完成后通过 `onFileResult` 实时回调。
+     *
+     * @param request 模型路径、有序音频列表、线程数与流式回调。
+     * @returns 与 `audioPaths` 一一对应的识别结果数组。
+     */
+    public async runBatch(request: WhisperCppBatchRunRequest): Promise<WhisperCppOutput[]> {
+        if (request.audioPaths.length === 0) {
+            return [];
+        }
+        if (request.isCancelled?.()) {
+            throw new CancelByUserError('Transcription cancelled by user');
+        }
+        const executablePath = this.resolveExecutablePath();
+        const fileArgs = request.audioPaths.flatMap((audioPath) => ['-f', audioPath]);
+
+        try {
+            return await new Promise<WhisperCppOutput[]>((resolve, reject) => {
+                const child = spawn(executablePath, [
+                    '-m', request.modelPath,
+                    '-t', String(request.numThreads),
+                    '--print-segments',
+                    ...fileArgs,
+                ], {
+                    cwd: path.dirname(executablePath),
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                });
+                this.activeProcess = child;
+                this.logger.info('spawned whisper.cpp parakeet-cli', {
+                    job: request.job,
+                    pid: child.pid,
+                    audioPath: request.audioPaths[0],
+                    fileCount: request.audioPaths.length,
+                    modelPath: request.modelPath,
+                });
+
+                const stdoutTail = new OutputTail();
+                const stderrTail = new OutputTail();
+                const parser = new WhisperCppBatchStreamParser(request.audioPaths.length, request.onFileResult);
+                let cpuFallbackDetected = false;
+                let parseError: Error | null = null;
+
+                child.stdout.on('data', (chunk) => {
+                    stdoutTail.push(String(chunk));
+                });
+                child.stderr.on('data', (chunk: Buffer | string) => {
+                    const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+                    stderrTail.push(text);
+                    if (!cpuFallbackDetected && detectGpuFallback(text)) {
+                        cpuFallbackDetected = true;
+                    }
+                    if (parseError) {
+                        return;
+                    }
+                    try {
+                        parser.push(chunk);
+                    } catch (error) {
+                        parseError = error instanceof Error ? error : new Error(String(error));
+                        child.kill('SIGKILL');
+                    }
+                });
+
+                const heartbeat = setInterval(() => {
+                    if (!request.isCancelled?.()) request.onHeartbeat?.();
+                }, 4000);
+
+                child.on('error', (error) => {
+                    clearInterval(heartbeat);
+                    this.logger.error('whisper.cpp spawn failed', { job: request.job, pid: child.pid, error });
+                    reject(error);
+                });
+                child.on('close', (code, signal) => {
+                    clearInterval(heartbeat);
+                    if (request.isCancelled?.()) {
+                        this.logger.warn('whisper.cpp cancelled', { job: request.job, pid: child.pid, exitCode: code, signal });
+                        reject(new CancelByUserError('Transcription cancelled by user'));
+                        return;
+                    }
+                    if (parseError) {
+                        this.logger.error('whisper.cpp output rejected', {
+                            job: request.job,
+                            pid: child.pid,
+                            error: parseError,
+                            stderrTail: stderrTail.logTail(),
+                        });
+                        reject(parseError);
+                        return;
+                    }
+                    if (code !== 0) {
+                        const exitReason = signal ? `被信号 ${signal} 终止` : `退出码 ${code}`;
+                        const diagnosis = describeAbnormalExit(code, path.dirname(executablePath));
+                        this.logger.error('whisper.cpp exited abnormally', {
+                            job: request.job,
+                            pid: child.pid,
+                            exitCode: code,
+                            signal,
+                            ...(diagnosis !== null && { hint: diagnosis }),
+                            stderrTail: stderrTail.logTail(),
+                            stdoutTail: stdoutTail.logTail(),
+                        });
+                        const stderrText = stderrTail.bufferedText().slice(-2000).trim();
+                        const details = [diagnosis, stderrText].filter(Boolean).join('；');
+                        reject(new Error(`whisper.cpp ${exitReason}${details ? `：${details}` : ''}`));
+                        return;
+                    }
+                    try {
+                        if (cpuFallbackDetected) {
+                            this.logger.warn('whisper.cpp ran on CPU fallback', {
+                                job: request.job,
+                                pid: child.pid,
+                                hint: '未检测到可用 Vulkan 设备，已回退 CPU 模式，识别速度可能较慢',
+                            });
+                        }
+                        resolve(parser.finish());
+                    } catch (error) {
+                        this.logger.error('whisper.cpp output rejected', {
+                            job: request.job,
+                            pid: child.pid,
+                            error,
+                            stderrTail: stderrTail.logTail(),
                         });
                         reject(error);
                     }

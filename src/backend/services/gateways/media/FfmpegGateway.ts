@@ -1,6 +1,7 @@
 import type { VideoInfo } from '@/common/types/video-info';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
 import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
+import type { PcmEnergyProfile } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 
 /**
  * FFmpeg 进程非零退出错误。
@@ -339,6 +340,9 @@ export default interface FfmpegGateway {
 
     /** 从本地 PCM 文件按时间区间切出 WAV 片段；区间无可用音频数据时返回 false。 */
     slicePcmToWav(args: SlicePcmToWavArgs): Promise<boolean>;
+
+    /** 流式扫描本地 PCM 文件，返回每 100ms 窗口的均方根能量轮廓与对齐后时长。 */
+    scanPcmEnergies(pcmPath: string): Promise<PcmEnergyProfile>;
 
     /** 裁剪音频。 */
     trimAudio(args: TrimAudioArgs, options?: FfmpegRunOptions): Promise<void>;
