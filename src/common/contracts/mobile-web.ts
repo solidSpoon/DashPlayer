@@ -1,3 +1,5 @@
+import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+
 /**
  * 手机版页面使用的最近播放条目。
  *
@@ -56,4 +58,91 @@ export interface MobileWatchDetail {
     subtitles: MobileSubtitleLine[];
     /** 字幕与视频疑似不匹配，用于页面提示。 */
     subtitleMismatchSuspected: boolean;
+}
+
+/**
+ * 手机端词汇随机浏览的候选单词条目。
+ */
+export interface MobileWanderWordItem {
+    /** 词表中的基础单词。 */
+    word: string;
+    /** 该单词下可用的有效学习片段数量（不含不喜欢）。 */
+    clipCount: number;
+}
+
+/**
+ * 手机端词汇学习片段中的上下文字幕行。
+ */
+export interface MobileVocabularyClipLine {
+    /** 字幕行索引。 */
+    index: number;
+    /** 片段内相对开始时间，单位秒。 */
+    start: number;
+    /** 片段内相对结束时间，单位秒。 */
+    end: number;
+    /** 英文字幕原文。 */
+    en: string;
+    /** 中文翻译原文；没有时为空字符串。 */
+    zh: string;
+    /** 是否为命中目标单词的核心字幕句。 */
+    isClip: boolean;
+}
+
+/**
+ * 手机端词汇学习片段条目。
+ */
+export interface MobileVocabularyClipItem {
+    /** 片段唯一键。 */
+    key: string;
+    /** 所属源视频名称。 */
+    videoName: string;
+    /** 片段视频流地址，支持 Range 请求。 */
+    streamUrl: string;
+    /** 片段上下文双语字幕行。 */
+    clipContent: MobileVocabularyClipLine[];
+    /** 片段关联的生词及命中的词形列表。 */
+    vocabulary: Array<{
+        /** 词表中的基础单词。 */
+        word: string;
+        /** 片段中命中的具体词形。 */
+        matchedForms: string[];
+    }>;
+}
+
+/**
+ * 手机端指定单词的词汇随机浏览详情。
+ */
+export interface MobileWordClipsDetail {
+    /** 查询的基础单词。 */
+    word: string;
+    /** 词典释义；暂无释义时为 null。 */
+    definition: OpenAIDictionaryResult | null;
+    /** 该单词关联的有效学习片段列表。 */
+    clips: MobileVocabularyClipItem[];
+}
+
+/**
+ * 手机端切换单词“已熟悉”状态的响应结果。
+ */
+export interface MobileWordMasteredResult {
+    /** 被更新的基础单词。 */
+    word: string;
+    /** 更新后的“已熟悉”状态。 */
+    mastered: boolean;
+}
+
+/**
+ * 手机端完整词汇表条目（含学习中与已掌握状态及片段数）。
+ */
+export interface MobileVocabularyWordItem {
+    /** 基础单词。 */
+    word: string;
+    /** 简明中文释义。 */
+    translate: string;
+    /** 是否已标记为已掌握。 */
+    mastered: boolean;
+    /** 该单词当前可用的有效视频片段数量。 */
+    clipCount: number;
+    /** 最近更新时间，ISO 8601 字符串。 */
+    updatedAt: string;
 }

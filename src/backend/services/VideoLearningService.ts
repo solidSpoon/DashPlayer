@@ -120,6 +120,14 @@ export interface VideoLearningService {
     getWordClipStats(): Promise<Record<string, WordClipStats>>;
 
     /**
+     * 解析已归档学习片段的视频文件绝对路径。
+     *
+     * @param key 片段唯一键。
+     * @returns 片段视频文件绝对路径。
+     */
+    getClipVideoPath(key: string): Promise<string>;
+
+    /**
      * 检测视频裁切状态。
      */
     detectClipStatus(videoPath: string, srtKey: string, srtPath?: string): Promise<VideoLearningClipStatusVO>;
@@ -1021,6 +1029,15 @@ export class VideoLearningServiceImpl implements VideoLearningService {
      */
     public async getWordClipStats(): Promise<Record<string, WordClipStats>> {
         return await this.videoLearningClipWordRepository.statsGroupedByWord();
+    }
+
+    /** {@inheritDoc VideoLearningService.getClipVideoPath} */
+    public async getClipVideoPath(key: string): Promise<string> {
+        const clip = await this.videoLearningOssService.get(key);
+        if (!clip || StrUtil.isBlank(clip.clip_file) || StrUtil.isBlank(clip.baseDir)) {
+            throw new Error(`学习片段不存在或文件缺失：${key}`);
+        }
+        return path.join(clip.baseDir, clip.clip_file);
     }
 
     /**

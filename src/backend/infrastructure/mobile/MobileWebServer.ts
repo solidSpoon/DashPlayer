@@ -4,7 +4,14 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Stats } from 'node:fs';
 
-import type { MobileRecentItem, MobileWatchDetail } from '@/common/contracts/mobile-web';
+import type {
+    MobileRecentItem,
+    MobileVocabularyWordItem,
+    MobileWanderWordItem,
+    MobileWatchDetail,
+    MobileWordClipsDetail,
+    MobileWordMasteredResult,
+} from '@/common/contracts/mobile-web';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 
@@ -29,6 +36,16 @@ export interface MobileWebDataSource {
     lookupWord(word: string): Promise<OpenAIDictionaryResult | null>;
     /** 批量翻译字幕行，返回与入参顺序一致的结果。 */
     translateTexts(texts: string[]): Promise<string[]>;
+    /** 列出可用于随机漫游的词汇列表（仅包含有效片段）。 */
+    listWanderWords(): Promise<MobileWanderWordItem[]>;
+    /** 查询指定单词的词典释义及有效学习片段列表。 */
+    getWordClips(word: string): Promise<MobileWordClipsDetail>;
+    /** 解析词汇学习片段对应的视频文件绝对路径。 */
+    resolveClipVideoFile(key: string): Promise<string>;
+    /** 切换指定单词的“已熟悉”状态。 */
+    setWordMastered(word: string, mastered: boolean): Promise<MobileWordMasteredResult>;
+    /** 列出词表全部单词（含学习中与已掌握及片段数）。 */
+    listAllWords(): Promise<MobileVocabularyWordItem[]>;
 }
 
 /**
@@ -364,6 +381,71 @@ export default class MobileWebServer {
                 return;
             }
 
+            if (pathname === '/api/vocabulary/words') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const items = await this.source.listAllWords();
+                this.sendJson(response, 200, { items });
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/wander-words') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const items = await this.source.listWanderWords();
+                this.sendJson(response, 200, { items });
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/word-clips') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                const word = (url.searchParams.get('word') ?? '').trim();
+                if (word === '' || word.length > 64) {
+                    this.sendJson(response, 400, { error: '缺少合法的查询单词' });
+                    return;
+                }
+                const detail = await this.source.getWordClips(word);
+                this.sendJson(response, 200, detail);
+                return;
+            }
+
+            if (pathname === '/api/vocabulary/mastered') {
+                if (request.method !== 'POST') {
+                    this.sendJson(response, 405, { error: '只支持 POST' });
+                    return;
+                }
+                const body = await readJsonBody(request);
+                const word = typeof body.word === 'string' ? body.word.trim() : '';
+                if (word === '' || word.length > 64) {
+                    this.sendJson(response, 400, { error: '缺少合法的单词' });
+                    return;
+                }
+                if (typeof body.mastered !== 'boolean') {
+                    this.sendJson(response, 400, { error: 'mastered 必须是布尔值' });
+                    return;
+                }
+                const result = await this.source.setWordMastered(word, body.mastered);
+                this.sendJson(response, 200, result);
+                return;
+            }
+
+            const clipMatch = /^\/api\/vocabulary\/clips\/([^/]+)\/stream$/.exec(pathname);
+            if (clipMatch !== null) {
+                if (request.method !== 'GET' && request.method !== 'HEAD') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                await this.serveVocabularyClip(request, response, decodeURIComponent(clipMatch[1]));
+                return;
+            }
+
             const videoMatch = /^\/api\/videos\/([^/]+)(\/stream|\/progress|\/thumb)?$/.exec(pathname);
             if (videoMatch !== null) {
                 const id = videoMatch[1];
@@ -537,9 +619,42 @@ export default class MobileWebServer {
         id: string,
     ): Promise<void> {
         const filePath = await this.source.resolveVideoFile(id);
+        await this.serveMediaFile(request, response, filePath, '视频文件不存在');
+    }
+
+    /**
+     * 输出词汇学习片段视频，支持 Range 请求。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param key 片段唯一键。
+     */
+    private async serveVocabularyClip(
+        request: IncomingMessage,
+        response: ServerResponse,
+        key: string,
+    ): Promise<void> {
+        const filePath = await this.source.resolveClipVideoFile(key);
+        await this.serveMediaFile(request, response, filePath, '学习片段视频不存在');
+    }
+
+    /**
+     * 以支持 Range 的方式输出本地媒体文件。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param filePath 本地媒体文件绝对路径。
+     * @param missingMessage 文件不存在时的错误提示。
+     */
+    private async serveMediaFile(
+        request: IncomingMessage,
+        response: ServerResponse,
+        filePath: string,
+        missingMessage: string,
+    ): Promise<void> {
         const stat = await fs.promises.stat(filePath);
         if (!stat.isFile()) {
-            this.sendJson(response, 404, { error: '视频文件不存在' });
+            this.sendJson(response, 404, { error: missingMessage });
             return;
         }
 
