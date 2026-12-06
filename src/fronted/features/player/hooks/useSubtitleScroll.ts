@@ -35,6 +35,8 @@ const TIMING = {
     TOP_SETTLE: 500,
     /** 模式切换期间冻结测量的时长 */
     PAUSE_MEASUREMENT: 500,
+    /** 头插锚点补偿写入后忽略瞬态 scroll 事件的沉降时长（覆盖 Virtuoso 内部 150ms 重试窗口） */
+    PREPEND_SETTLE: 200,
 };
 
 export type SubtitleScrollState = {
@@ -73,6 +75,10 @@ export type SubtitleScrollState = {
          * hold 结束后也不补算——用户主动切换布局时，位置以 hold 的结果为准。
          */
         holdActive: boolean;
+        /** 头插锚点补偿保护期标记：为 true 时忽略瞬态滚动事件，防止误切换为浏览态。 */
+        compensatingPrepend: boolean;
+        /** 自动结束头插补偿保护期的定时器。 */
+        compensateTimer: number | undefined | NodeJS.Timeout;
     };
     scrollState: ScrollState;
     /** 字幕容器可视安全边界；组件挂载、useBoundary 测量完成前为 null */
@@ -99,6 +105,16 @@ export type SubtitleScrollActions = {
     resetSyncDedupe: () => void;
     /** 挂起/恢复自动跟随；由「侧栏译文」hold 意图在自身生命周期内调用。 */
     setHoldActive: (active: boolean) => void;
+    /**
+     * 开启头插锚点补偿保护窗口，并在同会话头插导致当前句数组下标顺移时同步平移内部下标记忆。
+     *
+     * @param shift 可选的下标平移映射（仅当 `from !== to` 时平移内部记忆，不改变滚动状态）。
+     */
+    beginPrependCompensation: (shift?: { from: number; to: number }) => void;
+    /**
+     * 刷新头插补偿保护期定时器（即将执行补偿滚动前调用，从此刻起延后沉降结束时间）。
+     */
+    refreshPrependGuard: () => void;
 };
 
 const getEle = (ele: HTMLDivElement): Ele => {
@@ -195,6 +211,30 @@ const useSubtitleScroll = create(
                 }, 0);
             };
 
+            /** 取消头插补偿保护期定时器并关闭保护标记。 */
+            const clearPrependGuard = () => {
+                const internal = get().internal;
+                if (internal.compensateTimer) {
+                    clearTimeout(internal.compensateTimer);
+                    internal.compensateTimer = undefined;
+                }
+                internal.compensatingPrepend = false;
+            };
+
+            /** 开启或延续头插补偿保护期，超时后自动结束。 */
+            const armPrependGuard = () => {
+                const internal = get().internal;
+                if (internal.compensateTimer) {
+                    clearTimeout(internal.compensateTimer);
+                }
+                internal.compensatingPrepend = true;
+                internal.compensateTimer = setTimeout(() => {
+                    const currentInternal = get().internal;
+                    currentInternal.compensateTimer = undefined;
+                    currentInternal.compensatingPrepend = false;
+                }, TIMING.PREPEND_SETTLE);
+            };
+
             return {
                 internal: {
                     virtuoso: null,
@@ -210,12 +250,17 @@ const useSubtitleScroll = create(
                     syncPending: false,
                     interrupted: false,
                     holdActive: false,
+                    compensatingPrepend: false,
+                    compensateTimer: undefined,
                 },
                 scrollState: 'NORMAL',
                 boundary: null,
                 onScrolling: () => {
                     const cs = get().scrollState;
                     if (cs === 'PAUSE_MEASUREMENT') {
+                        return;
+                    }
+                    if (get().internal.compensatingPrepend) {
                         return;
                     }
                     // 用户输入中断后，跳过一拍 scroll 事件，防止自动滚动动画残余触发误切换
@@ -372,10 +417,14 @@ const useSubtitleScroll = create(
                         if (cs === 'USER_BROWSING' || cs === 'PAUSE_MEASUREMENT') {
                             return;
                         }
+                        const targetPosition = get().internal.currentListPosition;
+                        if (targetPosition < 0) {
+                            return;
+                        }
                         set({ scrollState: 'AUTO_SCROLLING' });
                         recordScrollRequest('subtitle-scroll:settle-to-start');
                         virtuoso.scrollToIndex({
-                            index: listPosition,
+                            index: targetPosition,
                             align: 'start',
                             behavior: 'smooth',
                         });
@@ -441,6 +490,9 @@ const useSubtitleScroll = create(
                 delaySetNormal,
                 onUserInterrupt: () => {
                     const { scrollState, internal } = get();
+                    if (internal.compensatingPrepend) {
+                        clearPrependGuard();
+                    }
                     if (scrollState !== 'AUTO_SCROLLING') {
                         return;
                     }
@@ -449,7 +501,33 @@ const useSubtitleScroll = create(
                     set({ scrollState: 'USER_BROWSING' });
                 },
                 resetSyncDedupe: () => {
+                    clearPrependGuard();
                     get().internal.lastSyncIndex = -1;
+                },
+                beginPrependCompensation: (shift) => {
+                    armPrependGuard();
+                    if (!shift || shift.from === shift.to) {
+                        return;
+                    }
+                    const internal = get().internal;
+                    if (internal.currentListPosition === shift.from) {
+                        internal.currentListPosition = shift.to;
+                    }
+                    if (internal.currentRefPosition === shift.from) {
+                        internal.currentRefPosition = shift.to;
+                    }
+                    if (internal.lastSyncedPosition === shift.from) {
+                        internal.lastSyncedPosition = shift.to;
+                    }
+                    if (internal.lastSyncIndex === shift.from) {
+                        internal.lastSyncIndex = shift.to;
+                    }
+                    if (internal.deferredPosition === shift.from) {
+                        internal.deferredPosition = shift.to;
+                    }
+                },
+                refreshPrependGuard: () => {
+                    armPrependGuard();
                 },
                 setHoldActive: (active: boolean) => {
                     const internal = get().internal;

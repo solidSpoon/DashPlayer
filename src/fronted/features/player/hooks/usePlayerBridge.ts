@@ -158,11 +158,10 @@ export function usePlayerBridge(navigate: (path: string) => void) {
         /**
          * 上报播放位置驱动后端调整待识别块优先级。
          *
-         * 块的就近顺序只在相邻块起点的中点附近翻转，中点距半块（chunk/2）网格边界最多偏半秒
-         * （来自 1 秒块重叠），因此按半块区间去重的代价是不超过 0.5 秒的需求延迟。
-         * 效果：暂停时零上报，正常播放每分钟至多一次，快跳必然跨区间并立即上报。
+         * 按 1/4 批窗口（30 秒）去重上报：暂停时零上报，正常播放约每 30 秒至多一次，
+         * 中短距离跳转或回看也能快速触发后端切换就近与前方回看窗口。
          */
-        const demandGranularity = TRANSCRIPTION_CHUNK_SECONDS / 2;
+        const demandGranularity = TRANSCRIPTION_CHUNK_SECONDS / 4;
         /** 最近一次已上报位置所在的半块区间；-1 保证首次检查必定上报一次。 */
         let lastReportedBucket = -1;
         const reportDemand = () => {
