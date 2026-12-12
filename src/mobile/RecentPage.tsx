@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, Moon, Sun } from 'lucide-react';
+import { Download, Loader2, Moon, Sun } from 'lucide-react';
 import type { MobileRecentItem } from '@/common/contracts/mobile-web';
 import { mobileApi } from './api';
 import { formatClock, formatRelative, t } from './lib';
@@ -319,20 +319,29 @@ const RecentPage = () => {
         <div className="view home-view">
             <header className="home-head">
                 <h1 className="home-title">{t('最近播放', 'Recently played')}</h1>
-                <button
-                    type="button"
-                    className="theme-icon-btn"
-                    aria-label={theme === 'dark'
-                        ? t('切换到浅色模式', 'Switch to light mode')
-                        : t('切换到深色模式', 'Switch to dark mode')}
-                    onClick={toggleTheme}
-                >
-                    {theme === 'dark' ? (
-                        <Sun size={20} strokeWidth={2.2} aria-hidden />
-                    ) : (
-                        <Moon size={20} strokeWidth={2.2} aria-hidden />
-                    )}
-                </button>
+                <div className="home-head-actions">
+                    <Link
+                        to="/download"
+                        className="theme-icon-btn"
+                        aria-label={t('远程下载', 'Remote download')}
+                    >
+                        <Download size={19} strokeWidth={2.2} aria-hidden />
+                    </Link>
+                    <button
+                        type="button"
+                        className="theme-icon-btn"
+                        aria-label={theme === 'dark'
+                            ? t('切换到浅色模式', 'Switch to light mode')
+                            : t('切换到深色模式', 'Switch to dark mode')}
+                        onClick={toggleTheme}
+                    >
+                        {theme === 'dark' ? (
+                            <Sun size={20} strokeWidth={2.2} aria-hidden />
+                        ) : (
+                            <Moon size={20} strokeWidth={2.2} aria-hidden />
+                        )}
+                    </button>
+                </div>
             </header>
 
             <div className="home-scroll" ref={scrollRef}>

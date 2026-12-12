@@ -2,6 +2,7 @@ import React from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import RecentPage from './RecentPage';
 import WatchPage from './WatchPage';
+import DownloadPage from './DownloadPage';
 import { setPageChrome } from './theme';
 
 /**
@@ -43,6 +44,7 @@ const MobileApp = () => {
             <PageChrome />
             <Routes>
                 <Route path="/" element={<RecentPage />} />
+                <Route path="/download" element={<DownloadPage />} />
                 <Route path="/watch/:id" element={<WatchPage />} />
                 <Route path="*" element={<RecentPage />} />
             </Routes>

@@ -1,4 +1,15 @@
-import type { MobileRecentItem, MobileWatchDetail } from '@/common/contracts/mobile-web';
+import type {
+    MobileDownloadContext,
+    MobileDownloadSessionDetail,
+    MobileDownloadSessionSummary,
+    MobileOpenDownloadedVideoResult,
+    MobileRecentItem,
+    MobileStartTranscriptionResult,
+    MobileVideoTranscriptionStatus,
+    MobileWatchDetail,
+} from '@/common/contracts/mobile-web';
+import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 
 /**
@@ -79,6 +90,17 @@ export const mobileApi = {
     },
 
     /**
+     * 读取服务端记录的最新播放进度（秒），用于切回前台时对齐电脑端进度。
+     *
+     * @param id 观看记录 ID。
+     * @returns 播放位置（秒）。
+     */
+    getProgress: async (id: string): Promise<number> => {
+        const payload = await fetchJson<{ position: number }>(`/api/videos/${encodeURIComponent(id)}/progress`);
+        return payload.position;
+    },
+
+    /**
      * 写回播放进度。
      *
      * @param id 观看记录 ID。
@@ -91,6 +113,109 @@ export const mobileApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ position }),
             keepalive,
+        });
+    },
+
+    /** 读取电脑端下载工作台就绪状态。 */
+    getDownloadContext: (): Promise<MobileDownloadContext> => {
+        return fetchJson<MobileDownloadContext>('/api/downloads/context');
+    },
+
+    /** 列出下载会话摘要。 */
+    listDownloadSessions: async (): Promise<MobileDownloadSessionSummary[]> => {
+        const payload = await fetchJson<{ items: MobileDownloadSessionSummary[] }>('/api/downloads');
+        return payload.items;
+    },
+
+    /** 获取单个下载会话完整详情与时间线。 */
+    getDownloadSession: (sessionId: string): Promise<MobileDownloadSessionDetail> => {
+        return fetchJson<MobileDownloadSessionDetail>(`/api/downloads/${encodeURIComponent(sessionId)}`);
+    },
+
+    /** 发起新的远程下载会话。 */
+    startDownload: (url: string): Promise<MobileDownloadSessionDetail> => {
+        return fetchJson<MobileDownloadSessionDetail>('/api/downloads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url }),
+        });
+    },
+
+    /** 向指定下载会话发送追问或交互选择回复。 */
+    sendDownloadMessage: (
+        sessionId: string,
+        message: string,
+        choiceReply?: PiDownloadSendMessageRequest['choiceReply'],
+    ): Promise<{ ok: boolean }> => {
+        return fetchJson<{ ok: boolean }>(`/api/downloads/${encodeURIComponent(sessionId)}/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, choiceReply }),
+        });
+    },
+
+    /** 中止指定下载会话当前回合。 */
+    abortDownloadSession: (sessionId: string): Promise<{ ok: boolean }> => {
+        return fetchJson<{ ok: boolean }>(`/api/downloads/${encodeURIComponent(sessionId)}/abort`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+    },
+
+    /** 删除指定下载会话。 */
+    deleteDownloadSession: (sessionId: string): Promise<{ ok: boolean }> => {
+        return fetchJson<{ ok: boolean }>(`/api/downloads/${encodeURIComponent(sessionId)}`, {
+            method: 'DELETE',
+        });
+    },
+
+    /** 将下载完成的视频卡片关联为观看记录。 */
+    openDownloadedVideo: (sessionId: string, itemId: string): Promise<MobileOpenDownloadedVideoResult> => {
+        return fetchJson<MobileOpenDownloadedVideoResult>(`/api/downloads/${encodeURIComponent(sessionId)}/open-video`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itemId }),
+        });
+    },
+
+    /** 查询指定观看记录的字幕生成状态（附带当前播放位置可优先识别附近分片）。 */
+    getVideoTranscriptionStatus: (id: string, currentPosition?: number): Promise<MobileVideoTranscriptionStatus> => {
+        const query = typeof currentPosition === 'number' && Number.isFinite(currentPosition) && currentPosition >= 0
+            ? `?position=${encodeURIComponent(String(currentPosition))}`
+            : '';
+        return fetchJson<MobileVideoTranscriptionStatus>(`/api/videos/${encodeURIComponent(id)}/transcription${query}`);
+    },
+
+    /** 触发电脑端本地字幕生成。 */
+    startVideoTranscription: (id: string, currentPosition?: number): Promise<MobileStartTranscriptionResult> => {
+        return fetchJson<MobileStartTranscriptionResult>(`/api/videos/${encodeURIComponent(id)}/transcription`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPosition }),
+        });
+    },
+
+    /** 取消电脑端字幕生成任务。 */
+    cancelVideoTranscription: (id: string): Promise<{ cancelled: boolean }> => {
+        return fetchJson<{ cancelled: boolean }>(`/api/videos/${encodeURIComponent(id)}/transcription/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+    },
+
+    /** 读取桌面端与手机端共享的播放模式预设列表。 */
+    getPlaybackModes: (): Promise<PlaybackModeConfigSnapshot> => {
+        return fetchJson<PlaybackModeConfigSnapshot>('/api/playback-modes');
+    },
+
+    /** 保存共享播放模式预设列表到电脑端配置。 */
+    savePlaybackModes: (config: PlaybackModeConfigSnapshot): Promise<{ ok: boolean }> => {
+        return fetchJson<{ ok: boolean }>('/api/playback-modes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(config),
         });
     },
 };

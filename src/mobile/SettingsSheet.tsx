@@ -1,12 +1,41 @@
 import React from 'react';
+import type { PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
 import type { AppTheme } from './theme';
 import { SPEED_OPTIONS, t } from './lib';
+
+const BUILTIN_PRESET_NAMES: Record<string, string> = {
+    normal: '常规观看',
+    'intensive-repeat': '精听复读',
+    shadowing: '影子跟读',
+    dictation: '逐句听写',
+    'progressive-rates': '递进倍速',
+    'binge-listening': '紧凑泛听',
+};
+
+/** 解析预设展示名称。 */
+export const getMobilePresetDisplayName = (preset: PlaybackModePresetDTO): string => {
+    return preset.name.trim() || BUILTIN_PRESET_NAMES[preset.id] || preset.id;
+};
 
 interface SettingsSheetProps {
     /** 是否打开。 */
     open: boolean;
     /** 关闭面板。 */
     onClose: () => void;
+    /** 后端共享的播放模式预设列表。 */
+    presets: PlaybackModePresetDTO[];
+    /** 当前选中的预设标识。 */
+    activePresetId: string | null;
+    /** 选择某个共享预设。 */
+    onSelectPreset: (preset: PlaybackModePresetDTO) => void;
+    /** 是否正在电脑端生成字幕。 */
+    isTranscribing: boolean;
+    /** 是否已有字幕。 */
+    hasSubtitles: boolean;
+    /** 启动电脑端生成字幕。 */
+    onStartTranscription: () => void;
+    /** 取消电脑端生成字幕。 */
+    onCancelTranscription: () => void;
     /** 是否显示英文字幕。 */
     showEnglish: boolean;
     /** 是否在英文下面显示翻译。 */
@@ -41,6 +70,13 @@ interface SettingsSheetProps {
 const SettingsSheet = ({
     open,
     onClose,
+    presets,
+    activePresetId,
+    onSelectPreset,
+    isTranscribing,
+    hasSubtitles,
+    onStartTranscription,
+    onCancelTranscription,
     showEnglish,
     showTranslation,
     onToggleEnglish,
@@ -60,11 +96,30 @@ const SettingsSheet = ({
             <div className="sheet">
                 <div className="sheet-grabber" aria-hidden="true" />
                 <div className="sheet-head">
-                    <div className="sheet-title">{t('播放设置', 'Playback settings')}</div>
+                    <div className="sheet-title">{t('播放模式与设置', 'Playback settings')}</div>
                     <button type="button" className="sheet-done" onClick={onClose}>
                         {t('完成', 'Done')}
                     </button>
                 </div>
+
+                {presets.length > 0 && (
+                    <div className="sheet-block">
+                        <div className="sheet-label">{t('共享播放模式（与电脑端同步）', 'Shared playback presets')}</div>
+                        <div className="pill-group preset-group">
+                            {presets.map((preset) => (
+                                <button
+                                    key={preset.id}
+                                    type="button"
+                                    className="pill"
+                                    aria-pressed={activePresetId === preset.id}
+                                    onClick={() => onSelectPreset(preset)}
+                                >
+                                    {getMobilePresetDisplayName(preset)}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 <div className="sheet-row">
                     <div className="sheet-label">{t('主题', 'Theme')}</div>
@@ -153,6 +208,30 @@ const SettingsSheet = ({
                             </button>
                         ))}
                     </div>
+                </div>
+
+                <div className="sheet-row">
+                    <div className="sheet-label">{t('电脑端字幕生成', 'Subtitle generation')}</div>
+                    {isTranscribing ? (
+                        <button
+                            type="button"
+                            className="pill"
+                            onClick={onCancelTranscription}
+                        >
+                            {t('取消生成', 'Cancel')}
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            className="pill"
+                            onClick={() => {
+                                onClose();
+                                onStartTranscription();
+                            }}
+                        >
+                            {hasSubtitles ? t('重新生成字幕', 'Regenerate') : t('生成字幕', 'Generate')}
+                        </button>
+                    )}
                 </div>
             </div>
         </div>
