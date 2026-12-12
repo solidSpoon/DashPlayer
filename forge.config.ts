@@ -401,8 +401,15 @@ const config: ForgeConfig = {
             version: packageJson.version,
             icon: './assets/icons/icon.ico',
             exe: 'dashplayer.exe',
+            // 固定 UpgradeCode，确保后续版本安装新 .msi 时原地覆盖升级，而不会在系统应用列表里重复安装
+            upgradeCode: '8f3b2c4a-9e1d-4b7a-a6c5-2d8e4f1a7b39',
             ui: {
                 chooseDirectory: true,
+                // WiX 标准贴图尺寸：background 493×312（左侧品牌视觉 + 右侧纯白文本区），banner 493×58（右侧徽章）
+                images: {
+                    background: path.resolve(__dirname, 'assets/wix/background.bmp'),
+                    banner: path.resolve(__dirname, 'assets/wix/banner.bmp'),
+                },
             },
         }),
     ],
