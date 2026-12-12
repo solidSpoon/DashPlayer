@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.29.0](https://github.com/solidSpoon/DashPlayer/compare/v6.28.0...v6.29.0) (2026-12-12)
+
+
+### Features
+
+* **android:** 补充应用桌面图标与自适应图标资源 ([88c6007](https://github.com/solidSpoon/DashPlayer/commit/88c600737ca2d93f4346dd05d05d7c12798069df))
+* **android:** 补充应用桌面图标与自适应图标资源 ([b5b455c](https://github.com/solidSpoon/DashPlayer/commit/b5b455c2722f7c90fa7c8b1045ae543b30a7cfae))
+* **build:** 美化 Windows MSI 安装向导贴图并固定 UpgradeCode ([520fd33](https://github.com/solidSpoon/DashPlayer/commit/520fd33b3f6707fb6a7b993177162134a4db0445))
+* **build:** 美化 Windows MSI 安装向导贴图并固定 UpgradeCode ([a7e4fae](https://github.com/solidSpoon/DashPlayer/commit/a7e4faead190c6e94e475bf92812c5cc4aa69bd4))
+* 重构播放模式并合并倍速、句末停顿与可自定义预设 ([06f2f7c](https://github.com/solidSpoon/DashPlayer/commit/06f2f7cd81928c70a95f7ab09383dae0ee792c6e))
+* 重构播放模式并合并倍速、句末停顿与可自定义预设 ([c3011a8](https://github.com/solidSpoon/DashPlayer/commit/c3011a81fba7f350a4c4a47758a0b7cf09df4352))
+
+
+### Bug Fixes
+
+* **build:** 替换 Windows 安装动画为贴纸双人组，解决白色背景下轮廓融合问题 ([ece32d4](https://github.com/solidSpoon/DashPlayer/commit/ece32d471c2360cf8ad1ad74487cef816e92da60))
+* **build:** 替换 Windows 安装动画为贴纸双人组，解决白色背景下轮廓融合问题 ([62c80e7](https://github.com/solidSpoon/DashPlayer/commit/62c80e7c09cb05aba89ed075f241c72c64121ed9))
+* **player:** 修复 Windows 下视频跳转卡顿，移除破坏硬件叠加层的容器滤镜并优化跳转与字幕渲染 ([50ae165](https://github.com/solidSpoon/DashPlayer/commit/50ae1650df3557ed48491dd936e4ddd5b3ed3048))
+* **player:** 修复 Windows 下视频跳转卡顿，移除破坏硬件叠加层的容器滤镜并优化跳转与字幕渲染 ([a8ca3be](https://github.com/solidSpoon/DashPlayer/commit/a8ca3be3ab1b0c275a95e2caccb6911570ff89d7))
+* **ui:** 修复 Windows 非首屏页面顶部标题栏无法拖拽的问题 ([c0d7e72](https://github.com/solidSpoon/DashPlayer/commit/c0d7e72d115e83ec436c1908f4876fee6abfc2ed))
+* **ui:** 修复 Windows 非首屏页面顶部标题栏无法拖拽的问题 ([3fbd1bd](https://github.com/solidSpoon/DashPlayer/commit/3fbd1bda9cf76ba2258658a24651f178f2040b40))
+
 ## [6.28.0](https://github.com/solidSpoon/DashPlayer/compare/v6.27.0...v6.28.0) (2026-12-06)
 
 
