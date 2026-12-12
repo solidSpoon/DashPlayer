@@ -208,7 +208,9 @@ export default function PlayerShortCut() {
         void playerActions.clearAdjust();
     }, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.toggleWordLevelDisplay), changeShowWordLevel, { enabled: playbackKeysEnabled });
-    useHotkeys(process(shortcuts.nextPlaybackRate), playerActions.cyclePlaybackRate.bind(playerActions), { enabled: playbackKeysEnabled });
+    useHotkeys(process(shortcuts.nextPlaybackRate), () => {
+        playerActions.cycleTrainingPreset();
+    }, { enabled: playbackKeysEnabled });
     useHotkeys(process(shortcuts.aiChat), () => {
         // 同一个快捷键开关学习页：进入时学习页会自行暂停播放，返回时不动播放状态
         useChatPanel.getState().toggleLearning().catch((error) => {

@@ -211,8 +211,8 @@
                 "description": "恢复字幕时间轴到默认值"
             },
             "nextPlaybackRate": {
-                "title": "切换播放速度",
-                "description": "在常用播放速度之间循环切换"
+                "title": "切换播放模式",
+                "description": "在已勾选的播放模式预设之间循环切换"
             },
             "aiChat": {
                 "title": "打开 AI 对话",
