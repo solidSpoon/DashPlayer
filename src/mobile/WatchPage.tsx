@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Play, Subtitles } from 'lucide-react';
+import { MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import type { PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
 import { mobileApi } from './api';
@@ -9,7 +9,7 @@ import MainSubtitle from './MainSubtitle';
 import PauseMenu from './PauseMenu';
 import SettingsSheet, { getMobilePresetDisplayName } from './SettingsSheet';
 import VideoBar from './VideoBar';
-import { t } from './lib';
+import { t, tapFeedback, tokenizeSubtitle } from './lib';
 import { useWatchPlayer } from './useWatchPlayer';
 
 /** 固定槽位单行高度（px）与行间距（px），与 Android 端保持一致。 */
@@ -43,9 +43,21 @@ const WatchPlayer = ({
     const [activePresetId, setActivePresetId] = React.useState<string | null>(null);
     const [replayPulse, setReplayPulse] = React.useState(false);
     const [sideSlots, setSideSlots] = React.useState(2);
+    const [isFullscreen, setIsFullscreen] = React.useState(false);
+    const [fsOverlayOpen, setFsOverlayOpen] = React.useState(false);
     const autoStartedRef = React.useRef(false);
     const slotsContainerRef = React.useRef<HTMLDivElement>(null);
+    const playerContainerRef = React.useRef<HTMLDivElement>(null);
     const pulseTimerRef = React.useRef<number | null>(null);
+    const fsOverlayTimerRef = React.useRef<number | null>(null);
+    const fsGestureRef = React.useRef<{
+        pointerId: number;
+        startX: number;
+        startY: number;
+        moved: boolean;
+        longPressed: boolean;
+        longPressTimer: number | null;
+    } | null>(null);
 
     const isTranscribing = transcription?.status === 'init' || transcription?.status === 'in_progress';
     const effectiveDetail = React.useMemo<MobileWatchDetail>(() => {
@@ -88,7 +100,8 @@ const WatchPlayer = ({
         seekLine,
         togglePlay,
         seekTo,
-        enterFullscreen,
+        stepLine,
+        replayCurrent,
         lookupWord,
         handleLoadedMetadata,
         handleTimeUpdate,
@@ -101,7 +114,188 @@ const WatchPlayer = ({
         handleLoadedData,
     } = useWatchPlayer(effectiveDetail);
     const navigate = useNavigate();
-    const pauseMenuOpen = paused && !videoError;
+    const hasSubtitles = effectiveDetail.subtitles.length > 0;
+    const showFullscreenOverlay = isFullscreen && (fsOverlayOpen || paused || videoError);
+    const pauseMenuOpen = isFullscreen ? showFullscreenOverlay && !videoError : paused && !videoError;
+    const fullscreenTokens = React.useMemo(
+        () => (currentLine ? tokenizeSubtitle(currentLine.en) : []),
+        [currentLine],
+    );
+
+    // 监听系统全屏退出（如按 Esc 或系统返回手势），保持状态一致
+    React.useEffect(() => {
+        const handleFullscreenChange = (): void => {
+            if (!document.fullscreenElement) {
+                setIsFullscreen(false);
+                setFsOverlayOpen(false);
+            }
+        };
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    }, []);
+
+    // 全屏播放中浮层 3 秒无操作自动收起
+    React.useEffect(() => {
+        if (fsOverlayTimerRef.current !== null) {
+            window.clearTimeout(fsOverlayTimerRef.current);
+            fsOverlayTimerRef.current = null;
+        }
+        if (isFullscreen && fsOverlayOpen && !paused && !videoError) {
+            fsOverlayTimerRef.current = window.setTimeout(() => {
+                setFsOverlayOpen(false);
+                fsOverlayTimerRef.current = null;
+            }, 3000);
+        }
+        return () => {
+            if (fsOverlayTimerRef.current !== null) {
+                window.clearTimeout(fsOverlayTimerRef.current);
+                fsOverlayTimerRef.current = null;
+            }
+        };
+    }, [isFullscreen, fsOverlayOpen, paused, videoError]);
+
+    /**
+     * 切换网页自定义全屏模式：优先拉起容器级浏览器真全屏，不支持时平滑退化为铺满视口的网页全屏。
+     */
+    const handleToggleFullscreen = React.useCallback((): void => {
+        if (isFullscreen) {
+            setIsFullscreen(false);
+            setFsOverlayOpen(false);
+            if (document.fullscreenElement) {
+                void document.exitFullscreen().catch(() => {});
+            }
+            return;
+        }
+        setIsFullscreen(true);
+        setFsOverlayOpen(paused);
+        const container = playerContainerRef.current;
+        if (container && typeof container.requestFullscreen === 'function') {
+            void container.requestFullscreen().catch(() => {});
+        }
+    }, [isFullscreen, paused]);
+
+    const clearFsLongPress = (): void => {
+        const g = fsGestureRef.current;
+        if (g && g.longPressTimer !== null) {
+            window.clearTimeout(g.longPressTimer);
+            g.longPressTimer = null;
+        }
+    };
+
+    /**
+     * 全屏手势起点：记录坐标并启动长按暂停计时。
+     */
+    const handleFsPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+        if (!isFullscreen || videoError) {
+            return;
+        }
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+            return;
+        }
+        if ((event.target as HTMLElement).closest('button, input, a, .fs-sub-overlay')) {
+            return;
+        }
+        clearFsLongPress();
+        const timer = window.setTimeout(() => {
+            const current = fsGestureRef.current;
+            if (!current || current.moved) {
+                return;
+            }
+            current.longPressed = true;
+            tapFeedback();
+            const willPause = !paused;
+            togglePlay();
+            if (willPause) {
+                setFsOverlayOpen(true);
+            }
+        }, 450);
+        fsGestureRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            moved: false,
+            longPressed: false,
+            longPressTimer: timer,
+        };
+    };
+
+    const handleFsPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+        const g = fsGestureRef.current;
+        if (!g || g.pointerId !== event.pointerId) {
+            return;
+        }
+        if (!g.moved && Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 12) {
+            g.moved = true;
+            clearFsLongPress();
+        }
+    };
+
+    /**
+     * 全屏手势收口：识别左/右滑切句、下滑退出全屏，以及零延迟左/中/右分区域点击。
+     */
+    const handleFsPointerUp = (event: React.PointerEvent<HTMLDivElement>): void => {
+        const g = fsGestureRef.current;
+        if (!g || g.pointerId !== event.pointerId) {
+            return;
+        }
+        clearFsLongPress();
+        fsGestureRef.current = null;
+        if (g.longPressed) {
+            return;
+        }
+
+        const dx = event.clientX - g.startX;
+        const dy = event.clientY - g.startY;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+
+        if (absX > absY * 1.2 && absX >= 64) {
+            if (hasSubtitles) {
+                tapFeedback();
+                stepLine(dx < 0 ? 1 : -1);
+            }
+            return;
+        }
+        if (dy > 0 && absY > absX * 1.2 && absY >= 56) {
+            tapFeedback();
+            handleToggleFullscreen();
+            return;
+        }
+        if (g.moved) {
+            return;
+        }
+
+        if (showFullscreenOverlay) {
+            if (!paused) {
+                setFsOverlayOpen(false);
+            } else {
+                togglePlay();
+                setFsOverlayOpen(false);
+            }
+            return;
+        }
+        if (!hasSubtitles) {
+            setFsOverlayOpen(true);
+            return;
+        }
+        const rect = event.currentTarget.getBoundingClientRect();
+        const width = Math.max(1, rect.width);
+        const relX = event.clientX - rect.left;
+        const edgeWidth = Math.min(width * 0.22, 160);
+        tapFeedback();
+        if (relX < edgeWidth) {
+            stepLine(-1);
+        } else if (relX <= width - edgeWidth) {
+            replayCurrent();
+        } else {
+            stepLine(1);
+        }
+    };
+
+    const handleFsPointerCancel = (): void => {
+        clearFsLongPress();
+        fsGestureRef.current = null;
+    };
 
     // 按容器实际高度自适应对称槽位数（每侧 1~3 个），保证物理坐标完全锁定
     React.useLayoutEffect(() => {
@@ -314,7 +508,7 @@ const WatchPlayer = ({
      * @param event 点击事件。
      */
     const handlePlayerClick = (event: React.MouseEvent<HTMLDivElement>): void => {
-        if (videoError) {
+        if (videoError || isFullscreen) {
             return;
         }
         if ((event.target as HTMLElement).closest('button, input, a')) {
@@ -329,7 +523,15 @@ const WatchPlayer = ({
                 <div className="watch-primary">
                     {/* 点视频切播放/暂停是触屏习惯；键盘和读屏用户走 VideoBar 里的播放键（有 aria-label）。 */}
                     {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-                    <div className={`player${detail.isAudio ? ' audio' : ''}`} onClick={handlePlayerClick}>
+                    <div
+                        ref={playerContainerRef}
+                        className={`player${detail.isAudio ? ' audio' : ''}${isFullscreen ? ' fullscreen' : ''}`}
+                        onClick={handlePlayerClick}
+                        onPointerDown={handleFsPointerDown}
+                        onPointerMove={handleFsPointerMove}
+                        onPointerUp={handleFsPointerUp}
+                        onPointerCancel={handleFsPointerCancel}
+                    >
                         {/* 字幕由页面自绘，不使用 WebVTT track，关闭 jsx-a11y 的 captions 规则。 */}
                         {/* 不用 controls：iOS 会在暂停时浮出系统控件层，位置不受页面控制且会和叠在视频上的圆钮重叠；
                             播放/进度/全屏由 VideoBar 自绘。 */}
@@ -362,32 +564,115 @@ const WatchPlayer = ({
                                 </div>
                             </div>
                         )}
+
+                        {/* 全屏展开控制浮层（含暂停态）时，轻柔指示左/中/右点击分区边界 */}
+                        {showFullscreenOverlay && !videoError && hasSubtitles && (
+                            <div className="fs-zone-guide" aria-hidden="true">
+                                <div className="fs-zone-side">
+                                    <span>{t('‹ 上一句', '‹ Prev')}</span>
+                                </div>
+                                <div className="fs-zone-divider" />
+                                <div className="fs-zone-center">
+                                    <span>{t('轻点中间 · 重播当前句', 'Tap center · Replay')}</span>
+                                </div>
+                                <div className="fs-zone-divider" />
+                                <div className="fs-zone-side">
+                                    <span>{t('下一句 ›', 'Next ›')}</span>
+                                </div>
+                            </div>
+                        )}
+
                         <PauseMenu
                             open={pauseMenuOpen}
                             title={detail.title}
                             modeLabel={modeLabel}
                             transcriptionBadge={transcriptionBadge}
                             onSettings={openSettings}
-                            onHome={() => navigate('/', { replace: true })}
+                            onHome={isFullscreen ? handleToggleFullscreen : () => navigate('/', { replace: true })}
                         />
                         {pauseMenuOpen && (
                             <button
                                 type="button"
                                 className="player-center-play"
-                                aria-label={t('播放', 'Play')}
+                                aria-label={paused ? t('播放', 'Play') : t('暂停', 'Pause')}
                                 onClick={togglePlay}
                             >
-                                <Play size={30} fill="currentColor" aria-hidden />
+                                {paused
+                                    ? <Play size={30} fill="currentColor" aria-hidden />
+                                    : <Pause size={30} fill="currentColor" aria-hidden />}
                             </button>
                         )}
+
+                        {/* 全屏浮层收起时，右上角低调小胶囊收纳暂停与展开控制栏 */}
+                        {isFullscreen && !showFullscreenOverlay && !videoError && (
+                            <div className="fs-mini-capsule">
+                                <button
+                                    type="button"
+                                    className="fs-mini-btn"
+                                    aria-label={paused ? t('播放', 'Play') : t('暂停', 'Pause')}
+                                    onClick={() => {
+                                        const willPause = !paused;
+                                        togglePlay();
+                                        if (willPause) {
+                                            setFsOverlayOpen(true);
+                                        }
+                                    }}
+                                >
+                                    {paused
+                                        ? <Play size={16} fill="currentColor" aria-hidden />
+                                        : <Pause size={16} fill="currentColor" aria-hidden />}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="fs-mini-btn"
+                                    aria-label={t('展开控制栏', 'Show controls')}
+                                    onClick={() => setFsOverlayOpen(true)}
+                                >
+                                    <MoreHorizontal size={17} aria-hidden />
+                                </button>
+                            </div>
+                        )}
+
+                        {/* 全屏双语字幕浮层：支持直接点词查词 */}
+                        {isFullscreen && !videoError && currentLine && (showEnglish || showTranslation) && (
+                            <div className={`fs-sub-overlay${showFullscreenOverlay ? ' lifted' : ''}`}>
+                                {showEnglish && currentLine.en && (
+                                    <div className="fs-sub-en">
+                                        {fullscreenTokens.map((token, tokenIdx) => (
+                                            token.type === 'word' ? (
+                                                <button
+                                                    key={tokenIdx}
+                                                    type="button"
+                                                    className="word"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        lookupWord(token.value);
+                                                    }}
+                                                >
+                                                    {token.value}
+                                                </button>
+                                            ) : (
+                                                <React.Fragment key={tokenIdx}>{token.value}</React.Fragment>
+                                            )
+                                        ))}
+                                    </div>
+                                )}
+                                {showTranslation && currentTranslation && (
+                                    <div className="fs-sub-zh">{currentTranslation}</div>
+                                )}
+                            </div>
+                        )}
+
                         <VideoBar
                             paused={paused}
                             position={position}
                             duration={duration}
                             disabled={videoError}
+                            isFullscreen={isFullscreen}
+                            forceVisible={isFullscreen ? showFullscreenOverlay && !videoError : undefined}
                             onTogglePlay={togglePlay}
                             onSeek={seekTo}
-                            onFullscreen={enterFullscreen}
+                            onFullscreen={handleToggleFullscreen}
                         />
                     </div>
 

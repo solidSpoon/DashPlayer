@@ -33,7 +33,9 @@
     --dock-bg: rgba(30, 30, 30, 0.76);
     --dock-border: rgba(255, 255, 255, 0.16);
     --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
 }
 
 :root[data-theme='light'] {
@@ -175,7 +177,7 @@ button {
     align-items: flex-end;
     justify-content: space-between;
     gap: 16px;
-    padding: calc(var(--safe-top) + 16px) 20px 24px;
+    padding: calc(var(--safe-top) + 16px) calc(20px + var(--safe-right)) 24px calc(20px + var(--safe-left));
     background: linear-gradient(
         to bottom,
         var(--bg) 0%,
@@ -230,7 +232,7 @@ button {
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
-    padding: calc(var(--safe-top) + 84px) 18px calc(var(--safe-bottom) + 36px);
+    padding: calc(var(--safe-top) + 84px) calc(18px + var(--safe-right)) calc(var(--safe-bottom) + 36px) calc(18px + var(--safe-left));
 }
 
 /* 下拉刷新内部包裹层：随手势位移 */
@@ -525,6 +527,8 @@ html[data-page='watch'] .top-guard {
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    padding-right: var(--safe-right);
+    padding-left: var(--safe-left);
 }
 
 .watch-primary {
@@ -721,12 +725,12 @@ html[data-page='watch'] .top-guard {
     text-align: center;
 }
 
-/* 宽屏 / 横屏播放页（>= 700px）：对齐 Android 端左右双栏布局 */
+/* 宽屏 / 横屏播放页（>= 700px）：对齐 Android 端左右双栏布局并避让左右挖孔 */
 @media (min-width: 700px) {
     .watch-layout {
         flex-direction: row;
         gap: 18px;
-        padding: 12px 18px calc(12px + var(--safe-bottom));
+        padding: 12px calc(18px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(18px + var(--safe-left));
     }
 
     .watch-primary {
@@ -849,6 +853,143 @@ html[data-page='watch'] .top-guard {
 
 .player-center-play:active {
     background: rgba(0, 0, 0, 0.78);
+}
+
+/* ---------- 网页端自定义全屏（对齐 Android 端小说阅读式分区交互） ---------- */
+
+.player.fullscreen,
+.watch-layout .player.fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    aspect-ratio: auto;
+    border-radius: 0;
+    background: #000000;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    touch-action: none;
+}
+
+.player.fullscreen video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.player.fullscreen .pause-bar {
+    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 18px calc(14px + var(--safe-left));
+}
+
+.player.fullscreen .video-bar {
+    padding: 8px calc(12px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(12px + var(--safe-left));
+}
+
+.video-bar.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.fs-zone-guide {
+    position: absolute;
+    top: calc(58px + var(--safe-top));
+    right: var(--safe-right);
+    bottom: calc(84px + var(--safe-bottom));
+    left: var(--safe-left);
+    z-index: 2;
+    display: flex;
+    pointer-events: none;
+}
+
+.fs-zone-side {
+    width: min(22%, 160px);
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(255, 255, 255, 0.58);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.fs-zone-divider {
+    width: 1px;
+    flex: none;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.fs-zone-center {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 12px;
+    color: rgba(255, 255, 255, 0.48);
+    font-size: 11.5px;
+    font-weight: 500;
+}
+
+.fs-mini-capsule {
+    position: absolute;
+    top: calc(12px + var(--safe-top));
+    right: calc(14px + var(--safe-right));
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.52);
+}
+
+.fs-mini-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.fs-mini-btn:active {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.fs-sub-overlay {
+    position: absolute;
+    bottom: calc(22px + var(--safe-bottom));
+    left: 50%;
+    z-index: 4;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(760px, calc(100% - 36px - var(--safe-left) - var(--safe-right)));
+    padding: 10px 18px;
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.68);
+    text-align: center;
+    transition: bottom 0.18s ease;
+}
+
+.fs-sub-overlay.lifted {
+    bottom: calc(86px + var(--safe-bottom));
+}
+
+.fs-sub-en {
+    color: #ffffff;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.fs-sub-zh {
+    margin-top: 4px;
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 14px;
+    line-height: 1.45;
 }
 
 /* ---------- 视频下沿自绘的播放控件 ---------- */
@@ -1340,7 +1481,7 @@ html[data-page='watch'] .top-guard {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+    padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
     border-bottom: 1px solid var(--border);
     background: var(--surface);
 }
@@ -1384,7 +1525,7 @@ html[data-page='watch'] .top-guard {
 .dl-chat-scroll {
     flex: 1;
     overflow-y: auto;
-    padding: 14px 16px;
+    padding: 14px calc(16px + var(--safe-right)) 14px calc(16px + var(--safe-left));
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1661,7 +1802,7 @@ html[data-page='watch'] .top-guard {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 10px calc(12px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(12px + var(--safe-left));
     border-top: 1px solid var(--border);
     background: var(--surface);
 }
@@ -1742,7 +1883,7 @@ html[data-page='watch'] .top-guard {
     z-index: 1;
     width: min(280px, 80vw);
     height: 100%;
-    padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: calc(20px + var(--safe-top)) 16px calc(20px + var(--safe-bottom)) calc(16px + var(--safe-left));
     background: var(--surface);
     color: var(--text);
     display: flex;
@@ -1866,7 +2007,7 @@ html[data-page='watch'] .top-guard {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: calc(10px + var(--safe-top)) 16px 8px;
+    padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
 }
 
 .wander-topbar-left,
@@ -1907,7 +2048,7 @@ html[data-page='watch'] .top-guard {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 0 18px calc(14px + var(--safe-bottom));
+    padding: 0 calc(18px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(18px + var(--safe-left));
 }
 
 .wander-word-header {
@@ -2271,7 +2412,7 @@ html[data-page='watch'] .top-guard {
 /* 宽屏 / 横屏词汇漫游页（>= 700px）：对齐 Android 左右双栏布局 */
 @media (min-width: 700px) {
     .wander-content {
-        padding: 0 22px calc(14px + var(--safe-bottom));
+        padding: 0 calc(22px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(22px + var(--safe-left));
     }
 
     .wander-stage {
@@ -2301,7 +2442,7 @@ html[data-page='watch'] .top-guard {
 
 .vocab-toolbar {
     flex: none;
-    padding: 4px 18px 10px;
+    padding: 4px calc(18px + var(--safe-right)) 10px calc(18px + var(--safe-left));
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -2414,7 +2555,7 @@ html[data-page='watch'] .top-guard {
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 4px 18px calc(24px + var(--safe-bottom));
+    padding: 4px calc(18px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(18px + var(--safe-left));
 }
 
 .vocab-grid {
