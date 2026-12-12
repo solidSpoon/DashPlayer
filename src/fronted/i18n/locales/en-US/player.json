@@ -192,9 +192,7 @@
         "fullScreenHint": "Click to toggle fullscreen.",
         "podcastModeHint": "Recommended when playing audio-only files.",
         "showSideTranslation": "Sidebar translation",
-        "sideTranslationHint": "Affects the sidebar list only; the main subtitle area is untouched.",
-        "sideTranslationHiddenChip": "Sidebar translation hidden",
-        "sideTranslationShowAction": "Show"
+        "sideTranslationHint": "Affects the sidebar list only; the main subtitle area is untouched."
     },
     "clearAdjust": {
         "button": "Clear timing adjustments",

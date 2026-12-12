@@ -192,9 +192,7 @@
         "fullScreenHint": "点击进入或退出全屏。",
         "podcastModeHint": "播放纯音频文件时建议开启播客模式。",
         "showSideTranslation": "侧栏译文",
-        "sideTranslationHint": "只影响右侧字幕栏，主字幕区不受影响。",
-        "sideTranslationHiddenChip": "侧栏译文已隐藏",
-        "sideTranslationShowAction": "显示"
+        "sideTranslationHint": "只影响右侧字幕栏，主字幕区不受影响。"
     },
     "clearAdjust": {
         "button": "清除时间调整",
