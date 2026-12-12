@@ -33,4 +33,5 @@
 - Drizzle 迁移（`drizzle/migrations/`）是自动生成的，禁止手改；改 `src/backend/infrastructure/db/tables/` 下的 schema 后执行 `yarn drizzle-kit generate`。
 - 禁止编写 fallback 掩盖配置或数据问题（含前端默认值兜底、静默回退、隐式纠偏）；数据异常必须尽早失败并显式暴露。
 - 问题一律根因修复，不以“最小改动”为决策依据；允许为从根源解决而重构，并主动删除旧方案的遗留、兼容分支和死代码。
+- 播放器渲染性能红线：禁止在包裹 `<video>` 的祖先容器上使用 CSS `filter`（尤其是 Tailwind 的 `drop-shadow-*`），也避免在非必要时给视频容器常驻恒等 `transform` 或在隐藏态浮层保留 `backdrop-blur-*`；在 Windows 下会迫使整棵视频子树每帧走离屏 RenderPass、破坏 DirectComposition 硬件 Video Overlay 并堵死 GPU 主线程，导致硬解跳转慢 3~5 倍（Apple Silicon Mac 上往往无感，极易漏测）。容器阴影一律用 `shadow-*`（`box-shadow`）。
 - 如果发现值得新增的约定，先询问再写入本文件。

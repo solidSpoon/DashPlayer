@@ -448,8 +448,8 @@ const PlayerWithControlsPage = () => {
                         gridArea: '1 / 1 / -1 / -1',
                         transform: showSideBar
                             ? `translate(${pos.x}px, ${pos.y}px) scale(${pos.scale})`
-                            : 'translate(0px, 0px) scale(1)',
-                        transformOrigin: 'top left'
+                            : undefined,
+                        transformOrigin: showSideBar ? 'top left' : undefined
                     }}
                 >
                     <PlaybackLayout/>

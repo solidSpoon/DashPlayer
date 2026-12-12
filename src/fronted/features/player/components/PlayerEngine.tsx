@@ -45,8 +45,10 @@ export interface PlayerEngineProps {
   className?: string;
 }
 
-/** 连续 seek 或解码中时的合并窗口（毫秒）：首按零延迟，配合长按渐进加速在慢速微调时逐句试听、高速翻阅时自动合并防解码器拥堵。 */
+/** 连续快速 seek（解码器空闲时）的合并窗口（毫秒）：首按零延迟，避免极短间隔内重复触发解码。 */
 const SEEK_COALESCE_MS = 120;
+/** 解码器正在 seeking 时的兜底提交超时（毫秒）：正常情况下由 seeked 事件即时接力，仅防止极端媒体不触发 seeked 导致饿死。 */
+const SEEK_BUSY_FALLBACK_MS = 220;
 // 卡死判定参数
 const STALL_CHECK_MS = 500;
 const STALL_FROZEN_MS = 1200;
@@ -72,7 +74,6 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
     playing,
     muted,
     volume,
-    seekTime,
     playbackRate,
     playRequestId,
     setDuration,
@@ -82,7 +83,6 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
     playing: s.playing,
     muted: s.muted,
     volume: s.volume,
-    seekTime: s.seekTime,
     playbackRate: s.playbackRate,
     playRequestId: s.playRequestId,
     setDuration: s.setDuration,
@@ -178,106 +178,114 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
     }
   }, [recoveryKey]);
 
-  // seek 执行：首按立即定位（0ms 延迟），连按或硬件解码中采用“节流 + 尾调用”合并，
-  // 保证长按期间按固定周期持续刷新画面/声音，且松手后精准落到最后目标。
-  // 放在 playing 订阅之前执行，保证同一轮更新先设 currentTime 再同步播放意图。
-  useEffect(() => {
+  /**
+   * 立即向原生媒体元素写入目标时间，并按当前播放意图同步 play/pause。
+   *
+   * @param targetVideo 目标媒体元素
+   * @param req 待提交的 seek 请求
+   */
+  const commitSeek = useCallback((targetVideo: HTMLVideoElement, req: SeekRequest) => {
+    const storeState = usePlayer.getState();
+    try {
+      targetVideo.currentTime = req.time;
+      if (!storeState.playing) {
+        targetVideo.pause();
+      } else if (targetVideo.paused) {
+        nativePlay();
+      }
+    } catch (error) {
+      logger.error('seek failed', {
+        error: error instanceof Error ? error.message : String(error),
+        time: req.time,
+        currentTime: targetVideo.currentTime,
+        readyState: targetVideo.readyState
+      });
+    }
+    if (storeState.playing) {
+      lastHandledPlayRequestIdRef.current = storeState.playRequestId;
+    }
+    lastSeekRef.current = req;
+    lastSeekTsRef.current = Date.now();
+    seekGenerationRef.current += 1;
+  }, [nativePlay]);
+
+  /**
+   * 冲刷待提交的尾调用 seek（由 seeked 事件或兜底定时器触发）。
+   */
+  const flushPendingSeek = useCallback(() => {
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    const target = pendingSeekRef.current;
+    pendingSeekRef.current = null;
+    const currentVideo = videoRef.current;
+    if (!currentVideo || !target || lastSeekRef.current === target) {
+      return;
+    }
+    commitSeek(currentVideo, target);
+  }, [commitSeek]);
+
+  /**
+   * 处理新的 seek 请求：首按立即同步直写 video.currentTime（不等待 React 重渲染周期），
+   * 解码中或合并窗口内则缓存最新目标，由 seeked 事件第一时间接力提交（附兜底超时），
+   * 避免在硬件解码未完成时强行打断导致解码器反复 flush。
+   *
+   * @param next 新的 seek 请求
+   */
+  const handleSeekRequest = useCallback((next: SeekRequest) => {
     const video = videoRef.current;
     if (!video) return;
-    const next = seekTime;
-
     if (lastSeekRef.current === next) return;
 
     // 新 seek 到达时，使未完成的卡死恢复失效（用户意图优先）
     pendingRecoveryRef.current = null;
 
-    /**
-     * 执行一次实际 seek，并根据播放意图决定是否继续播放。
-     * @param targetVideo 目标媒体元素
-     * @param sec 目标时间（秒）
-     * @param shouldPlay 是否在 seek 后继续播放
-     */
-    const applySeek = (targetVideo: HTMLVideoElement, sec: number, shouldPlay: boolean) => {
-      try {
-        targetVideo.currentTime = sec;
-        // 播放意图为否时在原生层强制暂停；为是时若元素处于暂停则补一次 play
-        if (!shouldPlay) {
-          targetVideo.pause();
-        } else if (targetVideo.paused) {
-          nativePlay();
-        }
-      } catch (error) {
-        logger.error('seek failed', {
-          error: error instanceof Error ? error.message : String(error),
-          time: sec,
-          currentTime: targetVideo.currentTime,
-          readyState: targetVideo.readyState
-        });
-      }
-    };
-
-    /**
-     * 提交目标 seek 并同步时间戳、播放请求消费记录与看门狗代际。
-     * @param targetVideo 目标媒体元素
-     * @param req 待提交的 seek 请求
-     */
-    const commitSeek = (targetVideo: HTMLVideoElement, req: SeekRequest) => {
-      // 提交时刻读取 store 当前 playing 与 playRequestId 作为权威意图
-      const storeState = usePlayer.getState();
-      applySeek(targetVideo, req.time, storeState.playing);
-      if (storeState.playing) {
-        lastHandledPlayRequestIdRef.current = storeState.playRequestId;
-      }
-      lastSeekRef.current = req;
-      lastSeekTsRef.current = Date.now();
-      seekGenerationRef.current += 1;
-    };
-
     const delta = Date.now() - lastSeekTsRef.current;
-    // 首按或间隔充裕且上次解码已结束时立即 seek；否则进入节流尾调用
+    // 首按或间隔充裕且上次解码已结束时立即同步 seek，让浏览器解码与 React UI 渲染并行
     if (pendingTimerRef.current === null && delta >= SEEK_COALESCE_MS && !video.seeking) {
       pendingSeekRef.current = null;
       commitSeek(video, next);
       return;
     }
 
-    // 更新待提交的最新目标，若节流定时器已在运行则不重置，避免连续长按饿死
+    // 缓存最新目标；若定时器已在运行则不重置，等待 seeked 提前接力或定时兜底提交
     pendingSeekRef.current = next;
     if (pendingTimerRef.current !== null) {
       return;
     }
 
-    // 处于合并窗口内时只等待剩余时间；若已超窗口但仍在解码中则短退避后再试
-    const waitMs = delta < SEEK_COALESCE_MS ? SEEK_COALESCE_MS - delta : 60;
-    pendingTimerRef.current = setTimeout(() => {
-      pendingTimerRef.current = null;
-      const target = pendingSeekRef.current;
-      pendingSeekRef.current = null;
-      const currentVideo = videoRef.current;
-      if (!currentVideo || !target || lastSeekRef.current === target) {
-        return;
-      }
-      commitSeek(currentVideo, target);
-    }, waitMs);
-  }, [seekTime, nativePlay, src, recoveryKey]);
+    const waitMs = video.seeking
+      ? SEEK_BUSY_FALLBACK_MS
+      : Math.max(0, SEEK_COALESCE_MS - delta);
+    pendingTimerRef.current = setTimeout(flushPendingSeek, waitMs);
+  }, [commitSeek, flushPendingSeek]);
 
-  // 切源、重建或卸载时清理未提交的节流 seek 定时器，避免跨源串扰
+  // 同步订阅 store 的 seekTime：在 Zustand set() 当次调用栈内立即下发 video.currentTime，
+  // 绕过整页 React 重渲染与 useEffect 调度延迟；切源或重建后若存在未消费的 seekTime 也同步补发一次。
   useEffect(() => {
+    handleSeekRequest(usePlayer.getState().seekTime);
+    const unsubscribe = usePlayer.subscribe((state, prevState) => {
+      if (state.seekTime !== prevState.seekTime) {
+        handleSeekRequest(state.seekTime);
+      }
+    });
     return () => {
+      unsubscribe();
       if (pendingTimerRef.current) {
         clearTimeout(pendingTimerRef.current);
         pendingTimerRef.current = null;
       }
       pendingSeekRef.current = null;
     };
-  }, [src, recoveryKey]);
+  }, [src, recoveryKey, handleSeekRequest]);
 
   // 订阅 store 的播放意图：期望播放且无待提交 seek 时同步原生 play()，期望暂停则立即原生 pause()
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     if (playing) {
-      if (pendingTimerRef.current !== null) {
+      if (pendingTimerRef.current !== null || pendingSeekRef.current !== null) {
         return;
       }
       if (video.paused || playRequestId !== lastHandledPlayRequestIdRef.current) {
@@ -545,6 +553,12 @@ const PlayerEngine: React.FC<PlayerEngineProps> = ({
       }}
       onWaiting={() => {
         logger.debug('media buffering');
+      }}
+      onSeeked={() => {
+        // 上一次解码完成后若队列中已有更新的跳转目标，立即接力提交，不再空等兜底超时
+        if (pendingSeekRef.current) {
+          flushPendingSeek();
+        }
       }}
       onPlaying={() => {
         logger.debug('media buffering ended');

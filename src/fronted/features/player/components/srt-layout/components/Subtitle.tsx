@@ -374,9 +374,6 @@ export default function Subtitle() {
             >
                 <SideSentence
                     sentence={item}
-                    onClick={() => {
-                        // handled via drag finalize logic
-                    }}
                     isCurrent={isCurrent}
                     isRepeat={singleRepeat || hoverRepeat || sentenceLoop !== null}
                     isPassThrough={loopPassThrough}
@@ -389,11 +386,13 @@ export default function Subtitle() {
                             }
                             : undefined
                     }
-                    ref={(ref) => {
-                        if (isCurrent) {
-                            updateCurrentRef(ref, listPosition);
-                        }
-                    }}
+                    ref={
+                        isCurrent
+                            ? (ref) => {
+                                updateCurrentRef(ref, listPosition);
+                            }
+                            : undefined
+                    }
                 />
             </div>
         );
