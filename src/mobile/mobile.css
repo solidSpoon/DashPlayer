@@ -1745,6 +1745,7 @@ html[data-page='watch'] .top-guard {
     display: flex;
     align-items: center;
     gap: 8px;
+    pointer-events: auto;
 }
 
 .home-sub {
