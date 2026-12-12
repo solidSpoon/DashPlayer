@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { LocateFixed, Subtitles } from 'lucide-react';
-import { Virtuoso } from 'react-virtuoso';
+import { Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import type { PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
 import { mobileApi } from './api';
@@ -9,20 +8,13 @@ import DictionaryBar from './DictionaryBar';
 import MainSubtitle from './MainSubtitle';
 import PauseMenu from './PauseMenu';
 import SettingsSheet, { getMobilePresetDisplayName } from './SettingsSheet';
-import SubtitleRow from './SubtitleRow';
 import VideoBar from './VideoBar';
 import { t } from './lib';
 import { useWatchPlayer } from './useWatchPlayer';
 
-/**
- * 字幕列表首尾的锚点留白：让首句和末句点击或跟随时也能滚到屏幕偏中固定位置，方便盲点。
- *
- * 必须定义在组件外：Virtuoso 的 components 每次渲染换引用会重挂，滚动会跳。
- */
-const SubtitleAnchorSpacer = () => <div className="subs-anchor-spacer" aria-hidden="true" />;
-
-/** Virtuoso 的自定义组件，空定义一次、全局复用。 */
-const VIRTUOSO_COMPONENTS = { Header: SubtitleAnchorSpacer, Footer: SubtitleAnchorSpacer };
+/** 固定槽位单行高度（px）与行间距（px），与 Android 端保持一致。 */
+const FIXED_SLOT_HEIGHT = 58;
+const FIXED_SLOT_GAP = 6;
 
 /**
  * 播放页主体：视频、字幕列表、底部三键和设置面板。
@@ -49,7 +41,11 @@ const WatchPlayer = ({
     const [transcriptionNotice, setTranscriptionNotice] = React.useState<string | null>(null);
     const [presets, setPresets] = React.useState<PlaybackModePresetDTO[]>([]);
     const [activePresetId, setActivePresetId] = React.useState<string | null>(null);
+    const [replayPulse, setReplayPulse] = React.useState(false);
+    const [sideSlots, setSideSlots] = React.useState(2);
     const autoStartedRef = React.useRef(false);
+    const slotsContainerRef = React.useRef<HTMLDivElement>(null);
+    const pulseTimerRef = React.useRef<number | null>(null);
 
     const isTranscribing = transcription?.status === 'init' || transcription?.status === 'in_progress';
     const effectiveDetail = React.useMemo<MobileWatchDetail>(() => {
@@ -65,15 +61,12 @@ const WatchPlayer = ({
 
     const {
         videoRef,
-        virtuosoRef,
         dictRef,
-        handleScrollerRef,
         currentIndex,
         currentLine,
         currentTranslation,
         showEnglish,
         showTranslation,
-        showFollow,
         videoError,
         paused,
         position,
@@ -88,7 +81,6 @@ const WatchPlayer = ({
         closeSettings,
         toggleEnglish,
         toggleTranslation,
-        followCurrent,
         toggleRepeat,
         toggleAutoPause,
         changeSpeed,
@@ -98,9 +90,6 @@ const WatchPlayer = ({
         seekTo,
         enterFullscreen,
         lookupWord,
-        handleScroll,
-        handleUserScroll,
-        handleRangeChanged,
         handleLoadedMetadata,
         handleTimeUpdate,
         handleSeeking,
@@ -113,6 +102,47 @@ const WatchPlayer = ({
     } = useWatchPlayer(effectiveDetail);
     const navigate = useNavigate();
     const pauseMenuOpen = paused && !videoError;
+
+    // 按容器实际高度自适应对称槽位数（每侧 1~3 个），保证物理坐标完全锁定
+    React.useLayoutEffect(() => {
+        const el = slotsContainerRef.current;
+        if (!el) {
+            return;
+        }
+        const updateSlots = (): void => {
+            const avail = el.clientHeight;
+            if (avail <= 0) {
+                return;
+            }
+            const next = Math.max(1, Math.min(3, Math.floor(((avail - FIXED_SLOT_HEIGHT - 16) / 2) / (FIXED_SLOT_HEIGHT + FIXED_SLOT_GAP))));
+            setSideSlots(next);
+        };
+        updateSlots();
+        const observer = new ResizeObserver(updateSlots);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+
+    React.useEffect(() => {
+        return () => {
+            if (pulseTimerRef.current !== null) {
+                window.clearTimeout(pulseTimerRef.current);
+            }
+        };
+    }, []);
+
+    const handleSlotClick = (targetIdx: number): void => {
+        if (targetIdx === currentIndex) {
+            setReplayPulse(true);
+            if (pulseTimerRef.current !== null) {
+                window.clearTimeout(pulseTimerRef.current);
+            }
+            pulseTimerRef.current = window.setTimeout(() => {
+                setReplayPulse(false);
+            }, 180);
+        }
+        seekLine(targetIdx, true);
+    };
 
     const startTranscription = React.useCallback(async () => {
         setTranscriptionNotice(null);
@@ -357,11 +387,7 @@ const WatchPlayer = ({
                     onWord={lookupWord}
                     onLongPress={openSettings}
                 />
-                <div
-                    className="subs"
-                    onTouchMove={handleUserScroll}
-                    onWheel={handleUserScroll}
-                >
+                <div className="subs fixed-slots-wrap" ref={slotsContainerRef}>
                     {effectiveDetail.subtitles.length === 0 ? (
                         <div className="subs-empty">
                             <div>{t('当前视频暂无字幕', 'No subtitles matched this video.')}</div>
@@ -386,37 +412,32 @@ const WatchPlayer = ({
                             )}
                         </div>
                     ) : (
-                        <Virtuoso
-                            ref={virtuosoRef}
-                            scrollerRef={handleScrollerRef}
-                            style={{ height: '100%' }}
-                            data={effectiveDetail.subtitles}
-                            components={VIRTUOSO_COMPONENTS}
-                            computeItemKey={(index) => index}
-                            fixedItemHeight={62}
-                            increaseViewportBy={300}
-                            minOverscanItemCount={{ top: 4, bottom: 8 }}
-                            onScroll={handleScroll}
-                            rangeChanged={handleRangeChanged}
-                            itemContent={(index, line) => (
-                                <SubtitleRow
-                                    line={line}
-                                    index={index}
-                                    active={index === currentIndex}
-                                    onSeek={seekLine}
-                                />
-                            )}
-                        />
+                        <div className="fixed-slots-col">
+                            {Array.from({ length: sideSlots * 2 + 1 }, (_, i) => {
+                                const offset = i - sideSlots;
+                                const anchorIdx = currentIndex >= 0 && currentIndex < effectiveDetail.subtitles.length
+                                    ? currentIndex
+                                    : 0;
+                                const targetIdx = anchorIdx + offset;
+                                const line = effectiveDetail.subtitles[targetIdx];
+                                const isCenter = offset === 0;
+                                if (!line) {
+                                    return <div key={`empty-${offset}`} className="fixed-slot-empty" aria-hidden="true" />;
+                                }
+                                return (
+                                    <button
+                                        key={`slot-${offset}`}
+                                        type="button"
+                                        className={`fixed-slot${isCenter ? ' center' : ''}${isCenter && replayPulse ? ' pulse' : ''}`}
+                                        onClick={() => handleSlotClick(targetIdx)}
+                                    >
+                                        <span className="fixed-slot-text">{line.en}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     )}
                 </div>
-                {showFollow && (
-                    <div className="follow-btn-wrap follow-btn-no-dock">
-                        <button type="button" className="follow-btn" onClick={followCurrent}>
-                            <LocateFixed size={14} strokeWidth={2.4} aria-hidden />
-                            <span>{t('回到当前播放句', 'Back to current')}</span>
-                        </button>
-                    </div>
-                )}
             </div>
 
             <SettingsSheet

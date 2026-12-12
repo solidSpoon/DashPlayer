@@ -2191,3 +2191,104 @@ html[data-page='watch'] .top-guard {
 .follow-btn-no-dock {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
+
+/* ---------- 手机网页版：固定高度主字幕 + 无滚动固定对称槽位 + 词汇漫游固定视频区 ---------- */
+
+.main-sub {
+    height: 132px;
+    min-height: 132px;
+    max-height: 132px;
+    overflow-y: auto;
+    flex: none;
+    box-sizing: border-box;
+}
+
+.fixed-slots-wrap {
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+}
+
+.fixed-slots-col {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+}
+
+.fixed-slot,
+.fixed-slot-empty {
+    width: 100%;
+    height: 58px;
+    flex: none;
+    box-sizing: border-box;
+}
+
+.fixed-slot {
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    text-align: left;
+    font-size: 14.5px;
+    font-weight: 400;
+    transition: transform 0.14s ease;
+}
+
+.fixed-slot.center {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.fixed-slot.pulse {
+    transform: scale(0.965);
+}
+
+.fixed-slot-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
+}
+
+.wander-video-pinned {
+    flex: none;
+    background: #000000;
+    border-bottom: 1px solid var(--border);
+}
+
+.wander-video-box {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 240px;
+    background: #000000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wander-video-box .wander-video {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: contain;
+}
+
+.wander-sub-line {
+    width: 100%;
+    text-align: left;
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.wander-sub-line.playing {
+    border-color: var(--accent);
+    background: rgba(250, 204, 21, 0.14);
+}

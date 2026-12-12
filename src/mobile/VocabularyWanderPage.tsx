@@ -47,6 +47,7 @@ const VocabularyWanderPage = () => {
     const [error, setError] = React.useState<string | null>(null);
     const [mastering, setMastering] = React.useState(false);
     const [showDefinitions, setShowDefinitions] = React.useState(true);
+    const [activeClipLine, setActiveClipLine] = React.useState<number | null>(null);
 
     const bagRef = React.useRef<string[]>([]);
     const videoRef = React.useRef<HTMLVideoElement>(null);
@@ -157,6 +158,26 @@ const VocabularyWanderPage = () => {
         }
     };
 
+    const handleClipTimeUpdate = (): void => {
+        const video = videoRef.current;
+        if (!video || !currentClip) {
+            return;
+        }
+        const tSec = video.currentTime;
+        const found = currentClip.clipContent.find((line) => tSec >= line.start - 0.05 && tSec <= line.end + 0.08);
+        setActiveClipLine(found ? found.index : null);
+    };
+
+    const handleSeekClipLine = (startSec: number, lineIndex: number): void => {
+        const video = videoRef.current;
+        if (!video) {
+            return;
+        }
+        setActiveClipLine(lineIndex);
+        video.currentTime = Math.max(0, startSec - 0.08);
+        void video.play().catch(() => {});
+    };
+
     const handleVideoClick = (): void => {
         const video = videoRef.current;
         if (!video) {
@@ -208,9 +229,10 @@ const VocabularyWanderPage = () => {
                 </div>
             ) : (
                 <>
-                    <div className="wander-body">
-                        {currentClip && (
-                            <div className="wander-video-wrap">
+                    {/* 视频区固定在顶栏下方，不参与内容区压缩与滚动，避免被字幕和释义挤压遮挡 */}
+                    {currentClip && (
+                        <div className="wander-video-pinned">
+                            <div className="wander-video-box">
                                 {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                                 <video
                                     key={currentClip.key}
@@ -221,36 +243,45 @@ const VocabularyWanderPage = () => {
                                     preload="auto"
                                     src={currentClip.streamUrl}
                                     onClick={handleVideoClick}
+                                    onTimeUpdate={handleClipTimeUpdate}
                                 />
-                                <div className="wander-video-meta">
-                                    <span className="wander-source">{currentClip.videoName}</span>
-                                    {detail && detail.clips.length > 1 && (
-                                        <div className="wander-clip-nav">
-                                            <button
-                                                type="button"
-                                                className="wander-mini-btn"
-                                                disabled={clipIndex <= 0}
-                                                onClick={() => setClipIndex((i) => Math.max(0, i - 1))}
-                                                aria-label={t('上一个片段', 'Previous clip')}
-                                            >
-                                                <ChevronLeft size={16} />
-                                            </button>
-                                            <span>{`${clipIndex + 1} / ${detail.clips.length}`}</span>
-                                            <button
-                                                type="button"
-                                                className="wander-mini-btn"
-                                                disabled={clipIndex >= detail.clips.length - 1}
-                                                onClick={() => setClipIndex((i) => Math.min(detail.clips.length - 1, i + 1))}
-                                                aria-label={t('下一个片段', 'Next clip')}
-                                            >
-                                                <ChevronRight size={16} />
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
                             </div>
-                        )}
+                            <div className="wander-video-meta">
+                                <span className="wander-source">{currentClip.videoName}</span>
+                                {detail && detail.clips.length > 1 && (
+                                    <div className="wander-clip-nav">
+                                        <button
+                                            type="button"
+                                            className="wander-mini-btn"
+                                            disabled={clipIndex <= 0}
+                                            onClick={() => {
+                                                setClipIndex((i) => Math.max(0, i - 1));
+                                                setActiveClipLine(null);
+                                            }}
+                                            aria-label={t('上一个片段', 'Previous clip')}
+                                        >
+                                            <ChevronLeft size={16} />
+                                        </button>
+                                        <span>{`${clipIndex + 1} / ${detail.clips.length}`}</span>
+                                        <button
+                                            type="button"
+                                            className="wander-mini-btn"
+                                            disabled={clipIndex >= detail.clips.length - 1}
+                                            onClick={() => {
+                                                setClipIndex((i) => Math.min(detail.clips.length - 1, i + 1));
+                                                setActiveClipLine(null);
+                                            }}
+                                            aria-label={t('下一个片段', 'Next clip')}
+                                        >
+                                            <ChevronRight size={16} />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
 
+                    <div className="wander-body">
                         <div className="wander-card">
                             <div className="wander-word-row">
                                 <div>
@@ -282,15 +313,20 @@ const VocabularyWanderPage = () => {
 
                         {currentClip && currentClip.clipContent.length > 0 && (
                             <div className="wander-subs">
-                                {currentClip.clipContent.map((line) => (
-                                    <div
-                                        key={line.index}
-                                        className={`wander-sub-line${line.isClip ? ' core' : ''}`}
-                                    >
-                                        <div className="wander-sub-en">{line.en}</div>
-                                        {line.zh && <div className="wander-sub-zh">{line.zh}</div>}
-                                    </div>
-                                ))}
+                                {currentClip.clipContent.map((line) => {
+                                    const isPlayingLine = activeClipLine === line.index;
+                                    return (
+                                        <button
+                                            key={line.index}
+                                            type="button"
+                                            className={`wander-sub-line${line.isClip ? ' core' : ''}${isPlayingLine ? ' playing' : ''}`}
+                                            onClick={() => handleSeekClipLine(line.start, line.index)}
+                                        >
+                                            <div className="wander-sub-en">{line.en}</div>
+                                            {line.zh && <div className="wander-sub-zh">{line.zh}</div>}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
