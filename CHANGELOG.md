@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.30.0](https://github.com/solidSpoon/DashPlayer/compare/v6.29.2...v6.30.0) (2026-12-12)
+
+
+### Features
+
+* **android:** 字幕列表增加固定中心瞄准槽、重播微回弹动效与防打架滚动 ([3dba03f](https://github.com/solidSpoon/DashPlayer/commit/3dba03f63c4e2f0ea3b04278da298a314d8d940a))
+* **android:** 接入远程下载聊天页、动态生成字幕、共享播放模式与播放体验优化 ([d48f4b2](https://github.com/solidSpoon/DashPlayer/commit/d48f4b265f306d41320b6bb8b8569a2f229ccd42))
+* **android:** 调宽全屏中间重播点击区（边缘封顶 160dp）并在浮层展开时指示分区边界 ([2b2859f](https://github.com/solidSpoon/DashPlayer/commit/2b2859f2882d37081ec0ecc73b5403d6a6299e5b))
+* **mobile-web:** 同步全屏分区域点按、滑动手势、双语查词字幕与四向安全区避让 ([a3b70ab](https://github.com/solidSpoon/DashPlayer/commit/a3b70abaf0b0f58f67554c837159e89eb0011cd2))
+* **mobile-web:** 同步固定主字幕与无滚动字幕槽位，修复词汇漫游视频遮挡与字幕点击跳播 ([db3c86d](https://github.com/solidSpoon/DashPlayer/commit/db3c86dd655e7ef4f128386275e2d90068836bc5))
+* **mobile-web:** 同步远程下载聊天页、动态生成字幕、共享播放模式预设与跨端进度同步 ([191463e](https://github.com/solidSpoon/DashPlayer/commit/191463ec8696999f78c1dea0f4cd1f05d14bec01))
+* **mobile-web:** 对齐 Android 端横竖屏布局、词汇漫游主句单句循环与词汇表交互 ([8805883](https://github.com/solidSpoon/DashPlayer/commit/88058834f8b4ccc584719fa56aaceb37804151c2))
+* **mobile-web:** 新增侧边抽屉导航、词汇漫游与词汇表页面 ([e1a1ef3](https://github.com/solidSpoon/DashPlayer/commit/e1a1ef3e090d8bc4ee2a62ed2eae1406c8f72feb))
+* **mobile:** 新增手机端远程下载、字幕生成、共享播放模式预设与跨端进度同步接口 ([d3a2d7c](https://github.com/solidSpoon/DashPlayer/commit/d3a2d7c388bc45d58770e771ca89687cbb251731))
+* **mobile:** 移动端与网页端远程下载、固定字幕槽位、词汇漫游与横竖屏布局对齐 ([90893c8](https://github.com/solidSpoon/DashPlayer/commit/90893c8e7b8a2266afee7a2ceb6116c1382653b6))
+* **mobile:** 移除底部控制坞，统一改为固定行高与定点居中盲点字幕交互 ([441942e](https://github.com/solidSpoon/DashPlayer/commit/441942efd4bcf5241856151f5ca05e89aaccf8a7))
+
+
+### Bug Fixes
+
+* **android:** 按 playWhenReady 控制悬浮浮层，修复重播与切句时闪现暂停菜单 ([43f6531](https://github.com/solidSpoon/DashPlayer/commit/43f653161f1b55aa8f588f06634037594ca6032b))
+* **android:** 淡化中心瞄准槽并改为像素级精确滚距，消除字幕行滚动浮动 ([bb0cacd](https://github.com/solidSpoon/DashPlayer/commit/bb0cacd1755a13260ee93d7103d663e5b57fd265))
+* **android:** 竖屏主字幕区改为固定高度，彻底消除下方字幕槽位上下顶动 ([e750031](https://github.com/solidSpoon/DashPlayer/commit/e75003164d4efdc03389d80e3104a920ae07187c))
+* **mobile-web:** 修复首页左上角侧边抽屉按钮因父级 pointer-events 禁用无法点击 ([01deb95](https://github.com/solidSpoon/DashPlayer/commit/01deb95c7beb7fd6cbb8fa1341672e77b88eccfb))
+
 ## [6.29.2](https://github.com/solidSpoon/DashPlayer/compare/v6.29.1...v6.29.2) (2026-12-12)
 
 
