@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.29.2](https://github.com/solidSpoon/DashPlayer/compare/v6.29.1...v6.29.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **build:** 移除 Windows MSI 背景图 DashPlayer 标题下方的黄色横线 ([6c32700](https://github.com/solidSpoon/DashPlayer/commit/6c32700d06c5d37e47832cf7e23156223671ad29))
+* **build:** 移除 Windows MSI 背景图 DashPlayer 标题下方的黄色横线 ([bc450ba](https://github.com/solidSpoon/DashPlayer/commit/bc450ba4ecde16ae8caf80ca58f7506bad16a999))
+* remove floating sidebar translation hidden chip ([5651780](https://github.com/solidSpoon/DashPlayer/commit/565178059b2f3fe0a38bdd54f5e1a458d91c6c3e))
+* remove floating sidebar translation hidden chip ([c5a2e3a](https://github.com/solidSpoon/DashPlayer/commit/c5a2e3a110ebf4636ac58e63be4f0da531ce84ef))
+
 ## [6.29.1](https://github.com/solidSpoon/DashPlayer/compare/v6.29.0...v6.29.1) (2026-12-12)
 
 
