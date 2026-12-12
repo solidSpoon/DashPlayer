@@ -33,6 +33,34 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      # 发版时向 GitHub Release 正文末尾追加各平台安装包选择指南（不写入 CHANGELOG.md）
+      - name: Append download guide to GitHub Release
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          CURRENT_BODY="$(gh release view "$TAG" --json body -q .body)"
+          GUIDE="$(sed 's/^          //' <<'EOF'
+          ---
+
+          ## 安装包选择指南
+
+          | 平台 | 安装包 | 说明 |
+          |------|--------|------|
+          | **Windows** | `.exe`（推荐） | 双击即装（默认安装到用户目录），支持自动更新，无需管理员权限 |
+          | **Windows** | `.msi` | 可自选安装目录，需管理员权限（**与 `.exe` 二选一安装，请勿同时安装**） |
+          | **macOS** | `arm64` `.dmg` | Apple Silicon（M 系列芯片） |
+          | **macOS** | `x64` `.dmg` | Intel 芯片 |
+          | **Linux** | `.AppImage`（推荐） | 免安装直接运行（需 `chmod +x`），适合全发行版 |
+          | **Linux** | `.deb` / `.rpm` | Debian/Ubuntu 系选 `.deb`；Fedora/RHEL/openSUSE 系选 `.rpm` |
+          | **Android** | `*-android.apk` | Android 移动端伴侣应用 |
+
+          > 详细安装说明与常见问题（如未签名提示处理）见 [README 安装指南](https://github.com/solidSpoon/DashPlayer#安装指南)。
+          EOF
+          )"
+          printf '%s\n\n%s\n' "$CURRENT_BODY" "$GUIDE" | gh release edit "$TAG" --notes-file -
+
   # 发版 PR 合并（release_created 为 true）时，直接调用 release.yml 执行桌面端四平台与 Android 端构建；
   # 构建上下文即本次 push 的 main 提交（发版 PR 的合并结果，与 tag 内容一致）。
   # 安装包按 package.json 版本号自行挂到对应 Release，无需传 tag；
