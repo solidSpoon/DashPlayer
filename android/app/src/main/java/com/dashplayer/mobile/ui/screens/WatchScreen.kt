@@ -483,7 +483,14 @@ fun WatchScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (!playing) {
+                if (playing) {
+                    interactionSeq += 1
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
+                playWhenReady = ready
+                if (!ready) {
                     pausedAtMillis = System.currentTimeMillis()
                     if (!isFullscreen) {
                         controllerVisible = true
@@ -496,10 +503,6 @@ fun WatchScreen(
                     pausedAtMillis = 0L
                     interactionSeq += 1
                 }
-            }
-
-            override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
-                playWhenReady = ready
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -768,7 +771,7 @@ fun WatchScreen(
             resumeAfterGap(pendingGapSentenceIdx, pendingRepeat)
             return
         }
-        if (exoPlayer.isPlaying) {
+        if (exoPlayer.playWhenReady) {
             exoPlayer.pause()
         } else {
             // 若已暂停超过 3 秒，先轻量核对电脑端是否已看过更远/其他位置，再决定是否回退句首并播放
@@ -865,11 +868,13 @@ fun WatchScreen(
                     val currentZh = currentLine?.let {
                         it.zh.ifBlank { translatedMap[currentIndex].orEmpty() }
                     }.orEmpty()
+                    val isEffectivelyPlaying = playWhenReady && playbackState != Player.STATE_ENDED
                     val showOverlay = if (isFullscreen) {
                         controllerVisible || playerError != null
                     } else {
-                        // 非全屏单击即暂停/播放：暂停时立即展示悬浮控制，播放时自动收起保持画面干净
-                        !isPlaying || isScrubbing || playerError != null
+                        // 非全屏单击即暂停/播放：按 playWhenReady 判断真实播放意图，
+                        // 避免点击「重播 / 上一句 / 下一句」触发短暂 seek 缓冲时闪出暂停浮层
+                        !isEffectivelyPlaying || isScrubbing || playerError != null
                     }
                     val displayPosSec = if (isScrubbing) scrubPosSec else currentPosSec
 
@@ -924,7 +929,7 @@ fun WatchScreen(
                             exoPlayer = exoPlayer,
                             title = loaded.title,
                             isAudio = loaded.isAudio,
-                            isPlaying = isPlaying,
+                            isPlaying = isEffectivelyPlaying,
                             isFullscreen = isFullscreen,
                             modeButtonLabel = modeButtonLabel,
                             isModeActive = activeMode.isNonDefault() || gapRemainingSec != null || pendingGapRepeat != null,
@@ -1085,7 +1090,7 @@ fun WatchScreen(
                                             ) {
                                                 WatchControlDock(
                                                     hasSubtitles = activeSubtitles.isNotEmpty(),
-                                                    isPlaying = isPlaying,
+                                                    isPlaying = isEffectivelyPlaying,
                                                     showPlayPause = isTablet,
                                                     onPrev = stepPrev,
                                                     onReplayCurrent = stepReplay,
@@ -1154,7 +1159,7 @@ fun WatchScreen(
                                     ) {
                                         WatchControlDock(
                                             hasSubtitles = activeSubtitles.isNotEmpty(),
-                                            isPlaying = isPlaying,
+                                            isPlaying = isEffectivelyPlaying,
                                             showPlayPause = isTablet,
                                             onPrev = stepPrev,
                                             onReplayCurrent = stepReplay,
