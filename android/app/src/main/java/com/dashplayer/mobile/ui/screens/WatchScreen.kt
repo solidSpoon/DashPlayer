@@ -3,9 +3,12 @@ package com.dashplayer.mobile.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -332,8 +335,23 @@ fun WatchScreen(
         scrollJob = scope.launch {
             isProgrammaticScroll = true
             try {
-                // LazyColumn 顶部 contentPadding 已精确留出 42% 锚点偏移，scrollOffset = 0 即可把目标句固定到屏幕偏中位置
-                listState.animateScrollToItem(index = targetIdx, scrollOffset = 0)
+                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                if (visibleItem != null) {
+                    // 可视区内直接按像素差精确滚动到 offset = 0，消除 animateScrollToItem 的估算漂移
+                    if (visibleItem.offset != 0) {
+                        listState.animateScrollBy(
+                            value = visibleItem.offset.toFloat(),
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    // 动画结束后若仍有 1px 级别残差，直接对齐到 0
+                    val after = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                    if (after != null && after.offset != 0) {
+                        listState.scrollToItem(index = targetIdx, scrollOffset = 0)
+                    }
+                } else {
+                    listState.animateScrollToItem(index = targetIdx, scrollOffset = 0)
+                }
             } finally {
                 isProgrammaticScroll = false
             }
@@ -1964,8 +1982,20 @@ private fun WatchSubtitleList(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val anchorTopPadding = (maxHeight * 0.42f - rowHeight / 2).coerceAtLeast(12.dp)
-        val anchorBottomPadding = (maxHeight * 0.58f - rowHeight / 2).coerceAtLeast(24.dp)
+        val density = LocalDensity.current
+        // 统一按整数像素换算锚点留白，确保瞄准槽与 LazyColumn 的 contentPadding 像素级完全重合
+        val anchorTopPadding = with(density) {
+            ((maxHeight.toPx() * 0.42f) - (rowHeight.toPx() / 2f))
+                .toInt()
+                .coerceAtLeast(12.dp.roundToPx())
+                .toDp()
+        }
+        val anchorBottomPadding = with(density) {
+            ((maxHeight.toPx() * 0.58f) - (rowHeight.toPx() / 2f))
+                .toInt()
+                .coerceAtLeast(24.dp.roundToPx())
+                .toDp()
+        }
 
         if (subtitles.isEmpty()) {
             Box(
@@ -2090,26 +2120,16 @@ private fun WatchSubtitleList(
             }
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
-                // 固定在 42% 锚点处的视觉瞄准槽（不随列表滚动，盲点时提供稳定坐标）
+                // 固定在 42% 锚点处的极轻瞄准槽（低存在感，不抢视线）
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = anchorTopPadding)
                         .height(rowHeight)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.accentSoft.copy(alpha = 0.55f))
-                        .border(1.dp, colors.accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 4.dp)
-                            .width(3.dp)
-                            .height(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent),
-                    )
-                }
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceElevated.copy(alpha = 0.45f))
+                        .border(0.5.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                )
 
                 LazyColumn(
                     state = listState,
@@ -2124,9 +2144,9 @@ private fun WatchSubtitleList(
                                 .fillMaxWidth()
                                 .height(rowHeight)
                                 .then(if (isCurrent) Modifier.scale(replayScale.value) else Modifier)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onLineClick(index) }
-                                .padding(start = 16.dp, end = 12.dp),
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
