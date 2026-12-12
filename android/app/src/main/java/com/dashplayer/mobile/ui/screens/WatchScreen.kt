@@ -1324,6 +1324,7 @@ private fun WatchPlayerBox(
 
     val hThresholdPx = with(density) { 64.dp.toPx() }
     val vThresholdPx = with(density) { 56.dp.toPx() }
+    val maxEdgeZonePx = with(density) { 160.dp.toPx() }
 
     fun resolveDragIntent(delta: Offset): FullscreenDragIntent? {
         val absX = abs(delta.x)
@@ -1341,8 +1342,9 @@ private fun WatchPlayerBox(
 
     val gestureModifier = if (isFullscreen && playerError == null) {
         Modifier
-            .pointerInput(Unit) {
-                // 不配置 onDoubleTap，彻底消除约 300ms 等待延迟，实现小说阅读器般零延迟连续点击切句
+            .pointerInput(maxEdgeZonePx) {
+                // 不配置 onDoubleTap，彻底消除约 300ms 等待延迟，实现小说阅读器般零延迟连续点击切句；
+                // 左右切句边缘宽度取 min(22%, 160dp)，平板大屏下中间重播区更宽更易盲按。
                 detectTapGestures(
                     onTap = { offset ->
                         if (latestShowOverlay) {
@@ -1354,12 +1356,13 @@ private fun WatchPlayerBox(
                             return@detectTapGestures
                         }
                         val width = size.width.toFloat().coerceAtLeast(1f)
+                        val edgeWidth = min(width * 0.22f, maxEdgeZonePx)
                         when {
-                            offset.x < width * 0.30f -> {
+                            offset.x < edgeWidth -> {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 latestOnPrevLine()
                             }
-                            offset.x <= width * 0.70f -> {
+                            offset.x <= width - edgeWidth -> {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 latestOnReplayLine()
                             }
@@ -1514,6 +1517,73 @@ private fun WatchPlayerBox(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // 全屏展开控制浮层（含暂停态）时，轻柔指示左/中/右点击分区边界
+                if (isFullscreen && hasSubtitles) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 62.dp, bottom = 104.dp),
+                    ) {
+                        val edgeDp = minOf(maxWidth * 0.22f, 160.dp)
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(edgeDp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.04f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "‹ 上一句",
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Text(
+                                    text = "轻点中间 · 重播当前句",
+                                    color = Color.White.copy(alpha = 0.48f),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(edgeDp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.04f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "下一句 ›",
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
