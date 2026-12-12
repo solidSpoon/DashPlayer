@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,23 +55,24 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -109,6 +112,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -122,7 +128,12 @@ import com.dashplayer.mobile.data.DashPlayerApi
 import com.dashplayer.mobile.data.SettingsRepository
 import com.dashplayer.mobile.data.model.DictionaryResult
 import com.dashplayer.mobile.data.model.MobileSubtitleLine
+import com.dashplayer.mobile.data.model.MobileVideoTranscriptionStatus
 import com.dashplayer.mobile.data.model.MobileWatchDetail
+import com.dashplayer.mobile.data.model.RemotePlaybackModeConfig
+import com.dashplayer.mobile.data.model.formatSpeedRate
+import com.dashplayer.mobile.data.toFriendlyApiMessage
+import com.dashplayer.mobile.ui.components.PlaybackModeScreen
 import com.dashplayer.mobile.ui.components.ClickableEnglishText
 import com.dashplayer.mobile.ui.components.DictionaryBottomSheet
 import com.dashplayer.mobile.ui.components.KeepScreenOnEffect
@@ -133,6 +144,7 @@ import com.dashplayer.mobile.ui.components.rememberSafeSystemAndCutoutPadding
 import com.dashplayer.mobile.ui.theme.LocalDashColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -162,10 +174,14 @@ fun WatchScreen(
     api: DashPlayerApi,
     settingsRepository: SettingsRepository,
     applicationScope: CoroutineScope,
+    autoStartTranscription: Boolean = false,
+    onConsumeAutoStartTranscription: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val colors = LocalDashColors.current
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isTablet = configuration.smallestScreenWidthDp >= 600
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val prefs by settingsRepository.preferencesFlow.collectAsState(initial = AppPreferences())
@@ -174,6 +190,11 @@ fun WatchScreen(
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var playerError by remember { mutableStateOf<String?>(null) }
+
+    var transcriptionStatus by remember(videoId) { mutableStateOf<MobileVideoTranscriptionStatus?>(null) }
+    var transcriptionBusy by remember(videoId) { mutableStateOf(false) }
+    var transcriptionNotice by remember(videoId) { mutableStateOf<String?>(null) }
+    var transcriptionDialogOpen by remember(videoId) { mutableStateOf(false) }
 
     var currentPosSec by remember { mutableDoubleStateOf(0.0) }
     var durationSec by remember { mutableDoubleStateOf(0.0) }
@@ -204,10 +225,24 @@ fun WatchScreen(
 
     val listState = rememberLazyListState()
     val exoPlayer = remember(context) { ExoPlayer.Builder(context).build() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var pausedAtMillis by remember(videoId) { mutableStateOf(0L) }
 
-    val subtitleIndex = remember(detail) {
-        val subs = detail?.subtitles.orEmpty()
-        SubtitleTimeIndex(subs.map { it.start to it.end })
+    val effectiveSubtitles = remember(detail, transcriptionStatus) {
+        val st = transcriptionStatus
+        val isTranscribing = st?.status == "init" || st?.status == "in_progress"
+        val incremental = st?.incrementalSubtitles.orEmpty()
+        if (isTranscribing && incremental.isNotEmpty()) {
+            // 正在重新生成或首次生成字幕时，优先实时展示最新增量字幕
+            incremental
+        } else {
+            val saved = detail?.subtitles.orEmpty()
+            if (saved.isNotEmpty()) saved else incremental
+        }
+    }
+
+    val subtitleIndex = remember(effectiveSubtitles) {
+        SubtitleTimeIndex(effectiveSubtitles.map { it.start to it.end })
     }
 
     val isCurrentOutOfScreen by remember {
@@ -217,9 +252,17 @@ fun WatchScreen(
         }
     }
 
-    val hasActiveModes = prefs.repeatCurrent ||
-        prefs.autoPause ||
-        prefs.playbackSpeed != 1.0f ||
+    val activeMode = prefs.playbackMode.active
+    val activePreset = remember(prefs.playbackMode) {
+        prefs.playbackMode.presets.find { it.id == activeMode.activePresetId }
+    }
+    var sentencePassIndex by remember(videoId) { mutableIntStateOf(0) }
+    var gapRemainingSec by remember(videoId) { mutableStateOf<Double?>(null) }
+    var pendingGapRepeat by remember(videoId) { mutableStateOf<Boolean?>(null) }
+    var pendingGapSentenceIdx by remember(videoId) { mutableIntStateOf(-1) }
+    var gapCountdownJob by remember(videoId) { mutableStateOf<Job?>(null) }
+
+    val hasActiveModes = activeMode.isNonDefault() ||
         !prefs.showEnglish ||
         !prefs.showTranslation
 
@@ -246,6 +289,30 @@ fun WatchScreen(
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+
+    /**
+     * 拉取电脑端最新进度并在存在明显偏差（>= 3 秒）时同步到本地播放器，避免跨端切换时白看。
+     */
+    suspend fun syncProgressFromServerIfNeeded() {
+        val remotePos = runCatching { api.getVideoProgress(videoId) }.getOrNull() ?: return
+        val localPos = exoPlayer.currentPosition / 1000.0
+        if (kotlin.math.abs(remotePos - localPos) >= 3.0) {
+            seekTargetIndex = null
+            exoPlayer.seekTo((remotePos * 1000).toLong().coerceAtLeast(0L))
+            currentPosSec = remotePos
+        }
+    }
+
+    // 从后台切回前台且处于暂停态时，静默对齐电脑端最新进度
+    DisposableEffect(lifecycleOwner, videoId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && detail != null && !exoPlayer.isPlaying) {
+                scope.launch { syncProgressFromServerIfNeeded() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // 播放中及起播缓冲期间可靠保持屏幕常亮，避免单句循环或看视频时熄屏黑屏
@@ -286,19 +353,122 @@ fun WatchScreen(
                     if (loaded.currentPosition > 0) {
                         exoPlayer.seekTo((loaded.currentPosition * 1000).toLong().coerceAtLeast(0L))
                     }
-                    exoPlayer.playbackParameters = PlaybackParameters(prefs.playbackSpeed)
+                    exoPlayer.playbackParameters = PlaybackParameters(activeMode.speedForPass(0))
                 }
                 .onFailure { loadError = it.message ?: "加载播放详情失败" }
             loading = false
         }
     }
 
-    LaunchedEffect(videoId) {
-        loadMedia()
+    fun refreshSubtitlesOnly() {
+        scope.launch {
+            runCatching { api.getWatchDetail(videoId) }
+                .onSuccess { refreshed ->
+                    detail = detail?.copy(
+                        subtitles = refreshed.subtitles,
+                        subtitleMismatchSuspected = refreshed.subtitleMismatchSuspected,
+                    ) ?: refreshed
+                }
+        }
     }
 
-    LaunchedEffect(prefs.playbackSpeed) {
-        exoPlayer.playbackParameters = PlaybackParameters(prefs.playbackSpeed)
+    fun startTranscription() {
+        if (transcriptionBusy) return
+        scope.launch {
+            transcriptionBusy = true
+            transcriptionNotice = null
+            val posSec = (exoPlayer.currentPosition / 1000.0).takeIf { it > 0.0 }
+            runCatching {
+                api.startVideoTranscription(videoId, posSec)
+            }.onSuccess { result ->
+                if (result.modelMissing) {
+                    transcriptionNotice = result.message ?: "电脑端字幕模型尚未下载"
+                } else if (result.started) {
+                    // 先乐观置为 init，避免后台落库延迟导致轮询未启动
+                    transcriptionStatus = MobileVideoTranscriptionStatus(status = "init")
+                    runCatching { api.getVideoTranscriptionStatus(videoId, posSec) }
+                        .onSuccess { latest ->
+                            if (latest.status == "init" || latest.status == "in_progress" || latest.status == "done") {
+                                transcriptionStatus = latest
+                            }
+                        }
+                }
+            }.onFailure { err ->
+                transcriptionNotice = err.toFriendlyApiMessage("生成字幕", "启动字幕生成失败")
+            }
+            transcriptionBusy = false
+        }
+    }
+
+    fun cancelTranscription() {
+        if (transcriptionBusy) return
+        scope.launch {
+            transcriptionBusy = true
+            runCatching { api.cancelVideoTranscription(videoId) }
+                .onSuccess {
+                    runCatching { api.getVideoTranscriptionStatus(videoId) }
+                        .onSuccess { transcriptionStatus = it }
+                }
+                .onFailure { err ->
+                    transcriptionNotice = err.message ?: "取消字幕生成失败"
+                }
+            transcriptionBusy = false
+        }
+    }
+
+    fun pushPresetsToServer() {
+        applicationScope.launch {
+            runCatching {
+                val snapshot = settingsRepository.getPlaybackPresetsSnapshot()
+                api.savePlaybackModes(RemotePlaybackModeConfig(presets = snapshot, initialized = true))
+            }
+        }
+    }
+
+    LaunchedEffect(videoId) {
+        loadMedia()
+        runCatching { api.getVideoTranscriptionStatus(videoId) }
+            .onSuccess { transcriptionStatus = it }
+        runCatching { api.getPlaybackModes() }
+            .onSuccess { remote ->
+                if (remote.presets.isNotEmpty()) {
+                    settingsRepository.syncPresetsFromServer(remote.presets)
+                }
+            }
+    }
+
+    // 从下载完成卡片点「生成字幕」跳转过来时自动触发一次转录
+    LaunchedEffect(autoStartTranscription, loading, detail, transcriptionStatus) {
+        if (!autoStartTranscription || loading || detail == null) return@LaunchedEffect
+        onConsumeAutoStartTranscription()
+        val currentState = transcriptionStatus?.status
+        val isRunning = currentState == "init" || currentState == "in_progress"
+        if (!isRunning && detail?.subtitles.isNullOrEmpty()) {
+            startTranscription()
+        }
+    }
+
+    // 转录进行中时定时轮询状态与增量字幕，并上报当前播放位置以优先识别附近分片
+    LaunchedEffect(videoId, transcriptionStatus?.status) {
+        val status = transcriptionStatus?.status
+        if (status != "init" && status != "in_progress") return@LaunchedEffect
+        while (true) {
+            delay(1500L)
+            val posSec = (exoPlayer.currentPosition / 1000.0).takeIf { it >= 0.0 }
+            val latest = runCatching { api.getVideoTranscriptionStatus(videoId, posSec) }.getOrNull() ?: continue
+            transcriptionStatus = latest
+            if (latest.status == "done") {
+                refreshSubtitlesOnly()
+                break
+            }
+            if (latest.status != "init" && latest.status != "in_progress") {
+                break
+            }
+        }
+    }
+
+    LaunchedEffect(activeMode, sentencePassIndex) {
+        exoPlayer.playbackParameters = PlaybackParameters(activeMode.speedForPass(sentencePassIndex))
     }
 
     // 播放中 3 秒无操作自动收起控制浮层；暂停或拖动进度条期间保持可见
@@ -314,6 +484,7 @@ fun WatchScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (!playing) {
+                    pausedAtMillis = System.currentTimeMillis()
                     if (!isFullscreen) {
                         controllerVisible = true
                     }
@@ -322,6 +493,7 @@ fun WatchScreen(
                         applicationScope.launch { runCatching { api.saveProgress(videoId, posSec) } }
                     }
                 } else {
+                    pausedAtMillis = 0L
                     interactionSeq += 1
                 }
             }
@@ -359,9 +531,47 @@ fun WatchScreen(
         }
     }
 
-    var lastAutoPausedIndex by remember(videoId) { mutableIntStateOf(-1) }
-    LaunchedEffect(detail, subtitleIndex, prefs.repeatCurrent, prefs.autoPause) {
-        val subtitles = detail?.subtitles.orEmpty()
+    fun clearGapWait() {
+        gapCountdownJob?.cancel()
+        gapCountdownJob = null
+        gapRemainingSec = null
+        pendingGapRepeat = null
+        pendingGapSentenceIdx = -1
+    }
+
+    fun resumeAfterGap(targetIdx: Int, shouldRepeat: Boolean) {
+        clearGapWait()
+        val subs = effectiveSubtitles
+        if (targetIdx !in subs.indices) {
+            exoPlayer.play()
+            return
+        }
+        if (shouldRepeat) {
+            sentencePassIndex += 1
+            seekTargetIndex = targetIdx
+            val seekMs = (max(0.0, subtitleIndex.startOf(targetIdx) - 0.12) * 1000).toLong()
+            exoPlayer.seekTo(seekMs)
+            exoPlayer.play()
+        } else {
+            sentencePassIndex = 0
+            val nextIdx = targetIdx + 1
+            if (activeMode.skipGap && nextIdx in subs.indices) {
+                val nextStart = subtitleIndex.startOf(nextIdx)
+                val posSec = exoPlayer.currentPosition / 1000.0
+                if (nextStart - posSec > 0.6) {
+                    seekTargetIndex = nextIdx
+                    currentIndex = nextIdx
+                    val seekMs = (max(0.0, nextStart - 0.12) * 1000).toLong()
+                    exoPlayer.seekTo(seekMs)
+                }
+            }
+            exoPlayer.play()
+        }
+    }
+
+    var lastHandledPassKey by remember(videoId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(effectiveSubtitles, subtitleIndex, activeMode) {
+        val subtitles = effectiveSubtitles
         var lastReportMillis = System.currentTimeMillis()
         while (isActive) {
             val durMs = exoPlayer.duration
@@ -377,6 +587,8 @@ fun WatchScreen(
 
                 if (resolvedIdx >= 0 && resolvedIdx != currentIndex) {
                     currentIndex = resolvedIdx
+                    sentencePassIndex = 0
+                    lastHandledPassKey = null
                     if (followMode && !isFullscreen) {
                         val visible = listState.layoutInfo.visibleItemsInfo
                         val itemInfo = visible.firstOrNull { it.index == resolvedIdx }
@@ -394,16 +606,78 @@ fun WatchScreen(
                 }
 
                 val targetIdx = if (currentIndex in subtitles.indices) currentIndex else resolvedIdx
-                if (targetIdx in subtitles.indices && exoPlayer.isPlaying && seekTargetIndex == null) {
+                if (
+                    targetIdx in subtitles.indices &&
+                    exoPlayer.isPlaying &&
+                    !isScrubbing &&
+                    seekTargetIndex == null &&
+                    gapRemainingSec == null &&
+                    pendingGapRepeat == null
+                ) {
+                    val lineStart = subtitleIndex.startOf(targetIdx)
                     val lineEnd = subtitleIndex.endOf(targetIdx)
-                    if (posSec >= lineEnd - 0.06) {
-                        if (prefs.repeatCurrent) {
-                            seekTargetIndex = targetIdx
-                            val seekMs = (max(0.0, subtitleIndex.startOf(targetIdx) - 0.15) * 1000).toLong()
-                            exoPlayer.seekTo(seekMs)
-                        } else if (prefs.autoPause && lastAutoPausedIndex != targetIdx) {
-                            lastAutoPausedIndex = targetIdx
-                            exoPlayer.pause()
+                    val passKey = "$targetIdx:$sentencePassIndex"
+
+                    if (posSec >= lineEnd - 0.08 && lastHandledPassKey != passKey) {
+                        val totalPasses = activeMode.totalPasses()
+                        val shouldRepeat = totalPasses == null || (sentencePassIndex + 1 < totalPasses)
+                        val gapMode = activeMode.gap.mode
+
+                        if (shouldRepeat || gapMode != "off") {
+                            lastHandledPassKey = passKey
+                            when (gapMode) {
+                                "off" -> {
+                                    if (shouldRepeat) {
+                                        sentencePassIndex += 1
+                                        seekTargetIndex = targetIdx
+                                        val seekMs = (max(0.0, lineStart - 0.12) * 1000).toLong()
+                                        exoPlayer.seekTo(seekMs)
+                                    }
+                                }
+
+                                "manual" -> {
+                                    exoPlayer.pause()
+                                    pendingGapSentenceIdx = targetIdx
+                                    pendingGapRepeat = shouldRepeat
+                                }
+
+                                "fixed", "dynamic" -> {
+                                    val waitSec = if (gapMode == "fixed") {
+                                        activeMode.gap.seconds.toDouble().coerceIn(0.5, 30.0)
+                                    } else {
+                                        ((lineEnd - lineStart) * activeMode.gap.ratio.toDouble()).coerceIn(0.5, 30.0)
+                                    }
+                                    exoPlayer.pause()
+                                    pendingGapSentenceIdx = targetIdx
+                                    pendingGapRepeat = shouldRepeat
+                                    gapRemainingSec = waitSec
+                                    gapCountdownJob?.cancel()
+                                    gapCountdownJob = scope.launch {
+                                        val endAt = System.currentTimeMillis() + (waitSec * 1000).toLong()
+                                        while (true) {
+                                            val leftMs = endAt - System.currentTimeMillis()
+                                            if (leftMs <= 0L) break
+                                            gapRemainingSec = leftMs / 1000.0
+                                            delay(100L)
+                                        }
+                                        resumeAfterGap(targetIdx, shouldRepeat)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (activeMode.skipGap) {
+                        // 跳过句间空隙：当已播完当前句且距离下一句开始超过 1.2 秒时自动快进
+                        val nextIdx = targetIdx + 1
+                        if (nextIdx in subtitles.indices) {
+                            val nextStart = subtitleIndex.startOf(nextIdx)
+                            if (posSec > lineEnd + 0.15 && nextStart - posSec > 1.2) {
+                                sentencePassIndex = 0
+                                lastHandledPassKey = null
+                                seekTargetIndex = nextIdx
+                                currentIndex = nextIdx
+                                val seekMs = (max(0.0, nextStart - 0.12) * 1000).toLong()
+                                exoPlayer.seekTo(seekMs)
+                            }
                         }
                     }
                 }
@@ -419,8 +693,8 @@ fun WatchScreen(
     }
 
     // 异步按窗口加载译文，不因 currentIndex 变化取消在途请求
-    LaunchedEffect(detail, currentIndex, prefs.showTranslation) {
-        val subs = detail?.subtitles.orEmpty()
+    LaunchedEffect(effectiveSubtitles, currentIndex, prefs.showTranslation) {
+        val subs = effectiveSubtitles
         if (!prefs.showTranslation || subs.isEmpty()) return@LaunchedEffect
         val anchor = currentIndex.coerceAtLeast(0)
         val probeEnd = min(subs.size, anchor + 8)
@@ -472,9 +746,11 @@ fun WatchScreen(
     }
 
     fun seekToLine(index: Int, autoPlay: Boolean = true) {
-        val subs = detail?.subtitles.orEmpty()
+        val subs = effectiveSubtitles
         if (index !in subs.indices) return
-        lastAutoPausedIndex = -1
+        clearGapWait()
+        sentencePassIndex = 0
+        lastHandledPassKey = null
         seekTargetIndex = index
         currentIndex = index
         followMode = true
@@ -486,10 +762,46 @@ fun WatchScreen(
 
     fun togglePlayPause() {
         interactionSeq += 1
+        // 若正处于句末停顿倒计时或手动等待中，点播放立即继续下一遍/下一句
+        val pendingRepeat = pendingGapRepeat
+        if (pendingRepeat != null && pendingGapSentenceIdx >= 0) {
+            resumeAfterGap(pendingGapSentenceIdx, pendingRepeat)
+            return
+        }
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
-            exoPlayer.play()
+            // 若已暂停超过 3 秒，先轻量核对电脑端是否已看过更远/其他位置，再决定是否回退句首并播放
+            val pausedLongEnough = pausedAtMillis > 0L && (System.currentTimeMillis() - pausedAtMillis) >= 3000L
+            if (pausedLongEnough) {
+                scope.launch {
+                    val beforePos = exoPlayer.currentPosition / 1000.0
+                    syncProgressFromServerIfNeeded()
+                    val afterPos = exoPlayer.currentPosition / 1000.0
+                    val jumpedByRemote = kotlin.math.abs(afterPos - beforePos) >= 3.0
+                    if (!jumpedByRemote && activeMode.rewindOnResume && currentIndex in effectiveSubtitles.indices) {
+                        val lineStart = subtitleIndex.startOf(currentIndex)
+                        val lineEnd = subtitleIndex.endOf(currentIndex)
+                        if (afterPos > lineStart + 0.35 && afterPos < lineEnd - 0.12) {
+                            seekTargetIndex = currentIndex
+                            exoPlayer.seekTo((max(0.0, lineStart - 0.12) * 1000).toLong())
+                        }
+                    }
+                    exoPlayer.play()
+                }
+            } else {
+                // 暂停后回退句首
+                if (activeMode.rewindOnResume && currentIndex in effectiveSubtitles.indices) {
+                    val posSec = exoPlayer.currentPosition / 1000.0
+                    val lineStart = subtitleIndex.startOf(currentIndex)
+                    val lineEnd = subtitleIndex.endOf(currentIndex)
+                    if (posSec > lineStart + 0.35 && posSec < lineEnd - 0.12) {
+                        seekTargetIndex = currentIndex
+                        exoPlayer.seekTo((max(0.0, lineStart - 0.12) * 1000).toLong())
+                    }
+                }
+                exoPlayer.play()
+            }
         }
     }
 
@@ -547,32 +859,63 @@ fun WatchScreen(
 
                 detail != null -> {
                     val loaded = detail!!
-                    val maxIdx = (loaded.subtitles.size - 1).coerceAtLeast(0)
-                    val currentLine = loaded.subtitles.getOrNull(currentIndex)
+                    val activeSubtitles = effectiveSubtitles
+                    val maxIdx = (activeSubtitles.size - 1).coerceAtLeast(0)
+                    val currentLine = activeSubtitles.getOrNull(currentIndex)
                     val currentZh = currentLine?.let {
                         it.zh.ifBlank { translatedMap[currentIndex].orEmpty() }
                     }.orEmpty()
                     val showOverlay = if (isFullscreen) {
                         controllerVisible || playerError != null
                     } else {
-                        !isPlaying || controllerVisible || playerError != null
+                        // 非全屏单击即暂停/播放：暂停时立即展示悬浮控制，播放时自动收起保持画面干净
+                        !isPlaying || isScrubbing || playerError != null
                     }
                     val displayPosSec = if (isScrubbing) scrubPosSec else currentPosSec
 
+                    val modeButtonLabel = remember(activeMode, activePreset, sentencePassIndex, gapRemainingSec, pendingGapRepeat) {
+                        when {
+                            gapRemainingSec != null -> {
+                                val sec = String.format(java.util.Locale.US, "%.1f", gapRemainingSec!!)
+                                "留白 ${sec}s"
+                            }
+                            pendingGapRepeat != null -> "句末暂停"
+                            activeMode.isNonDefault() -> {
+                                val name = activePreset?.displayName() ?: "自定义"
+                                val total = activeMode.totalPasses()
+                                when {
+                                    total == null -> "$name · 循环"
+                                    total > 1 -> "$name ${sentencePassIndex + 1}/$total"
+                                    else -> name
+                                }
+                            }
+                            else -> "常规"
+                        }
+                    }
+
                     val stepPrev: () -> Unit = {
-                        if (loaded.subtitles.isNotEmpty()) {
+                        if (activeSubtitles.isNotEmpty()) {
                             seekToLine(max(0, currentIndex - 1))
                         }
                     }
                     val stepReplay: () -> Unit = {
-                        if (loaded.subtitles.isNotEmpty()) {
-                            val target = if (currentIndex in loaded.subtitles.indices) currentIndex else 0
+                        if (activeSubtitles.isNotEmpty()) {
+                            val target = if (currentIndex in activeSubtitles.indices) currentIndex else 0
                             seekToLine(target)
                         }
                     }
                     val stepNext: () -> Unit = {
-                        if (loaded.subtitles.isNotEmpty()) {
+                        if (activeSubtitles.isNotEmpty()) {
                             seekToLine((currentIndex + 1).coerceAtMost(maxIdx))
+                        }
+                    }
+
+                    val transcriptionBadgeText = remember(transcriptionStatus) {
+                        val st = transcriptionStatus ?: return@remember null
+                        when (st.status) {
+                            "init" -> "排队中"
+                            "in_progress" -> st.progress?.let { "$it%" } ?: "生成中"
+                            else -> null
                         }
                     }
 
@@ -583,7 +926,10 @@ fun WatchScreen(
                             isAudio = loaded.isAudio,
                             isPlaying = isPlaying,
                             isFullscreen = isFullscreen,
-                            hasActiveModes = hasActiveModes,
+                            modeButtonLabel = modeButtonLabel,
+                            isModeActive = activeMode.isNonDefault() || gapRemainingSec != null || pendingGapRepeat != null,
+                            transcriptionBadgeText = transcriptionBadgeText,
+                            onTranscriptionBadgeClick = { transcriptionDialogOpen = true },
                             currentPosSec = displayPosSec,
                             durationSec = durationSec,
                             showOverlay = showOverlay,
@@ -593,7 +939,7 @@ fun WatchScreen(
                             currentTranslation = currentZh,
                             showEnglish = prefs.showEnglish,
                             showTranslation = prefs.showTranslation,
-                            hasSubtitles = loaded.subtitles.isNotEmpty(),
+                            hasSubtitles = activeSubtitles.isNotEmpty(),
                             modifier = playerModifier,
                             onShowOverlay = {
                                 controllerVisible = true
@@ -688,7 +1034,6 @@ fun WatchScreen(
                                                 translation = currentZh,
                                                 showEnglish = prefs.showEnglish,
                                                 showTranslation = prefs.showTranslation,
-                                                hasActiveModes = hasActiveModes,
                                                 showDivider = false,
                                                 fillSpace = true,
                                                 onWordClick = { openDictionary(it) },
@@ -713,12 +1058,17 @@ fun WatchScreen(
                                                     .padding(horizontal = 10.dp),
                                             ) {
                                                 WatchSubtitleList(
-                                                    subtitles = loaded.subtitles,
+                                                    subtitles = activeSubtitles,
                                                     currentIndex = currentIndex,
                                                     showFollowButton = isCurrentOutOfScreen,
                                                     listState = listState,
                                                     bottomPadding = 12.dp,
                                                     followButtonBottomPadding = 12.dp,
+                                                    transcriptionStatus = transcriptionStatus,
+                                                    transcriptionBusy = transcriptionBusy,
+                                                    transcriptionNotice = transcriptionNotice,
+                                                    onStartTranscription = { startTranscription() },
+                                                    onCancelTranscription = { cancelTranscription() },
                                                     onLineClick = { seekToLine(it) },
                                                     onFollowClick = {
                                                         followMode = true
@@ -734,8 +1084,9 @@ fun WatchScreen(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 WatchControlDock(
-                                                    hasSubtitles = loaded.subtitles.isNotEmpty(),
+                                                    hasSubtitles = activeSubtitles.isNotEmpty(),
                                                     isPlaying = isPlaying,
+                                                    showPlayPause = isTablet,
                                                     onPrev = stepPrev,
                                                     onReplayCurrent = stepReplay,
                                                     onNext = stepNext,
@@ -762,7 +1113,6 @@ fun WatchScreen(
                                             translation = currentZh,
                                             showEnglish = prefs.showEnglish,
                                             showTranslation = prefs.showTranslation,
-                                            hasActiveModes = hasActiveModes,
                                             showDivider = true,
                                             fillSpace = false,
                                             onWordClick = { openDictionary(it) },
@@ -776,12 +1126,17 @@ fun WatchScreen(
                                                 .padding(horizontal = 14.dp),
                                         ) {
                                             WatchSubtitleList(
-                                                subtitles = loaded.subtitles,
+                                                subtitles = activeSubtitles,
                                                 currentIndex = currentIndex,
                                                 showFollowButton = isCurrentOutOfScreen,
                                                 listState = listState,
                                                 bottomPadding = 110.dp,
                                                 followButtonBottomPadding = 104.dp,
+                                                transcriptionStatus = transcriptionStatus,
+                                                transcriptionBusy = transcriptionBusy,
+                                                transcriptionNotice = transcriptionNotice,
+                                                onStartTranscription = { startTranscription() },
+                                                onCancelTranscription = { cancelTranscription() },
                                                 onLineClick = { seekToLine(it) },
                                                 onFollowClick = {
                                                     followMode = true
@@ -798,8 +1153,9 @@ fun WatchScreen(
                                             .padding(horizontal = 16.dp, vertical = 14.dp),
                                     ) {
                                         WatchControlDock(
-                                            hasSubtitles = loaded.subtitles.isNotEmpty(),
+                                            hasSubtitles = activeSubtitles.isNotEmpty(),
                                             isPlaying = isPlaying,
+                                            showPlayPause = isTablet,
                                             onPrev = stepPrev,
                                             onReplayCurrent = stepReplay,
                                             onNext = stepNext,
@@ -848,14 +1204,48 @@ fun WatchScreen(
     }
 
     if (settingsSheetOpen) {
-        WatchSettingsBottomSheet(
+        val isTranscribing = transcriptionStatus?.status == "init" || transcriptionStatus?.status == "in_progress"
+        PlaybackModeScreen(
             prefs = prefs,
+            safeArea = safeArea,
+            isTranscribing = isTranscribing,
+            transcriptionBusy = transcriptionBusy,
+            hasSubtitles = effectiveSubtitles.isNotEmpty(),
             onDismiss = { settingsSheetOpen = false },
-            onToggleRepeat = {
-                scope.launch { settingsRepository.setRepeatCurrent(!prefs.repeatCurrent) }
+            onSelectPreset = { presetId ->
+                clearGapWait()
+                sentencePassIndex = 0
+                lastHandledPassKey = null
+                scope.launch { settingsRepository.selectPlaybackPreset(presetId) }
             },
-            onToggleAutoPause = {
-                scope.launch { settingsRepository.setAutoPause(!prefs.autoPause) }
+            onUpdateActiveMode = { transform ->
+                clearGapWait()
+                lastHandledPassKey = null
+                scope.launch { settingsRepository.updateActivePlaybackMode(transform) }
+            },
+            onUpdateCurrentPreset = { presetId ->
+                scope.launch {
+                    settingsRepository.updatePresetFromActive(presetId)
+                    pushPresetsToServer()
+                }
+            },
+            onSaveAsNewPreset = { name ->
+                scope.launch {
+                    settingsRepository.saveActiveAsNewPreset(name)
+                    pushPresetsToServer()
+                }
+            },
+            onDeletePreset = { presetId ->
+                scope.launch {
+                    settingsRepository.deletePlaybackPreset(presetId)
+                    pushPresetsToServer()
+                }
+            },
+            onRestoreBuiltinPresets = {
+                scope.launch {
+                    settingsRepository.restoreBuiltinPlaybackPresets()
+                    pushPresetsToServer()
+                }
             },
             onToggleEnglish = {
                 scope.launch { settingsRepository.setShowEnglish(!prefs.showEnglish) }
@@ -863,11 +1253,90 @@ fun WatchScreen(
             onToggleTranslation = {
                 scope.launch { settingsRepository.setShowTranslation(!prefs.showTranslation) }
             },
-            onSelectSpeed = { rate ->
-                scope.launch { settingsRepository.setPlaybackSpeed(rate) }
-            },
             onToggleDarkTheme = {
                 scope.launch { settingsRepository.setDarkTheme(!prefs.darkTheme) }
+            },
+            onStartTranscription = {
+                settingsSheetOpen = false
+                startTranscription()
+            },
+            onCancelTranscription = {
+                settingsSheetOpen = false
+                cancelTranscription()
+            },
+        )
+    }
+
+    if (transcriptionDialogOpen) {
+        val st = transcriptionStatus
+        val isTranscribing = st?.status == "init" || st?.status == "in_progress"
+        AlertDialog(
+            onDismissRequest = { transcriptionDialogOpen = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.text,
+            title = { Text("电脑端字幕生成", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = transcriptionPhaseText(st),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text,
+                    )
+                    if (isTranscribing) {
+                        val progress = st?.progress
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { (progress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = colors.accent,
+                                trackColor = colors.border,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = colors.accent,
+                                trackColor = colors.border,
+                            )
+                        }
+                    }
+                    if (!st?.message.isNullOrBlank()) {
+                        Text(
+                            text = st?.message.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                        )
+                    }
+                    Text(
+                        text = "电脑端会优先识别你当前播放位置附近的字幕，并在识别出分片后自动实时加载。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                    )
+                }
+            },
+            confirmButton = {
+                if (isTranscribing) {
+                    TextButton(
+                        onClick = {
+                            transcriptionDialogOpen = false
+                            cancelTranscription()
+                        },
+                        enabled = !transcriptionBusy,
+                    ) {
+                        Text("取消生成", color = Color(0xFFEF4444), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { transcriptionDialogOpen = false }) {
+                    Text("关闭", color = colors.muted)
+                }
             },
         )
     }
@@ -897,7 +1366,10 @@ private fun WatchPlayerBox(
     isAudio: Boolean,
     isPlaying: Boolean,
     isFullscreen: Boolean,
-    hasActiveModes: Boolean,
+    modeButtonLabel: String,
+    isModeActive: Boolean,
+    transcriptionBadgeText: String?,
+    onTranscriptionBadgeClick: () -> Unit,
     currentPosSec: Double,
     durationSec: Double,
     showOverlay: Boolean,
@@ -1036,7 +1508,7 @@ private fun WatchPlayerBox(
         Modifier.clickable(
             interactionSource = tapInteraction,
             indication = null,
-            onClick = onToggleOverlay,
+            onClick = onTogglePlay,
         )
     }
 
@@ -1169,31 +1641,60 @@ private fun WatchPlayerBox(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Box {
-                        IconButton(
-                            onClick = onOpenSettings,
+                    if (!transcriptionBadgeText.isNullOrBlank()) {
+                        Row(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f)),
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(1.dp, colors.accent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onTranscriptionBadgeClick)
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(
-                                Icons.Rounded.Settings,
-                                contentDescription = "播放设置",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp),
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.8.dp,
+                                color = colors.accent,
+                            )
+                            Text(
+                                text = transcriptionBadgeText,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
                             )
                         }
-                        if (hasActiveModes) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accent),
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .border(
+                                1.dp,
+                                if (isModeActive) colors.accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.32f),
+                                RoundedCornerShape(999.dp),
                             )
-                        }
+                            .clickable(onClick = onOpenSettings)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = "播放模式与设置",
+                            tint = if (isModeActive) colors.accent else Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = modeButtonLabel,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -1383,7 +1884,7 @@ private fun WatchPlayerBox(
 }
 
 /**
- * 主字幕区：聚焦展示当前句大号英文（支持点词查词）与中文译文，右上角提供零占高设置入口。
+ * 主字幕区：聚焦展示当前句大号英文（支持点词查词）与中文译文。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1392,7 +1893,6 @@ private fun MainSubtitleSection(
     translation: String,
     showEnglish: Boolean,
     showTranslation: Boolean,
-    hasActiveModes: Boolean,
     showDivider: Boolean,
     fillSpace: Boolean,
     onWordClick: (String) -> Unit,
@@ -1413,13 +1913,13 @@ private fun MainSubtitleSection(
                 .fillMaxWidth()
                 .then(if (fillSpace) Modifier.fillMaxSize() else Modifier.heightIn(min = 102.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 44.dp, top = 16.dp, bottom = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             if (line == null) {
                 Text(
-                    text = "播放视频即可同步当前句字幕（长按或点右上角图标调整模式）",
+                    text = "播放视频即可同步当前句字幕（长按可打开播放设置）",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.muted,
                     textAlign = TextAlign.Center,
@@ -1454,34 +1954,6 @@ private fun MainSubtitleSection(
                 }
             }
         }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 6.dp, end = 6.dp),
-        ) {
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "播放模式与设置",
-                    tint = if (hasActiveModes) colors.accent else colors.muted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            if (hasActiveModes) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent),
-                )
-            }
-        }
     }
     if (showDivider) {
         HorizontalDivider(color = colors.border)
@@ -1489,13 +1961,15 @@ private fun MainSubtitleSection(
 }
 
 /**
- * 底部控制坞（惯用右手排布）：从左到右依次为「播放/暂停 · 上一句 · 重播当前句 · 下一句」，
- * 把最高频的切句与重播放在右手自然握持区。
+ * 底部控制坞：
+ * - 手机尺寸展示「上一句 · 重播当前句 · 下一句」三键，重播居中更顺手；
+ * - 平板尺寸展示「播放/暂停 · 上一句 · 重播当前句 · 下一句」四键，把高频复读区放在右手自然握持区。
  */
 @Composable
 private fun WatchControlDock(
     hasSubtitles: Boolean,
     isPlaying: Boolean,
+    showPlayPause: Boolean,
     onPrev: () -> Unit,
     onReplayCurrent: () -> Unit,
     onNext: () -> Unit,
@@ -1524,19 +1998,21 @@ private fun WatchControlDock(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DockActionItem(
-            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            label = if (isPlaying) "暂停" else "播放",
-            enabled = true,
-            shape = buttonShape,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onTogglePlay()
-            },
-        )
+        if (showPlayPause) {
+            DockActionItem(
+                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                label = if (isPlaying) "暂停" else "播放",
+                enabled = true,
+                shape = buttonShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onTogglePlay()
+                },
+            )
+        }
 
         DockActionItem(
             icon = Icons.Rounded.SkipPrevious,
@@ -1554,7 +2030,7 @@ private fun WatchControlDock(
 
         Column(
             modifier = Modifier
-                .weight(1.25f)
+                .weight(if (showPlayPause) 1.25f else 1.3f)
                 .fillMaxHeight()
                 .clip(buttonShape)
                 .background(if (hasSubtitles) colors.accent else colors.surfaceElevated)
@@ -1636,6 +2112,8 @@ private fun DockActionItem(
 
 /**
  * 紧凑字幕跳转列表（点击整行跳句并居偏中上位置，查词在主字幕区完成）。
+ *
+ * 无字幕或正在后台生成字幕时，直接在列表区提供生成字幕入口与进度提示。
  */
 @Composable
 private fun WatchSubtitleList(
@@ -1645,39 +2123,174 @@ private fun WatchSubtitleList(
     listState: LazyListState,
     bottomPadding: Dp,
     followButtonBottomPadding: Dp,
+    transcriptionStatus: MobileVideoTranscriptionStatus?,
+    transcriptionBusy: Boolean,
+    transcriptionNotice: String?,
+    onStartTranscription: () -> Unit,
+    onCancelTranscription: () -> Unit,
     onLineClick: (Int) -> Unit,
     onFollowClick: () -> Unit,
 ) {
     val colors = LocalDashColors.current
+    val isTranscribing = transcriptionStatus?.status == "init" || transcriptionStatus?.status == "in_progress"
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (subtitles.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("当前视频暂无字幕", color = colors.muted)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = bottomPadding / 2),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (isTranscribing) {
+                        val phaseText = transcriptionPhaseText(transcriptionStatus)
+                        Text(
+                            text = phaseText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.text,
+                            textAlign = TextAlign.Center,
+                        )
+                        val progress = transcriptionStatus?.progress
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { (progress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = colors.accent,
+                                trackColor = colors.border,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = colors.accent,
+                                trackColor = colors.border,
+                            )
+                        }
+                        if (!transcriptionStatus?.message.isNullOrBlank()) {
+                            Text(
+                                text = transcriptionStatus?.message.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCancelTranscription,
+                            enabled = !transcriptionBusy,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = colors.text,
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("取消生成", color = colors.text)
+                        }
+                    } else {
+                        Text(
+                            text = "当前视频暂无字幕",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        val errorText = transcriptionNotice
+                            ?: transcriptionStatus?.takeIf { it.status == "failed" }?.error
+                        if (!errorText.isNullOrBlank()) {
+                            Text(
+                                text = errorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                            )
+                        } else {
+                            Text(
+                                text = "可以让电脑端自动识别语音并生成英文字幕",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Button(
+                            onClick = onStartTranscription,
+                            enabled = !transcriptionBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = if (colors.isDark) Color(0xFF141103) else Color.White,
+                            ),
+                        ) {
+                            if (transcriptionBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (colors.isDark) Color(0xFF141103) else Color.White,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("正在启动...")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Subtitles,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (transcriptionStatus?.status == "failed") "重试生成字幕" else "生成字幕",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                itemsIndexed(subtitles) { index, line ->
-                    val isCurrent = index == currentIndex
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isCurrent) colors.accentSoft else Color.Transparent)
-                            .clickable { onLineClick(index) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            text = line.en,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = if (isCurrent) colors.accent else colors.muted,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                lineHeight = 21.sp,
-                            ),
-                        )
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isTranscribing) {
+                    // 字幕生成进度已收进右上角设置旁胶囊，这里不再额外占一行
+                }
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(subtitles) { index, line ->
+                        val isCurrent = index == currentIndex
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isCurrent) colors.accentSoft else Color.Transparent)
+                                .clickable { onLineClick(index) }
+                                .padding(horizontal = 12.dp, vertical = 13.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = line.en,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = if (isCurrent) colors.accent else colors.muted,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    lineHeight = 22.sp,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -1715,90 +2328,21 @@ private fun WatchSubtitleList(
 }
 
 /**
- * 播放设置底部弹窗：统一收纳单句循环、句末自动暂停、中英显示与倍速调节。
+ * 将后端字幕生成状态与阶段转换为友好的中文进度说明。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun WatchSettingsBottomSheet(
-    prefs: AppPreferences,
-    onDismiss: () -> Unit,
-    onToggleRepeat: () -> Unit,
-    onToggleAutoPause: () -> Unit,
-    onToggleEnglish: () -> Unit,
-    onToggleTranslation: () -> Unit,
-    onSelectSpeed: (Float) -> Unit,
-    onToggleDarkTheme: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        contentColor = colors.text,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 30.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                text = "播放模式与设置",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.text,
-            )
-
-            Text(
-                text = "播放倍速",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SPEED_OPTIONS.forEach { rate ->
-                    FilterChip(
-                        selected = prefs.playbackSpeed == rate,
-                        onClick = { onSelectSpeed(rate) },
-                        label = { Text("${rate}x") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = colors.accentSoft,
-                            selectedLabelColor = colors.accent,
-                        ),
-                    )
-                }
-            }
-
-            HorizontalDivider(color = colors.border)
-
-            SettingSwitchRow("单句循环", "播完当前句自动跳回本句重播", prefs.repeatCurrent, onToggleRepeat)
-            SettingSwitchRow("句末自动暂停", "每句结束时自动暂停等待跟读", prefs.autoPause, onToggleAutoPause)
-            SettingSwitchRow("显示英文字幕", "在主字幕区显示英文原文", prefs.showEnglish, onToggleEnglish)
-            SettingSwitchRow("显示中文译文", "在主字幕区显示中文翻译", prefs.showTranslation, onToggleTranslation)
-            SettingSwitchRow("深色外观", "关闭后切换为暖白浅色主题", prefs.darkTheme, onToggleDarkTheme)
-        }
+private fun transcriptionPhaseText(status: MobileVideoTranscriptionStatus?): String {
+    if (status == null) return "正在准备生成字幕..."
+    if (status.status == "init") return "正在排队等待生成字幕..."
+    val pctText = status.progress?.let { " $it%" }.orEmpty()
+    val chunkText = if (status.currentChunk != null && status.totalChunks != null && status.totalChunks > 0) {
+        "（${status.currentChunk}/${status.totalChunks}）"
+    } else {
+        ""
     }
-}
-
-@Composable
-private fun SettingSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onCheckedChange),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge, color = colors.text)
-            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = colors.muted)
-        }
-        Switch(checked = checked, onCheckedChange = { onCheckedChange() })
+    return when (status.phase) {
+        "preparing" -> "正在预处理音频..."
+        "generating" -> "字幕生成中$pctText$chunkText"
+        "finishing" -> "正在整理并保存字幕..."
+        else -> "字幕生成中$pctText"
     }
 }

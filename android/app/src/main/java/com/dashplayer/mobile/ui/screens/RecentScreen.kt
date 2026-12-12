@@ -130,80 +130,34 @@ fun RecentScreen(
             .fillMaxSize()
             .background(colors.bg),
     ) {
-        // 统一顶栏：左侧折叠菜单按钮 + 标题，右侧快捷操作
+        // 统一顶栏：左侧菜单按钮 + 标题（外观切换在抽屉内，列表支持下拉刷新，保持顶部清爽）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                IconButton(
-                    onClick = onOpenDrawer,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Menu,
-                        contentDescription = "打开菜单",
-                        tint = colors.text,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column {
-                    Text(
-                        text = "最近学习",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.text,
-                        letterSpacing = (-0.4).sp,
-                    )
-                    if (items.isNotEmpty()) {
-                        Text(
-                            text = "${items.size} 条播放记录",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted,
-                        )
-                    }
-                }
+            IconButton(onClick = onOpenDrawer) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = "打开菜单",
+                    tint = colors.text,
+                )
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(
-                    onClick = onToggleTheme,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, CircleShape),
-                ) {
-                    Icon(
-                        imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = "切换外观主题",
-                        tint = colors.text,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { loadRecent() },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "刷新",
-                        tint = colors.text,
-                        modifier = Modifier.size(19.dp),
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "最近学习",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.text,
+                    letterSpacing = (-0.4).sp,
+                )
+                if (items.isNotEmpty()) {
+                    Text(
+                        text = "${items.size} 条播放记录",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
                     )
                 }
             }
