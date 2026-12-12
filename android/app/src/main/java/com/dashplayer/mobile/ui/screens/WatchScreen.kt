@@ -2059,15 +2059,6 @@ private fun WatchSubtitleList(
                                 .height(rowHeight)
                                 .then(if (isCenter) Modifier.scale(replayScale.value) else Modifier)
                                 .clip(RoundedCornerShape(10.dp))
-                                .then(
-                                    if (isCenter) {
-                                        Modifier
-                                            .background(colors.surfaceElevated.copy(alpha = 0.55f))
-                                            .border(0.5.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                                    } else {
-                                        Modifier
-                                    },
-                                )
                                 .clickable { onLineClick(targetIdx) }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -2077,7 +2068,7 @@ private fun WatchSubtitleList(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isCenter) colors.accent else colors.muted,
+                                    color = if (isCenter) colors.text else colors.muted,
                                     fontWeight = if (isCenter) FontWeight.SemiBold else FontWeight.Normal,
                                     lineHeight = 20.sp,
                                 ),
