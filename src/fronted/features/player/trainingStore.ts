@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist, subscribeWithSelector } from 'zustand/middleware';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
+import { playerApi } from '@/fronted/features/player/playerApi';
+import { parsePlaybackModeConfig } from '@/common/contracts/playback-mode';
 
 /**
  * 句末停顿（复读间隔 / 跟读留白 / 手动继续）模式。
@@ -371,3 +373,77 @@ export function useTrainingMode<T>(
 ): T {
   return useStoreWithEqualityFn(useTrainingModeStore, selector, equalityFn);
 }
+
+let isHydratingFromBackend = false;
+let backendSyncInitialized = false;
+
+/**
+ * 将当前播放模式预设同步保存到电脑端后端 JSON 配置文件，供桌面端与手机端共用。
+ */
+function persistPresetsToBackend(presets: TrainingPreset[]): void {
+  if (isHydratingFromBackend || typeof window === 'undefined' || !('electron' in window)) {
+    return;
+  }
+  void playerApi.savePlaybackModeConfig({ presets }).catch(() => {
+    // 非 Electron 测试环境或尚未初始化时静默忽略
+  });
+}
+
+/**
+ * 启动时从后端 JSON 加载共享播放模式预设；若后端尚未初始化，则把桌面端既有预设迁移落盘。
+ */
+function initBackendPresetSync(): void {
+  if (backendSyncInitialized || typeof window === 'undefined' || !('electron' in window)) {
+    return;
+  }
+  backendSyncInitialized = true;
+
+  void playerApi.getPlaybackModeConfig().then((snapshot) => {
+    if (snapshot.initialized && Array.isArray(snapshot.presets) && snapshot.presets.length > 0) {
+      isHydratingFromBackend = true;
+      useTrainingModeStore.setState({ presets: snapshot.presets });
+      isHydratingFromBackend = false;
+    } else {
+      const currentPresets = useTrainingModeStore.getState().presets;
+      persistPresetsToBackend(currentPresets);
+    }
+  }).catch(() => {
+    // 忽略测试环境异常
+  });
+
+  useTrainingModeStore.subscribe(
+    (state) => state.presets,
+    (presets) => {
+      persistPresetsToBackend(presets);
+    }
+  );
+}
+
+/**
+ * 接收后端推送的最新播放模式预设 JSON（例如手机端新增或编辑预设后即时同步到桌面端）。
+ *
+ * @param raw 后端下发的序列化预设 JSON。
+ */
+export function applyRemotePlaybackPresetsJson(raw: string): void {
+  if (!raw || raw.trim() === '') {
+    return;
+  }
+  try {
+    const snapshot = parsePlaybackModeConfig(raw);
+    if (snapshot.presets.length === 0) {
+      return;
+    }
+    const currentJson = JSON.stringify(useTrainingModeStore.getState().presets);
+    const nextJson = JSON.stringify(snapshot.presets);
+    if (currentJson === nextJson) {
+      return;
+    }
+    isHydratingFromBackend = true;
+    useTrainingModeStore.setState({ presets: snapshot.presets });
+    isHydratingFromBackend = false;
+  } catch {
+    // 忽略非法推送，保持当前内存预设不受影响
+  }
+}
+
+initBackendPresetSync();

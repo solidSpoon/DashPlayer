@@ -1,5 +1,6 @@
 package com.dashplayer.mobile
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.dashplayer.mobile.data.AppPreferences
 import com.dashplayer.mobile.ui.components.SafeAreaPadding
 import com.dashplayer.mobile.ui.components.rememberSafeSystemAndCutoutPadding
+import com.dashplayer.mobile.ui.screens.DownloadScreen
 import com.dashplayer.mobile.ui.screens.RecentScreen
 import com.dashplayer.mobile.ui.screens.SettingsScreen
 import com.dashplayer.mobile.ui.screens.VocabularyListScreen
@@ -75,17 +78,37 @@ import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     RECENT("最近学习", Icons.Rounded.PlayCircle),
+    DOWNLOAD("下载视频", Icons.Rounded.Download),
     WANDER("词汇漫游", Icons.Rounded.Shuffle),
     VOCABULARY("词汇表", Icons.AutoMirrored.Rounded.FormatListBulleted),
     SETTINGS("连接与设置", Icons.Rounded.Settings),
 }
 
 /**
+ * 从系统分享 Intent 中提取链接文本。
+ *
+ * 常见视频平台分享文案会包含标题与网址，优先提取第一条 HTTP(S) 链接；
+ * 未匹配到链接时返回去首尾空白后的原文，便于用户手动调整。
+ */
+private fun extractSharedText(intent: Intent?): String? {
+    if (intent?.action != Intent.ACTION_SEND) return null
+    val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
+    if (raw.isEmpty()) return null
+    val urlMatch = Regex("""https?://[^\s<>"]+""").find(raw)
+    return urlMatch?.value?.trimEnd(')', ']', '}', '，', '。', '！', '？', ',', '.') ?: raw
+}
+
+/**
  * DashPlayer Android 客户端主入口 Activity。
  */
 class MainActivity : ComponentActivity() {
+    private val pendingSharedUrlState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractSharedText(intent)?.let { shared ->
+            pendingSharedUrlState.value = shared
+        }
         val defaultDarkStyle = SystemBarStyle.dark(AndroidColor.rgb(11, 11, 11))
         enableEdgeToEdge(
             statusBarStyle = defaultDarkStyle,
@@ -97,6 +120,7 @@ class MainActivity : ComponentActivity() {
             // 初始为 null，避免 DataStore 未读取完毕前闪烁到设置页
             val prefsState by app.settingsRepository.preferencesFlow.collectAsState(initial = null)
             val prefs = prefsState
+            val pendingSharedUrl by pendingSharedUrlState
 
             LaunchedEffect(prefs?.serverUrl) {
                 if (prefs != null) {
@@ -115,6 +139,8 @@ class MainActivity : ComponentActivity() {
                     DashPlayerRoot(
                         app = app,
                         prefs = prefs,
+                        pendingSharedUrl = pendingSharedUrl,
+                        onConsumeSharedUrl = { pendingSharedUrlState.value = null },
                         onUpdateSystemBars = { forceDarkStatusBar ->
                             val isDark = prefs.darkTheme
                             val statusStyle = if (forceDarkStatusBar || isDark) {
@@ -143,6 +169,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedText(intent)?.let { shared ->
+            pendingSharedUrlState.value = shared
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // 横竖屏旋转后主动触发根视图重新分发挖孔与系统栏 insets
@@ -154,6 +188,8 @@ class MainActivity : ComponentActivity() {
 private fun DashPlayerRoot(
     app: DashPlayerApp,
     prefs: AppPreferences,
+    pendingSharedUrl: String?,
+    onConsumeSharedUrl: () -> Unit,
     onUpdateSystemBars: (forceDarkStatusBar: Boolean) -> Unit,
 ) {
     val colors = LocalDashColors.current
@@ -161,11 +197,24 @@ private fun DashPlayerRoot(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     var activeVideoId by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoStartTranscription by rememberSaveable { mutableStateOf(false) }
     var currentTab by rememberSaveable {
         mutableStateOf(if (prefs.serverUrl.isBlank()) MainTab.SETTINGS else MainTab.RECENT)
     }
     var pendingWanderWord by rememberSaveable { mutableStateOf<String?>(null) }
     var recentRefreshTrigger by remember { mutableIntStateOf(0) }
+
+    // 收到系统分享的链接时，若已配置桌面端地址则自动切到下载页
+    LaunchedEffect(pendingSharedUrl, prefs.serverUrl) {
+        if (!pendingSharedUrl.isNullOrBlank() && prefs.serverUrl.isNotBlank()) {
+            activeVideoId = null
+            autoStartTranscription = false
+            currentTab = MainTab.DOWNLOAD
+            if (drawerState.isOpen) {
+                drawerState.close()
+            }
+        }
+    }
 
     // 正常播放页顶部始终保持黑色状态栏样式（白色图标），退出播放页后恢复跟随主题
     LaunchedEffect(activeVideoId != null, prefs.darkTheme) {
@@ -178,6 +227,7 @@ private fun DashPlayerRoot(
 
     val exitWatchScreen: () -> Unit = {
         activeVideoId = null
+        autoStartTranscription = false
         recentRefreshTrigger += 1
     }
 
@@ -239,6 +289,8 @@ private fun DashPlayerRoot(
                     api = app.api,
                     settingsRepository = app.settingsRepository,
                     applicationScope = app.applicationScope,
+                    autoStartTranscription = autoStartTranscription,
+                    onConsumeAutoStartTranscription = { autoStartTranscription = false },
                     onBack = exitWatchScreen,
                 )
             } else {
@@ -252,8 +304,26 @@ private fun DashPlayerRoot(
                         onToggleTheme = {
                             scope.launch { app.settingsRepository.setDarkTheme(!prefs.darkTheme) }
                         },
-                        onOpenVideo = { id -> activeVideoId = id },
+                        onOpenVideo = { id ->
+                            autoStartTranscription = false
+                            activeVideoId = id
+                        },
                         onOpenSettings = { currentTab = MainTab.SETTINGS },
+                    )
+
+                    MainTab.DOWNLOAD -> DownloadScreen(
+                        api = app.api,
+                        serverUrl = prefs.serverUrl,
+                        initialSharedUrl = pendingSharedUrl,
+                        onConsumeSharedUrl = onConsumeSharedUrl,
+                        onOpenDrawer = openDrawer,
+                        onOpenSettings = { currentTab = MainTab.SETTINGS },
+                        onOpenVideo = { watchId, startTranscription ->
+                            // 从下载页进入播放页后，返回时固定回到播放列表（最近学习）
+                            currentTab = MainTab.RECENT
+                            autoStartTranscription = startTranscription
+                            activeVideoId = watchId
+                        },
                     )
 
                     MainTab.WANDER -> VocabularyWanderScreen(

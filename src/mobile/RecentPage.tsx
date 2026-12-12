@@ -1,10 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, Moon, Sun } from 'lucide-react';
+import { Loader2, Menu } from 'lucide-react';
 import type { MobileRecentItem } from '@/common/contracts/mobile-web';
 import { mobileApi } from './api';
 import { formatClock, formatRelative, t } from './lib';
-import { applyTheme, readTheme, saveTheme } from './theme';
+import MobileDrawer from './MobileDrawer';
 
 /**
  * 最近播放卡片。
@@ -63,7 +63,7 @@ const RecentPage = () => {
     const [error, setError] = React.useState<string | null>(null);
     const [isInitialLoading, setIsInitialLoading] = React.useState(true);
     const [reloadToken, setReloadToken] = React.useState(0);
-    const [theme, setTheme] = React.useState(() => readTheme());
+    const [drawerOpen, setDrawerOpen] = React.useState(false);
 
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const contentRef = React.useRef<HTMLDivElement>(null);
@@ -83,16 +83,6 @@ const RecentPage = () => {
     React.useEffect(() => {
         document.title = 'DashPlayer';
     }, []);
-
-    /**
-     * 在列表页直接切换浅色 / 深色，不用先打开一个视频。
-     */
-    const toggleTheme = (): void => {
-        const next = theme === 'dark' ? 'light' : 'dark';
-        setTheme(next);
-        applyTheme(next);
-        saveTheme(next);
-    };
 
     /**
      * 响应用户主动下拉或切回前台的静默刷新。
@@ -318,22 +308,26 @@ const RecentPage = () => {
     return (
         <div className="view home-view">
             <header className="home-head">
-                <h1 className="home-title">{t('最近播放', 'Recently played')}</h1>
-                <button
-                    type="button"
-                    className="theme-icon-btn"
-                    aria-label={theme === 'dark'
-                        ? t('切换到浅色模式', 'Switch to light mode')
-                        : t('切换到深色模式', 'Switch to dark mode')}
-                    onClick={toggleTheme}
-                >
-                    {theme === 'dark' ? (
-                        <Sun size={20} strokeWidth={2.2} aria-hidden />
-                    ) : (
-                        <Moon size={20} strokeWidth={2.2} aria-hidden />
-                    )}
-                </button>
+                <div className="home-head-left">
+                    <button
+                        type="button"
+                        className="dl-icon-btn"
+                        aria-label={t('打开菜单', 'Open menu')}
+                        onClick={() => setDrawerOpen(true)}
+                    >
+                        <Menu size={22} strokeWidth={2.1} aria-hidden />
+                    </button>
+                    <div>
+                        <h1 className="home-title">{t('最近学习', 'Recently played')}</h1>
+                        {items !== null && items.length > 0 && (
+                            <div className="home-sub">
+                                {t(`${items.length} 条播放记录`, `${items.length} items`)}
+                            </div>
+                        )}
+                    </div>
+                </div>
             </header>
+            <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
             <div className="home-scroll" ref={scrollRef}>
                 <div className="home-scroll-inner" ref={contentRef}>

@@ -9,6 +9,7 @@ import { TranscriptTaskState } from '@/common/contracts/transcript/transcript-ta
 import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import toast from 'react-hot-toast';
 import useFile from '@/fronted/features/file-browser/fileStore';
+import { usePlayer } from '@/fronted/features/player/playerStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { handleClipStatusUpdate } from '@/fronted/features/video-learning/videoLearningEvents';
 
@@ -71,6 +72,24 @@ export function initRendererApis(): () => void {
 
     register('learning/pi-event', async (params) => {
         useChatPanel.getState().applyStreamEvent(params);
+    });
+
+    register('watch-history/remote-progress', async (params) => {
+        const fileState = useFile.getState();
+        const playerState = usePlayer.getState();
+        if (!fileState.videoLoaded || fileState.videoId !== params.videoId) {
+            return;
+        }
+        // 仅在电脑端暂停态同步手机端进度，避免打断正在进行的电脑端播放
+        if (playerState.playing) {
+            return;
+        }
+        const currentPos = playerState.internal.exactPlayTime;
+        if (Math.abs(params.position - currentPos) < 3) {
+            return;
+        }
+        // 只同步进度与当前句，保持原有暂停状态，不自动开始播放
+        playerActions.seekTo({ time: params.position, play: false });
     });
 
     register('translation/batch-result', async (params) => {

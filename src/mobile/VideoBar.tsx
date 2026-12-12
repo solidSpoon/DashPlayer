@@ -1,5 +1,5 @@
 import React from 'react';
-import { Maximize, Pause, Play } from 'lucide-react';
+import { Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { formatClock, t } from './lib';
 
 interface VideoBarProps {
@@ -11,6 +11,10 @@ interface VideoBarProps {
     duration: number;
     /** 视频是否加载失败；失败时整条控件禁用。 */
     disabled: boolean;
+    /** 当前是否处于网页自定义全屏模式。 */
+    isFullscreen?: boolean;
+    /** 全屏模式下是否强制显示控制条（由全屏浮层状态控制）。 */
+    forceVisible?: boolean;
     onTogglePlay: () => void;
     onSeek: (seconds: number) => void;
     onFullscreen: () => void;
@@ -33,6 +37,8 @@ const VideoBar = ({
     position,
     duration,
     disabled,
+    isFullscreen = false,
+    forceVisible,
     onTogglePlay,
     onSeek,
     onFullscreen,
@@ -57,9 +63,13 @@ const VideoBar = ({
         setScrub(null);
     };
 
+    const barClass = forceVisible !== undefined
+        ? (forceVisible ? 'video-bar' : 'video-bar hidden')
+        : (paused ? 'video-bar' : 'video-bar playing');
+
     return (
         <div
-            className={paused ? 'video-bar' : 'video-bar playing'}
+            className={barClass}
             onPointerDown={(event) => event.stopPropagation()}
         >
             <button
@@ -97,10 +107,12 @@ const VideoBar = ({
                 type="button"
                 className="vb-btn"
                 disabled={disabled}
-                aria-label={t('全屏', 'Fullscreen')}
+                aria-label={isFullscreen ? t('退出全屏', 'Exit fullscreen') : t('全屏', 'Fullscreen')}
                 onClick={onFullscreen}
             >
-                <Maximize size={18} strokeWidth={2} aria-hidden />
+                {isFullscreen
+                    ? <Minimize size={18} strokeWidth={2} aria-hidden />
+                    : <Maximize size={18} strokeWidth={2} aria-hidden />}
             </button>
         </div>
     );

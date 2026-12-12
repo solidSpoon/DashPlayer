@@ -46,6 +46,13 @@ interface UIRendererDef {
         params: PiRuntimeDownloadProgress,
         return: void
     };
+    'watch-history/remote-progress': {
+        params: {
+            videoId: string;
+            position: number;
+        },
+        return: void
+    };
 }
 
 // 翻译相关的前端API定义

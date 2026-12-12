@@ -1,6 +1,6 @@
 import React from 'react';
 import type { MobileSubtitleLine } from '@/common/contracts/mobile-web';
-import { tapFeedback, tokenizeSubtitle } from './lib';
+import { t, tapFeedback, tokenizeSubtitle } from './lib';
 
 interface MainSubtitleProps {
     /** 当前播放句；没有字幕时为 null。 */
@@ -155,26 +155,34 @@ const MainSubtitle = React.memo(({
             onClickCapture={handleClickCapture}
             onContextMenu={(event) => event.preventDefault()}
         >
-            {english !== '' && (
-                <div className="main-sub-en">
-                    {tokens.map((token, tokenIndex) => (
-                        token.type === 'word' ? (
-                            <button
-                                // 字幕内容在一次播放里不变，用下标做 key 即可。
-                                key={tokenIndex}
-                                type="button"
-                                className="word"
-                                onClick={() => onWord(token.value)}
-                            >
-                                {token.value}
-                            </button>
-                        ) : (
-                            <React.Fragment key={tokenIndex}>{token.value}</React.Fragment>
-                        )
-                    ))}
+            {!line ? (
+                <div className="main-sub-empty">
+                    {t('播放视频即可同步当前句字幕（长按可打开播放设置）', 'Play video to sync subtitles (long press for settings)')}
                 </div>
+            ) : (
+                <>
+                    {english !== '' && (
+                        <div className="main-sub-en">
+                            {tokens.map((token, tokenIndex) => (
+                                token.type === 'word' ? (
+                                    <button
+                                        // 字幕内容在一次播放里不变，用下标做 key 即可。
+                                        key={tokenIndex}
+                                        type="button"
+                                        className="word"
+                                        onClick={() => onWord(token.value)}
+                                    >
+                                        {token.value}
+                                    </button>
+                                ) : (
+                                    <React.Fragment key={tokenIndex}>{token.value}</React.Fragment>
+                                )
+                            ))}
+                        </div>
+                    )}
+                    {translated !== '' && <div className="main-sub-zh">{translated}</div>}
+                </>
             )}
-            {translated !== '' && <div className="main-sub-zh">{translated}</div>}
         </div>
     );
 });

@@ -277,7 +277,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         }
         autoScrollingRef.current = true;
         settleAutoScroll();
-        virtuosoRef.current?.scrollIntoView({ index, align: 'start', behavior: 'smooth' });
+        virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'smooth' });
     }, [isRowVisible, settleAutoScroll]);
 
     /**
@@ -599,7 +599,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         }
         autoScrollingRef.current = true;
         settleAutoScroll();
-        virtuosoRef.current?.scrollToIndex({ index, align: 'start', behavior: 'smooth' });
+        virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'smooth' });
         tapFeedback();
     }, [settleAutoScroll]);
 

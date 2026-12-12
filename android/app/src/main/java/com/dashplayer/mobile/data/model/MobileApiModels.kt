@@ -213,3 +213,203 @@ data class VocabularyWordsResponse(
 data class ApiErrorResponse(
     val error: String = "",
 )
+
+/**
+ * 下载工作台就绪上下文，对应 `/api/downloads/context`。
+ */
+@Serializable
+data class MobileDownloadContext(
+    val aiReady: Boolean = false,
+    val aiIssue: String? = null,
+)
+
+/**
+ * 下载进度信息。
+ */
+@Serializable
+data class MobileDownloadProgressInfo(
+    val phase: String = "",
+    val percent: Double? = null,
+    val detail: String? = null,
+)
+
+/**
+ * 下载会话摘要，对应 `/api/downloads`。
+ */
+@Serializable
+data class MobileDownloadSessionSummary(
+    val sessionId: String,
+    val title: String? = null,
+    val url: String = "",
+    val status: String = "idle",
+    val progress: MobileDownloadProgressInfo? = null,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+/**
+ * 下载会话列表响应包装。
+ */
+@Serializable
+data class DownloadSessionListResponse(
+    val items: List<MobileDownloadSessionSummary> = emptyList(),
+)
+
+/**
+ * 下载对话中的媒体卡片（已脱敏）。
+ */
+@Serializable
+data class MobileDownloadMediaCard(
+    val state: String = "downloading",
+    val title: String = "",
+    val hasVideo: Boolean = false,
+    val hasSubtitle: Boolean = false,
+    val resolution: String? = null,
+    val durationText: String? = null,
+    val percent: Double? = null,
+    val detail: String? = null,
+)
+
+/**
+ * 下载对话中的交互提问选项。
+ */
+@Serializable
+data class MobileDownloadChoiceOption(
+    val value: String,
+    val label: String,
+    val description: String? = null,
+)
+
+/**
+ * 下载对话中的交互提问卡片。
+ */
+@Serializable
+data class MobileDownloadChoiceCard(
+    val choiceId: String,
+    val question: String,
+    val description: String? = null,
+    val selectionMode: String = "single",
+    val options: List<MobileDownloadChoiceOption> = emptyList(),
+    val confirmLabel: String? = null,
+    val selectedValues: List<String>? = null,
+)
+
+/**
+ * 下载对话时间线条目（按 kind 区分不同展示形态）。
+ */
+@Serializable
+data class MobileDownloadTimelineItem(
+    val id: String,
+    val kind: String,
+    val text: String = "",
+    val thinking: String = "",
+    val streaming: Boolean = false,
+    val isInitialPrompt: Boolean = false,
+    val timestamp: Long = 0L,
+    val toolCallId: String = "",
+    val toolName: String = "",
+    val output: String = "",
+    val status: String = "",
+    val card: kotlinx.serialization.json.JsonObject? = null,
+)
+
+/**
+ * 下载会话完整详情，对应 `/api/downloads/{sessionId}`。
+ */
+@Serializable
+data class MobileDownloadSessionDetail(
+    val session: MobileDownloadSessionSummary,
+    val items: List<MobileDownloadTimelineItem> = emptyList(),
+    val error: String? = null,
+)
+
+/**
+ * 发起下载请求体。
+ */
+@Serializable
+data class StartDownloadRequest(
+    val url: String,
+)
+
+/**
+ * 下载交互卡片选择回复。
+ */
+@Serializable
+data class DownloadChoiceReply(
+    val choiceId: String,
+    val selectedValues: List<String>,
+)
+
+/**
+ * 下载会话发送消息请求体。
+ */
+@Serializable
+data class SendDownloadMessageRequest(
+    val message: String,
+    val choiceReply: DownloadChoiceReply? = null,
+)
+
+/**
+ * 打开已下载视频请求体。
+ */
+@Serializable
+data class OpenDownloadedVideoRequest(
+    val itemId: String,
+)
+
+/**
+ * 打开已下载视频响应体。
+ */
+@Serializable
+data class OpenDownloadedVideoResponse(
+    val watchId: String,
+)
+
+/**
+ * 视频字幕生成状态，对应 `/api/videos/{id}/transcription`。
+ */
+@Serializable
+data class MobileVideoTranscriptionStatus(
+    val status: String = "idle",
+    val phase: String? = null,
+    val currentChunk: Int? = null,
+    val totalChunks: Int? = null,
+    val progress: Int? = null,
+    val message: String? = null,
+    val error: String? = null,
+    val incrementalSubtitles: List<MobileSubtitleLine> = emptyList(),
+)
+
+/**
+ * 触发字幕生成请求体。
+ */
+@Serializable
+data class StartTranscriptionRequest(
+    val currentPosition: Double? = null,
+)
+
+/**
+ * 触发字幕生成响应体。
+ */
+@Serializable
+data class StartTranscriptionResponse(
+    val started: Boolean = false,
+    val modelMissing: Boolean = false,
+    val message: String? = null,
+)
+
+/**
+ * 取消字幕生成响应体。
+ */
+@Serializable
+data class CancelTranscriptionResponse(
+    val cancelled: Boolean = false,
+)
+
+/**
+ * 轻量播放进度查询响应体，对应 `GET /api/videos/{id}/progress`。
+ */
+@Serializable
+data class VideoProgressResponse(
+    val position: Double = 0.0,
+)
