@@ -7,6 +7,7 @@ import {
     ChevronRight,
     Download,
     Loader2,
+    Menu,
     Play,
     Plus,
     Send,
@@ -25,6 +26,7 @@ import type {
 import type { PiDownloadChoiceCardInfo } from '@/common/contracts/pi-download';
 import { mobileApi } from './api';
 import { t } from './lib';
+import MobileDrawer from './MobileDrawer';
 
 type RenderBlock =
     | { key: string; kind: 'item'; item: Exclude<MobileDownloadTimelineItem, { kind: 'tool' }> }
@@ -307,6 +309,7 @@ const DownloadPage = () => {
     const [openingItemId, setOpeningItemId] = React.useState<string | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({});
+    const [drawerOpen, setDrawerOpen] = React.useState(false);
     const listEndRef = React.useRef<HTMLDivElement>(null);
 
     const refreshOverview = React.useCallback(async () => {
@@ -494,22 +497,29 @@ const DownloadPage = () => {
     return (
         <div className="view dl-view">
             <header className="dl-head">
-                <button
-                    type="button"
-                    className="dl-icon-btn"
-                    aria-label={t('返回', 'Back')}
-                    onClick={() => {
-                        if (activeSessionId) {
+                {activeSessionId ? (
+                    <button
+                        type="button"
+                        className="dl-icon-btn"
+                        aria-label={t('返回下载列表', 'Back to downloads')}
+                        onClick={() => {
                             setActiveSessionId(null);
                             setActiveDetail(null);
                             void refreshOverview();
-                        } else {
-                            navigate('/', { replace: true });
-                        }
-                    }}
-                >
-                    <ArrowLeft size={20} />
-                </button>
+                        }}
+                    >
+                        <ArrowLeft size={20} />
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="dl-icon-btn"
+                        aria-label={t('打开菜单', 'Open menu')}
+                        onClick={() => setDrawerOpen(true)}
+                    >
+                        <Menu size={21} />
+                    </button>
+                )}
                 <div className="dl-head-text">
                     <div className="dl-head-title">
                         {activeDetail?.session.title || t('远程下载', 'Remote download')}
@@ -728,6 +738,7 @@ const DownloadPage = () => {
                     </form>
                 </>
             )}
+            <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
         </div>
     );
 };

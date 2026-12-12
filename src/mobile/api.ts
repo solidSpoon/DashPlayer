@@ -6,7 +6,11 @@ import type {
     MobileRecentItem,
     MobileStartTranscriptionResult,
     MobileVideoTranscriptionStatus,
+    MobileVocabularyWordItem,
+    MobileWanderWordItem,
     MobileWatchDetail,
+    MobileWordClipsDetail,
+    MobileWordMasteredResult,
 } from '@/common/contracts/mobile-web';
 import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
@@ -217,5 +221,31 @@ export const mobileApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(config),
         });
+    },
+
+    /** 获取可用于随机漫游的候选单词列表。 */
+    listWanderWords: async (): Promise<MobileWanderWordItem[]> => {
+        const payload = await fetchJson<{ items: MobileWanderWordItem[] }>('/api/vocabulary/wander-words');
+        return payload.items;
+    },
+
+    /** 获取指定单词的词典释义与有效学习片段列表。 */
+    getWordClips: (word: string): Promise<MobileWordClipsDetail> => {
+        return fetchJson<MobileWordClipsDetail>(`/api/vocabulary/word-clips?word=${encodeURIComponent(word)}`);
+    },
+
+    /** 切换指定单词的“已熟悉”状态。 */
+    setWordMastered: (word: string, mastered: boolean): Promise<MobileWordMasteredResult> => {
+        return fetchJson<MobileWordMasteredResult>('/api/vocabulary/mastered', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word, mastered }),
+        });
+    },
+
+    /** 获取词表全部单词（含学习中与已掌握及片段数）。 */
+    listAllWords: async (): Promise<MobileVocabularyWordItem[]> => {
+        const payload = await fetchJson<{ items: MobileVocabularyWordItem[] }>('/api/vocabulary/words');
+        return payload.items;
     },
 };
