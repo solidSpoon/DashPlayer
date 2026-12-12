@@ -39,10 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +50,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -217,8 +212,6 @@ fun WatchScreen(
 
     var currentIndex by remember { mutableIntStateOf(-1) }
     var seekTargetIndex by remember { mutableStateOf<Int?>(null) }
-    var followMode by remember { mutableStateOf(true) }
-    var isProgrammaticScroll by remember { mutableStateOf(false) }
     var settingsSheetOpen by remember { mutableStateOf(false) }
 
     val translatedMap = remember(videoId) { mutableStateMapOf<Int, String>() }
@@ -230,7 +223,6 @@ fun WatchScreen(
     var dictLoading by remember { mutableStateOf(false) }
     var dictError by remember { mutableStateOf<String?>(null) }
 
-    val listState = rememberLazyListState()
     val exoPlayer = remember(context) { ExoPlayer.Builder(context).build() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var pausedAtMillis by remember(videoId) { mutableStateOf(0L) }
@@ -250,13 +242,6 @@ fun WatchScreen(
 
     val subtitleIndex = remember(effectiveSubtitles) {
         SubtitleTimeIndex(effectiveSubtitles.map { it.start to it.end })
-    }
-
-    val isCurrentOutOfScreen by remember {
-        derivedStateOf {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            currentIndex >= 0 && visible.isNotEmpty() && visible.none { it.index == currentIndex }
-        }
     }
 
     val activeMode = prefs.playbackMode.active
@@ -325,38 +310,7 @@ fun WatchScreen(
     // 播放中及起播缓冲期间可靠保持屏幕常亮，避免单句循环或看视频时熄屏黑屏
     KeepScreenOnEffect(keepOn = isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING))
 
-    var scrollJob by remember(videoId) { mutableStateOf<Job?>(null) }
     var replayPulseTick by remember(videoId) { mutableIntStateOf(0) }
-
-    fun scrollToLineComfortably(targetIdx: Int) {
-        if (targetIdx < 0) return
-        // 连点上下句时先取消尚未完成的旧滚动，避免动画互相打架
-        scrollJob?.cancel()
-        scrollJob = scope.launch {
-            isProgrammaticScroll = true
-            try {
-                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
-                if (visibleItem != null) {
-                    // 可视区内直接按像素差精确滚动到 offset = 0，消除 animateScrollToItem 的估算漂移
-                    if (visibleItem.offset != 0) {
-                        listState.animateScrollBy(
-                            value = visibleItem.offset.toFloat(),
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        )
-                    }
-                    // 动画结束后若仍有 1px 级别残差，直接对齐到 0
-                    val after = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
-                    if (after != null && after.offset != 0) {
-                        listState.scrollToItem(index = targetIdx, scrollOffset = 0)
-                    }
-                } else {
-                    listState.animateScrollToItem(index = targetIdx, scrollOffset = 0)
-                }
-            } finally {
-                isProgrammaticScroll = false
-            }
-        }
-    }
 
     fun loadMedia() {
         scope.launch {
@@ -611,9 +565,6 @@ fun WatchScreen(
                     currentIndex = resolvedIdx
                     sentencePassIndex = 0
                     lastHandledPassKey = null
-                    if (followMode && !isFullscreen) {
-                        scrollToLineComfortably(resolvedIdx)
-                    }
                 }
 
                 val targetIdx = if (currentIndex in subtitles.indices) currentIndex else resolvedIdx
@@ -750,12 +701,6 @@ fun WatchScreen(
         }
     }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && !isProgrammaticScroll) {
-            followMode = false
-        }
-    }
-
     fun seekToLine(index: Int, autoPlay: Boolean = true) {
         val subs = effectiveSubtitles
         if (index !in subs.indices) return
@@ -765,14 +710,12 @@ fun WatchScreen(
         lastHandledPassKey = null
         seekTargetIndex = index
         currentIndex = index
-        followMode = true
         if (isReplaySameLine) {
             replayPulseTick += 1
         }
         val seekMs = (max(0.0, subtitleIndex.startOf(index) - 0.15) * 1000).toLong()
         exoPlayer.seekTo(seekMs)
         if (autoPlay) exoPlayer.play()
-        scrollToLineComfortably(index)
     }
 
     fun togglePlayPause() {
@@ -1078,19 +1021,12 @@ fun WatchScreen(
                                                     subtitles = activeSubtitles,
                                                     currentIndex = currentIndex,
                                                     replayPulseTick = replayPulseTick,
-                                                    showFollowButton = isCurrentOutOfScreen,
-                                                    listState = listState,
-                                                    followButtonBottomPadding = 16.dp,
                                                     transcriptionStatus = transcriptionStatus,
                                                     transcriptionBusy = transcriptionBusy,
                                                     transcriptionNotice = transcriptionNotice,
                                                     onStartTranscription = { startTranscription() },
                                                     onCancelTranscription = { cancelTranscription() },
                                                     onLineClick = { seekToLine(it) },
-                                                    onFollowClick = {
-                                                        followMode = true
-                                                        scrollToLineComfortably(currentIndex)
-                                                    },
                                                 )
                                             }
                                         }
@@ -1128,19 +1064,12 @@ fun WatchScreen(
                                             subtitles = activeSubtitles,
                                             currentIndex = currentIndex,
                                             replayPulseTick = replayPulseTick,
-                                            showFollowButton = isCurrentOutOfScreen,
-                                            listState = listState,
-                                            followButtonBottomPadding = 18.dp,
                                             transcriptionStatus = transcriptionStatus,
                                             transcriptionBusy = transcriptionBusy,
                                             transcriptionNotice = transcriptionNotice,
                                             onStartTranscription = { startTranscription() },
                                             onCancelTranscription = { cancelTranscription() },
                                             onLineClick = { seekToLine(it) },
-                                            onFollowClick = {
-                                                followMode = true
-                                                scrollToLineComfortably(currentIndex)
-                                            },
                                         )
                                     }
                                 }
@@ -1942,30 +1871,27 @@ private fun MainSubtitleSection(
 }
 
 /**
- * 固定行高字幕跳转列表：
- * - 每行固定 58.dp 高度（最多展示两行，超出省略），确保上下句间距恒定、便于盲点；
- * - 列表上下预留锚点留白，任意行点击或自动跟随时都固定滚动到可视区偏中位置（约 42% 处），
- *   点当前位置即重播，点上方即上一句，点下方即下一句。
+ * 固定槽位盲点字幕区（无滚动列表）：
+ * - 以当前句为中心，上下对称展示固定数量的 58.dp 槽位（首句/末句也用等高空槽占位），
+ *   槽位坐标物理纹丝不动，零浮动、零漂移；
+ * - 点中间槽位即重播当前句，点上方槽位即跳上一句/上两句，点下方槽位即跳下一句/下两句。
  */
 @Composable
 private fun WatchSubtitleList(
     subtitles: List<MobileSubtitleLine>,
     currentIndex: Int,
     replayPulseTick: Int,
-    showFollowButton: Boolean,
-    listState: LazyListState,
-    followButtonBottomPadding: Dp,
     transcriptionStatus: MobileVideoTranscriptionStatus?,
     transcriptionBusy: Boolean,
     transcriptionNotice: String?,
     onStartTranscription: () -> Unit,
     onCancelTranscription: () -> Unit,
     onLineClick: (Int) -> Unit,
-    onFollowClick: () -> Unit,
 ) {
     val colors = LocalDashColors.current
     val isTranscribing = transcriptionStatus?.status == "init" || transcriptionStatus?.status == "in_progress"
     val rowHeight = 58.dp
+    val rowSpacing = 6.dp
     val replayScale = remember { Animatable(1f) }
 
     LaunchedEffect(replayPulseTick) {
@@ -1982,20 +1908,9 @@ private fun WatchSubtitleList(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        // 统一按整数像素换算锚点留白，确保瞄准槽与 LazyColumn 的 contentPadding 像素级完全重合
-        val anchorTopPadding = with(density) {
-            ((maxHeight.toPx() * 0.42f) - (rowHeight.toPx() / 2f))
-                .toInt()
-                .coerceAtLeast(12.dp.roundToPx())
-                .toDp()
-        }
-        val anchorBottomPadding = with(density) {
-            ((maxHeight.toPx() * 0.58f) - (rowHeight.toPx() / 2f))
-                .toInt()
-                .coerceAtLeast(24.dp.roundToPx())
-                .toDp()
-        }
+        val sideSlots = (((maxHeight - rowHeight - 16.dp) / 2f) / (rowHeight + rowSpacing))
+            .toInt()
+            .coerceIn(1, 3)
 
         if (subtitles.isEmpty()) {
             Box(
@@ -2119,33 +2034,40 @@ private fun WatchSubtitleList(
                 }
             }
         } else {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // 固定在 42% 锚点处的极轻瞄准槽（低存在感，不抢视线）
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = anchorTopPadding)
-                        .height(rowHeight)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.surfaceElevated.copy(alpha = 0.45f))
-                        .border(0.5.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                )
-
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = anchorTopPadding, bottom = anchorBottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    itemsIndexed(subtitles) { index, line ->
-                        val isCurrent = index == currentIndex
+            val anchorIdx = if (currentIndex in subtitles.indices) currentIndex else 0
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(rowSpacing, Alignment.CenterVertically),
+            ) {
+                for (offset in -sideSlots..sideSlots) {
+                    val targetIdx = anchorIdx + offset
+                    val line = subtitles.getOrNull(targetIdx)
+                    val isCenter = offset == 0
+                    if (line == null) {
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(rowHeight),
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(rowHeight)
-                                .then(if (isCurrent) Modifier.scale(replayScale.value) else Modifier)
+                                .then(if (isCenter) Modifier.scale(replayScale.value) else Modifier)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { onLineClick(index) }
+                                .then(
+                                    if (isCenter) {
+                                        Modifier
+                                            .background(colors.surfaceElevated.copy(alpha = 0.55f))
+                                            .border(0.5.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { onLineClick(targetIdx) }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -2154,43 +2076,14 @@ private fun WatchSubtitleList(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isCurrent) colors.accent else colors.muted,
-                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCenter) colors.accent else colors.muted,
+                                    fontWeight = if (isCenter) FontWeight.SemiBold else FontWeight.Normal,
                                     lineHeight = 20.sp,
                                 ),
                             )
                         }
                     }
                 }
-            }
-        }
-
-        if (showFollowButton) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = followButtonBottomPadding)
-                    .shadow(10.dp, RoundedCornerShape(999.dp))
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.accent)
-                    .clickable(onClick = onFollowClick)
-                    .padding(horizontal = 15.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val fg = if (colors.isDark) Color(0xFF141103) else Color.White
-                Icon(
-                    imageVector = Icons.Rounded.MyLocation,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = "回到当前",
-                    color = fg,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
             }
         }
     }
