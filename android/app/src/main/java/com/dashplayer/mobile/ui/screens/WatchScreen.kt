@@ -1812,7 +1812,8 @@ private fun MainSubtitleSection(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (fillSpace) Modifier.fillMaxSize() else Modifier.heightIn(min = 102.dp))
+            // 竖屏主字幕区固定高度（超长句内部可滚动），防止句长变化顶动下方固定字幕槽位
+            .then(if (fillSpace) Modifier.fillMaxSize() else Modifier.height(136.dp))
             .combinedClickable(
                 onClick = {},
                 onLongClick = onOpenSettings,
@@ -1821,9 +1822,9 @@ private fun MainSubtitleSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (fillSpace) Modifier.fillMaxSize() else Modifier.heightIn(min = 102.dp))
+                .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
