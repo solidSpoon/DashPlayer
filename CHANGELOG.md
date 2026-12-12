@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.29.1](https://github.com/solidSpoon/DashPlayer/compare/v6.29.0...v6.29.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ci:** 补充 gh release 命令的 --repo 参数，修复无 checkout 目录时发版失败 ([59ae5a8](https://github.com/solidSpoon/DashPlayer/commit/59ae5a8e343562990a239eb48682097024188ef3))
+* **ci:** 补充 gh release 命令的 --repo 参数，修复无 checkout 目录时发版失败 ([5bdba8e](https://github.com/solidSpoon/DashPlayer/commit/5bdba8eebf7e55b367a109f5920737fe3196d313))
+
 ## [6.29.0](https://github.com/solidSpoon/DashPlayer/compare/v6.28.0...v6.29.0) (2026-12-12)
 
 
