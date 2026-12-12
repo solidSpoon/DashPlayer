@@ -2156,3 +2156,38 @@ html[data-page='watch'] .top-guard {
 .vocab-master-btn.on {
     color: #22c55e;
 }
+
+/* ---------- 固定行高与定点居中盲点字幕列表 ---------- */
+
+.subs-anchor-spacer {
+    height: 38vh;
+    min-height: 120px;
+    max-height: 220px;
+}
+
+.subs .line {
+    height: 58px;
+    margin: 2px 0;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+}
+
+.subs .line .line-main {
+    width: 100%;
+    overflow: hidden;
+}
+
+.subs .line .en {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
+}
+
+.follow-btn-no-dock {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}

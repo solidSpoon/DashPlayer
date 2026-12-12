@@ -323,16 +323,8 @@ fun WatchScreen(
         scope.launch {
             isProgrammaticScroll = true
             try {
-                val viewportH = listState.layoutInfo.viewportSize.height
-                if (viewportH > 0) {
-                    // 负偏移把目标句推到偏中上位置，上方约露出两句，方便点按上一句与下一句
-                    listState.animateScrollToItem(
-                        index = targetIdx,
-                        scrollOffset = -(viewportH * 0.28f).toInt(),
-                    )
-                } else {
-                    listState.animateScrollToItem(max(0, targetIdx - 2))
-                }
+                // LazyColumn 顶部 contentPadding 已精确留出 42% 锚点偏移，scrollOffset = 0 即可把目标句固定到屏幕偏中位置
+                listState.animateScrollToItem(index = targetIdx, scrollOffset = 0)
             } finally {
                 isProgrammaticScroll = false
             }
@@ -593,18 +585,7 @@ fun WatchScreen(
                     sentencePassIndex = 0
                     lastHandledPassKey = null
                     if (followMode && !isFullscreen) {
-                        val visible = listState.layoutInfo.visibleItemsInfo
-                        val itemInfo = visible.firstOrNull { it.index == resolvedIdx }
-                        val viewportHeight = listState.layoutInfo.viewportSize.height
-                        val viewportEnd = listState.layoutInfo.viewportEndOffset
-                        val needsScroll = visible.isNotEmpty() && (
-                            itemInfo == null ||
-                                itemInfo.offset < (viewportHeight * 0.08f).toInt() ||
-                                itemInfo.offset + itemInfo.size > viewportEnd - itemInfo.size
-                            )
-                        if (needsScroll) {
-                            scrollToLineComfortably(resolvedIdx)
-                        }
+                        scrollToLineComfortably(resolvedIdx)
                     }
                 }
 
@@ -1067,8 +1048,7 @@ fun WatchScreen(
                                                     currentIndex = currentIndex,
                                                     showFollowButton = isCurrentOutOfScreen,
                                                     listState = listState,
-                                                    bottomPadding = 12.dp,
-                                                    followButtonBottomPadding = 12.dp,
+                                                    followButtonBottomPadding = 16.dp,
                                                     transcriptionStatus = transcriptionStatus,
                                                     transcriptionBusy = transcriptionBusy,
                                                     transcriptionNotice = transcriptionNotice,
@@ -1081,90 +1061,53 @@ fun WatchScreen(
                                                     },
                                                 )
                                             }
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                WatchControlDock(
-                                                    hasSubtitles = activeSubtitles.isNotEmpty(),
-                                                    isPlaying = isEffectivelyPlaying,
-                                                    showPlayPause = isTablet,
-                                                    onPrev = stepPrev,
-                                                    onReplayCurrent = stepReplay,
-                                                    onNext = stepNext,
-                                                    onTogglePlay = { togglePlayPause() },
-                                                )
-                                            }
                                         }
                                     }
                                 }
                             } else {
-                                // 手机与竖屏平板：顶格播放器 -> 主字幕区 -> 字幕流 -> 限宽底部控制坞
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Column(modifier = Modifier.fillMaxSize()) {
-                                        playerElement(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(16f / 9f)
-                                                .heightIn(max = 320.dp),
-                                            false,
-                                        )
+                                // 竖屏布局：顶格播放器 -> 主字幕区 -> 固定行高定点居中字幕流（无底部控制坞，支持盲点上下句与重播）
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    playerElement(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(16f / 9f)
+                                            .heightIn(max = 320.dp),
+                                        false,
+                                    )
 
-                                        MainSubtitleSection(
-                                            line = currentLine,
-                                            translation = currentZh,
-                                            showEnglish = prefs.showEnglish,
-                                            showTranslation = prefs.showTranslation,
-                                            showDivider = true,
-                                            fillSpace = false,
-                                            onWordClick = { openDictionary(it) },
-                                            onOpenSettings = { settingsSheetOpen = true },
-                                        )
-
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp),
-                                        ) {
-                                            WatchSubtitleList(
-                                                subtitles = activeSubtitles,
-                                                currentIndex = currentIndex,
-                                                showFollowButton = isCurrentOutOfScreen,
-                                                listState = listState,
-                                                bottomPadding = 110.dp,
-                                                followButtonBottomPadding = 104.dp,
-                                                transcriptionStatus = transcriptionStatus,
-                                                transcriptionBusy = transcriptionBusy,
-                                                transcriptionNotice = transcriptionNotice,
-                                                onStartTranscription = { startTranscription() },
-                                                onCancelTranscription = { cancelTranscription() },
-                                                onLineClick = { seekToLine(it) },
-                                                onFollowClick = {
-                                                    followMode = true
-                                                    scrollToLineComfortably(currentIndex)
-                                                },
-                                            )
-                                        }
-                                    }
+                                    MainSubtitleSection(
+                                        line = currentLine,
+                                        translation = currentZh,
+                                        showEnglish = prefs.showEnglish,
+                                        showTranslation = prefs.showTranslation,
+                                        showDivider = true,
+                                        fillSpace = false,
+                                        onWordClick = { openDictionary(it) },
+                                        onOpenSettings = { settingsSheetOpen = true },
+                                    )
 
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .widthIn(max = 440.dp)
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp),
                                     ) {
-                                        WatchControlDock(
-                                            hasSubtitles = activeSubtitles.isNotEmpty(),
-                                            isPlaying = isEffectivelyPlaying,
-                                            showPlayPause = isTablet,
-                                            onPrev = stepPrev,
-                                            onReplayCurrent = stepReplay,
-                                            onNext = stepNext,
-                                            onTogglePlay = { togglePlayPause() },
+                                        WatchSubtitleList(
+                                            subtitles = activeSubtitles,
+                                            currentIndex = currentIndex,
+                                            showFollowButton = isCurrentOutOfScreen,
+                                            listState = listState,
+                                            followButtonBottomPadding = 18.dp,
+                                            transcriptionStatus = transcriptionStatus,
+                                            transcriptionBusy = transcriptionBusy,
+                                            transcriptionNotice = transcriptionNotice,
+                                            onStartTranscription = { startTranscription() },
+                                            onCancelTranscription = { cancelTranscription() },
+                                            onLineClick = { seekToLine(it) },
+                                            onFollowClick = {
+                                                followMode = true
+                                                scrollToLineComfortably(currentIndex)
+                                            },
                                         )
                                     }
                                 }
@@ -1966,159 +1909,10 @@ private fun MainSubtitleSection(
 }
 
 /**
- * 底部控制坞：
- * - 手机尺寸展示「上一句 · 重播当前句 · 下一句」三键，重播居中更顺手；
- * - 平板尺寸展示「播放/暂停 · 上一句 · 重播当前句 · 下一句」四键，把高频复读区放在右手自然握持区。
- */
-@Composable
-private fun WatchControlDock(
-    hasSubtitles: Boolean,
-    isPlaying: Boolean,
-    showPlayPause: Boolean,
-    onPrev: () -> Unit,
-    onReplayCurrent: () -> Unit,
-    onNext: () -> Unit,
-    onTogglePlay: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    val haptic = LocalHapticFeedback.current
-    val dockInteraction = remember { MutableInteractionSource() }
-    val dockShape = RoundedCornerShape(28.dp)
-    val buttonShape = RoundedCornerShape(22.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(72.dp)
-            .shadow(14.dp, dockShape)
-            .clip(dockShape)
-            .background(colors.dockBg)
-            .border(1.dp, colors.dockBorder, dockShape)
-            .clickable(
-                interactionSource = dockInteraction,
-                indication = null,
-                onClick = {},
-            )
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showPlayPause) {
-            DockActionItem(
-                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                label = if (isPlaying) "暂停" else "播放",
-                enabled = true,
-                shape = buttonShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onTogglePlay()
-                },
-            )
-        }
-
-        DockActionItem(
-            icon = Icons.Rounded.SkipPrevious,
-            label = "上一句",
-            enabled = hasSubtitles,
-            shape = buttonShape,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onPrev()
-            },
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(if (showPlayPause) 1.25f else 1.3f)
-                .fillMaxHeight()
-                .clip(buttonShape)
-                .background(if (hasSubtitles) colors.accent else colors.surfaceElevated)
-                .clickable(enabled = hasSubtitles) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onReplayCurrent()
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            val activeFg = if (colors.isDark) Color(0xFF141103) else Color.White
-            val fg = if (hasSubtitles) activeFg else colors.muted
-            Icon(
-                imageVector = Icons.Rounded.Replay,
-                contentDescription = "重播当前句",
-                tint = fg,
-                modifier = Modifier.size(26.dp),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "重播",
-                color = fg,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-
-        DockActionItem(
-            icon = Icons.Rounded.SkipNext,
-            label = "下一句",
-            enabled = hasSubtitles,
-            shape = buttonShape,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onNext()
-            },
-        )
-    }
-}
-
-@Composable
-private fun DockActionItem(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    shape: RoundedCornerShape,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    val tint = if (enabled) colors.text else colors.muted.copy(alpha = 0.4f)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = if (enabled) colors.muted else colors.muted.copy(alpha = 0.4f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * 紧凑字幕跳转列表（点击整行跳句并居偏中上位置，查词在主字幕区完成）。
- *
- * 无字幕或正在后台生成字幕时，直接在列表区提供生成字幕入口与进度提示。
+ * 固定行高字幕跳转列表：
+ * - 每行固定 58.dp 高度（最多展示两行，超出省略），确保上下句间距恒定、便于盲点；
+ * - 列表上下预留锚点留白，任意行点击或自动跟随时都固定滚动到可视区偏中位置（约 42% 处），
+ *   点当前位置即重播，点上方即上一句，点下方即下一句。
  */
 @Composable
 private fun WatchSubtitleList(
@@ -2126,7 +1920,6 @@ private fun WatchSubtitleList(
     currentIndex: Int,
     showFollowButton: Boolean,
     listState: LazyListState,
-    bottomPadding: Dp,
     followButtonBottomPadding: Dp,
     transcriptionStatus: MobileVideoTranscriptionStatus?,
     transcriptionBusy: Boolean,
@@ -2138,13 +1931,15 @@ private fun WatchSubtitleList(
 ) {
     val colors = LocalDashColors.current
     val isTranscribing = transcriptionStatus?.status == "init" || transcriptionStatus?.status == "in_progress"
+    val rowHeight = 58.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val anchorTopPadding = (maxHeight * 0.42f - rowHeight / 2).coerceAtLeast(12.dp)
+        val anchorBottomPadding = (maxHeight * 0.58f - rowHeight / 2).coerceAtLeast(24.dp)
+
         if (subtitles.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = bottomPadding / 2),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -2272,7 +2067,7 @@ private fun WatchSubtitleList(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding),
+                    contentPadding = PaddingValues(top = anchorTopPadding, bottom = anchorBottomPadding),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(subtitles) { index, line ->
@@ -2280,19 +2075,21 @@ private fun WatchSubtitleList(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
+                                .height(rowHeight)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isCurrent) colors.accentSoft else Color.Transparent)
                                 .clickable { onLineClick(index) }
-                                .padding(horizontal = 12.dp, vertical = 13.dp),
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
                                 text = line.en,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = if (isCurrent) colors.accent else colors.muted,
                                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                    lineHeight = 22.sp,
+                                    lineHeight = 20.sp,
                                 ),
                             )
                         }

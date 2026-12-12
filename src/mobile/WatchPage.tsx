@@ -8,7 +8,6 @@ import { mobileApi } from './api';
 import DictionaryBar from './DictionaryBar';
 import MainSubtitle from './MainSubtitle';
 import PauseMenu from './PauseMenu';
-import PlaybackControls from './PlaybackControls';
 import SettingsSheet, { getMobilePresetDisplayName } from './SettingsSheet';
 import SubtitleRow from './SubtitleRow';
 import VideoBar from './VideoBar';
@@ -16,14 +15,14 @@ import { t } from './lib';
 import { useWatchPlayer } from './useWatchPlayer';
 
 /**
- * 字幕列表末尾的占位：把最后一行的滚动余量抬到控制坞上方。
+ * 字幕列表首尾的锚点留白：让首句和末句点击或跟随时也能滚到屏幕偏中固定位置，方便盲点。
  *
- * 必须定义在组件外：Virtuoso 的 components 每次渲染换引用会重挂 Footer，滚动会跳。
+ * 必须定义在组件外：Virtuoso 的 components 每次渲染换引用会重挂，滚动会跳。
  */
-const SubtitleListTail = () => <div className="subs-tail" aria-hidden="true" />;
+const SubtitleAnchorSpacer = () => <div className="subs-anchor-spacer" aria-hidden="true" />;
 
 /** Virtuoso 的自定义组件，空定义一次、全局复用。 */
-const VIRTUOSO_COMPONENTS = { Footer: SubtitleListTail };
+const VIRTUOSO_COMPONENTS = { Header: SubtitleAnchorSpacer, Footer: SubtitleAnchorSpacer };
 
 /**
  * 播放页主体：视频、字幕列表、底部三键和设置面板。
@@ -98,8 +97,6 @@ const WatchPlayer = ({
         togglePlay,
         seekTo,
         enterFullscreen,
-        stepLine,
-        replayCurrent,
         lookupWord,
         handleScroll,
         handleUserScroll,
@@ -396,7 +393,7 @@ const WatchPlayer = ({
                             data={effectiveDetail.subtitles}
                             components={VIRTUOSO_COMPONENTS}
                             computeItemKey={(index) => index}
-                            defaultItemHeight={42}
+                            fixedItemHeight={62}
                             increaseViewportBy={300}
                             minOverscanItemCount={{ top: 4, bottom: 8 }}
                             onScroll={handleScroll}
@@ -413,22 +410,13 @@ const WatchPlayer = ({
                     )}
                 </div>
                 {showFollow && (
-                    <div className="follow-btn-wrap">
+                    <div className="follow-btn-wrap follow-btn-no-dock">
                         <button type="button" className="follow-btn" onClick={followCurrent}>
                             <LocateFixed size={14} strokeWidth={2.4} aria-hidden />
                             <span>{t('回到当前播放句', 'Back to current')}</span>
                         </button>
                     </div>
                 )}
-            </div>
-
-            <div className="controls-wrap">
-                <PlaybackControls
-                    hasSubtitles={effectiveDetail.subtitles.length > 0}
-                    onPrevious={() => stepLine(-1)}
-                    onCurrent={replayCurrent}
-                    onNext={() => stepLine(1)}
-                />
             </div>
 
             <SettingsSheet
