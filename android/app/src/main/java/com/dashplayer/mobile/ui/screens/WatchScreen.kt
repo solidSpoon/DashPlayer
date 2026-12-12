@@ -2,7 +2,10 @@ package com.dashplayer.mobile.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -90,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -318,9 +322,14 @@ fun WatchScreen(
     // 播放中及起播缓冲期间可靠保持屏幕常亮，避免单句循环或看视频时熄屏黑屏
     KeepScreenOnEffect(keepOn = isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING))
 
+    var scrollJob by remember(videoId) { mutableStateOf<Job?>(null) }
+    var replayPulseTick by remember(videoId) { mutableIntStateOf(0) }
+
     fun scrollToLineComfortably(targetIdx: Int) {
         if (targetIdx < 0) return
-        scope.launch {
+        // 连点上下句时先取消尚未完成的旧滚动，避免动画互相打架
+        scrollJob?.cancel()
+        scrollJob = scope.launch {
             isProgrammaticScroll = true
             try {
                 // LazyColumn 顶部 contentPadding 已精确留出 42% 锚点偏移，scrollOffset = 0 即可把目标句固定到屏幕偏中位置
@@ -732,12 +741,16 @@ fun WatchScreen(
     fun seekToLine(index: Int, autoPlay: Boolean = true) {
         val subs = effectiveSubtitles
         if (index !in subs.indices) return
+        val isReplaySameLine = index == currentIndex
         clearGapWait()
         sentencePassIndex = 0
         lastHandledPassKey = null
         seekTargetIndex = index
         currentIndex = index
         followMode = true
+        if (isReplaySameLine) {
+            replayPulseTick += 1
+        }
         val seekMs = (max(0.0, subtitleIndex.startOf(index) - 0.15) * 1000).toLong()
         exoPlayer.seekTo(seekMs)
         if (autoPlay) exoPlayer.play()
@@ -1046,6 +1059,7 @@ fun WatchScreen(
                                                 WatchSubtitleList(
                                                     subtitles = activeSubtitles,
                                                     currentIndex = currentIndex,
+                                                    replayPulseTick = replayPulseTick,
                                                     showFollowButton = isCurrentOutOfScreen,
                                                     listState = listState,
                                                     followButtonBottomPadding = 16.dp,
@@ -1095,6 +1109,7 @@ fun WatchScreen(
                                         WatchSubtitleList(
                                             subtitles = activeSubtitles,
                                             currentIndex = currentIndex,
+                                            replayPulseTick = replayPulseTick,
                                             showFollowButton = isCurrentOutOfScreen,
                                             listState = listState,
                                             followButtonBottomPadding = 18.dp,
@@ -1918,6 +1933,7 @@ private fun MainSubtitleSection(
 private fun WatchSubtitleList(
     subtitles: List<MobileSubtitleLine>,
     currentIndex: Int,
+    replayPulseTick: Int,
     showFollowButton: Boolean,
     listState: LazyListState,
     followButtonBottomPadding: Dp,
@@ -1932,6 +1948,20 @@ private fun WatchSubtitleList(
     val colors = LocalDashColors.current
     val isTranscribing = transcriptionStatus?.status == "init" || transcriptionStatus?.status == "in_progress"
     val rowHeight = 58.dp
+    val replayScale = remember { Animatable(1f) }
+
+    LaunchedEffect(replayPulseTick) {
+        if (replayPulseTick > 0) {
+            replayScale.snapTo(0.965f)
+            replayScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val anchorTopPadding = (maxHeight * 0.42f - rowHeight / 2).coerceAtLeast(12.dp)
@@ -2059,14 +2089,31 @@ private fun WatchSubtitleList(
                 }
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (isTranscribing) {
-                    // 字幕生成进度已收进右上角设置旁胶囊，这里不再额外占一行
+            Box(modifier = Modifier.fillMaxSize()) {
+                // 固定在 42% 锚点处的视觉瞄准槽（不随列表滚动，盲点时提供稳定坐标）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = anchorTopPadding)
+                        .height(rowHeight)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accentSoft.copy(alpha = 0.55f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 4.dp)
+                            .width(3.dp)
+                            .height(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                    )
                 }
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = anchorTopPadding, bottom = anchorBottomPadding),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -2076,10 +2123,10 @@ private fun WatchSubtitleList(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(rowHeight)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isCurrent) colors.accentSoft else Color.Transparent)
+                                .then(if (isCurrent) Modifier.scale(replayScale.value) else Modifier)
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onLineClick(index) }
-                                .padding(horizontal = 12.dp),
+                                .padding(start = 16.dp, end = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
