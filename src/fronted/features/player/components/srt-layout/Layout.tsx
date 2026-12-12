@@ -225,10 +225,12 @@ const PlaybackLayout = () => {
         };
     }, [videoElement, podcastMode, hasSource]);
 
+    // 根容器禁止使用 CSS filter（如 drop-shadow-*），否则会迫使包含 video 的整棵树每帧走离屏 RenderPass，
+    // 破坏 Windows 硬件 Video Overlay 并堵塞 GPU 主线程；仅在侧栏缩略预览态使用 box-shadow。
     const containerClass = cn(
-        'relative w-full h-full flex flex-col border-0 border-white/90 drop-shadow-lg overflow-hidden bg-stone-200 dark:bg-black',
+        'relative w-full h-full flex flex-col border-0 border-white/90 overflow-hidden bg-stone-200 dark:bg-black',
         hasSubTitle && 'border-r-0',
-        showSideBar && 'overflow-hidden border-[30px] border-background/80 rounded-[45px]'
+        showSideBar && 'overflow-hidden border-[30px] border-background/80 rounded-[45px] shadow-lg'
     );
 
     if (!hasSource) {

@@ -120,7 +120,8 @@ const PlaybackControlBar = ({
         >
             <div
                 className={cn(
-                    'relative z-20 w-full px-2 lg:px-4 py-3 rounded-2xl border border-white/10 bg-black/60 backdrop-blur-md shadow-2xl transition-opacity duration-200 ease-out pointer-events-auto',
+                    'relative z-20 w-full px-2 lg:px-4 py-3 rounded-2xl border border-white/10 bg-black/60 shadow-2xl transition-opacity duration-200 ease-out pointer-events-auto',
+                    (barVisible || maskAdjust.ghost) && 'backdrop-blur-md',
                     maskAdjust.ghost
                         ? 'opacity-40 pointer-events-none'
                         : barVisible
