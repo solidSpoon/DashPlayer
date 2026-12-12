@@ -211,8 +211,8 @@
                 "description": "Restore subtitle timing offsets to default."
             },
             "nextPlaybackRate": {
-                "title": "Cycle Playback Speed",
-                "description": "Cycle among your preset playback speeds."
+                "title": "Cycle Playback Mode",
+                "description": "Cycle among your checked playback mode presets."
             },
             "aiChat": {
                 "title": "Open AI Chat",

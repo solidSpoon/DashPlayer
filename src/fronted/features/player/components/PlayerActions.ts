@@ -7,7 +7,11 @@
  */
 
 import { usePlayer, type SeekAction } from '@/fronted/features/player/playerStore';
-import { useTrainingModeStore } from '@/fronted/features/player/trainingStore';
+import {
+  useTrainingModeStore,
+  type SentenceGapMode,
+  type TrainingPreset,
+} from '@/fronted/features/player/trainingStore';
 import type { Sentence } from '@/common/types/SentenceC';
 
 /**
@@ -57,7 +61,14 @@ export class PlayerActions {
 
   // 训练模式（skipGap / rewindOnResume 归 trainingStore，为持久化的训练偏好）
   setSkipGap(v: boolean) { useTrainingModeStore.getState().setSkipGap(v); }
-  setShadowing(v: boolean) { this.s.setShadowing(v); }
+  /** 一键应用指定训练方案（同步数值参数、重复策略与句末停顿）。 */
+  applyTrainingPreset(preset: TrainingPreset) { this.s.applyTrainingPreset(preset); }
+  /** 在勾选的播放模式预设之间循环切换，返回切换后的预设。 */
+  cycleTrainingPreset() { return this.s.cycleTrainingPreset(); }
+  /** 关闭当前训练方案，恢复常规连播（1 遍 + 无停顿）。 */
+  clearTrainingPreset() { this.s.clearTrainingPreset(); }
+  /** 设置句末停顿模式（关闭 / 固定秒数 / 按句长留白），可与单句循环和逐句循环正交叠加。 */
+  setSentenceGapMode(mode: SentenceGapMode) { this.s.setSentenceGapMode(mode); }
   setRewindOnResume(v: boolean) { useTrainingModeStore.getState().setRewindOnResume(v); }
   /**
    * 开启/关闭常开逐句循环模式（每句 ×N 后自动下一句）。

@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
 import VolumeSlider from '../VolumeSlider';
-import SpeedSlider from '../SpeedSlider';
 import AudioEnhanceControl from '../AudioEnhanceControl';
 import { Slider } from '@/fronted/components/ui/slider';
 import { cn } from '@/fronted/lib/utils';
@@ -39,13 +38,11 @@ const PlaybackControlBar = ({
     const {
         duration,
         volume,
-        playbackRate,
         muted
     } = usePlayerState(
         (state) => ({
             duration: state.duration,
             volume: state.volume,
-            playbackRate: state.playbackRate,
             muted: state.muted
         }),
         shallow
@@ -159,16 +156,10 @@ const PlaybackControlBar = ({
                         {/* 右侧按钮组：xl 以下收紧间隙。窄窗时这一排摆不下，gap-2 的间隙白花掉十几像素，
                             最右那颗图标就会被容器边缘切掉一半；缩小间隙比藏掉控件代价小得多 */}
                         <div className="flex justify-center items-center gap-1 xl:gap-2">
-                            {/* 训练模式 / 字幕轨道：与全屏控制条共用同一份控件 */}
+                            {/* 播放模式（含倍速与预设）/ 字幕轨道：与全屏控制条共用同一份控件 */}
                             <PlaybackModeControls
                                 popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
                                 onMenuOpenChange={setModeMenuOpen}
-                            />
-                            <SpeedSlider
-                                speed={playbackRate}
-                                popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
-                                triggerClassName={DARK_BAR_BUTTON_HOVER}
-                                onSpeedChange={(speed) => playerActions.setPlaybackRate(speed)}
                             />
                             <VolumeSlider
                                 muted={muted}

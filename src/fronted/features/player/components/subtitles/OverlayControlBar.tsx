@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
 import VolumeSlider from '../VolumeSlider';
-import SpeedSlider from '../SpeedSlider';
 import AudioEnhanceControl from '../AudioEnhanceControl';
 import { Slider } from '@/fronted/components/ui/slider';
 import useLayout from '@/fronted/hooks/useLayout';
@@ -38,13 +37,11 @@ const OverlayControlBar = ({
     const {
         duration,
         volume,
-        playbackRate,
         muted
     } = usePlayerState(
         (state) => ({
             duration: state.duration,
             volume: state.volume,
-            playbackRate: state.playbackRate,
             muted: state.muted
         }),
         shallow
@@ -129,19 +126,10 @@ const OverlayControlBar = ({
                     </div>
                     {/* 右侧按钮组：与普通控制条保持同样的间隙收紧策略（xl 以下 gap-1），两条条子不能长得不一样 */}
                     <div className="flex justify-center items-center gap-1 xl:gap-2 shrink-0">
-                        {/* 训练模式 / 字幕轨道：与普通控制条共用同一份控件 */}
+                        {/* 播放模式（含倍速与预设）/ 字幕轨道：与普通控制条共用同一份控件 */}
                         <PlaybackModeControls
                             popoverOffset={CONTROL_POPOVER_OFFSET_SINGLE_ROW_BAR}
                             onMenuOpenChange={setModeMenuOpen}
-                        />
-                        <SpeedSlider
-                            speed={playbackRate}
-                            popoverOffset={CONTROL_POPOVER_OFFSET_SINGLE_ROW_BAR}
-                            triggerClassName={DARK_BAR_BUTTON_HOVER}
-                            onSpeedChange={(speed) => playerActions.setPlaybackRate(speed)}
-                            onSelectFinish={() => {
-                                setMouseOver(false);
-                            }}
                         />
                         <VolumeSlider
                             muted={muted}

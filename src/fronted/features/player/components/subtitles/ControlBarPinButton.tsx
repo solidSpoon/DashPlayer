@@ -16,7 +16,7 @@ import { DARK_BAR_BUTTON_HOVER } from '@/fronted/features/player/components/Play
 const PIN_NUDGE_DURATION_MS = 4000;
 
 /** 会展示进度的训练模式标识（单句循环 / 句末自动暂停不展示进度，不在其中）。 */
-type ProgressMode = 'loopTimes' | 'loopRates' | 'shadowing';
+type ProgressMode = 'loopTimes' | 'loopRates' | 'sentenceGap';
 
 /**
  * 视频控制条的「钉住」开关。
@@ -35,14 +35,14 @@ export default function ControlBarPinButton() {
     const { t } = useI18nTranslation('player');
     const pinned = usePlayerUi((s) => s.controlBarPinned);
     const toggle = usePlayerUi((s) => s.toggleControlBarPinned);
-    // 逐句循环（重复×N / 倍速精听）与影子跟读会展示进度；单句循环/句末暂停会清空 sentenceLoop，故天然排除
+    // 逐句循环（重复×N / 倍速精听）与句末停顿会展示进度或倒计时；单句循环/句末暂停本身不展示进度
     const sentenceLoop = usePlayer((s) => s.sentenceLoop);
-    const shadowing = usePlayer((s) => s.shadowing);
+    const sentenceGapMode = usePlayer((s) => s.sentenceGapMode);
     let progressMode: ProgressMode | null = null;
     if (sentenceLoop) {
         progressMode = sentenceLoop.rates ? 'loopRates' : 'loopTimes';
-    } else if (shadowing) {
-        progressMode = 'shadowing';
+    } else if (sentenceGapMode !== 'off') {
+        progressMode = 'sentenceGap';
     }
 
     const [nudging, setNudging] = useState(false);

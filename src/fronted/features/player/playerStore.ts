@@ -7,7 +7,11 @@ import { type SrtTender, SrtTenderImpl } from '@/fronted/lib/SrtTender';
 import StrUtil from '@/common/utils/str-util';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import useSetting from '@/fronted/features/settings/settingsStore';
-import { useTrainingModeStore } from '@/fronted/features/player/trainingStore';
+import {
+  useTrainingModeStore,
+  type SentenceGapMode,
+  type TrainingPreset,
+} from '@/fronted/features/player/trainingStore';
 import { playerApi } from '@/fronted/features/player/playerApi';
 
 /**
@@ -153,11 +157,13 @@ interface PlayerState {
   hoverRepeat: boolean;
   autoPlayNext: boolean;
 
-  // 训练模式（组合播放行为）
-  /** 影子跟读：句末暂停留白（时长按本句时长自适应），留白结束后按"跳过句间空隙"开关直跳下一句或自然过渡。 */
-  shadowing: boolean;
-  /** 影子跟读留白暂停状态（若在留白倒计时中，包含总时长与结束时间戳，用于 UI 倒计时环等展现） */
-  shadowingPause: { durationMs: number; untilTs: number } | null;
+  // 训练模式（正交组合：每句遍数/倍速序列 × 句末停顿）
+  /** 当前激活的训练方案 ID（用于高亮菜单项与控制条展示方案名；null 表示未启用方案或由快捷键独立组合）。 */
+  activePresetId: string | null;
+  /** 句末停顿模式：关闭 / 固定秒数 / 按句长留白 / 手动继续，可与正常连播、单句循环、逐句循环自由叠加。 */
+  sentenceGapMode: SentenceGapMode;
+  /** 句末停顿等待态：定时停顿带 durationMs 与 untilTs；手动停顿 untilTs 为 null，等待用户按播放继续。 */
+  sentenceGapPause: { durationMs: number; untilTs: number | null } | null;
   /** 常开的逐句循环模式：每句连播 N 遍后自动下一句（rates 为每遍倍速表）；null 表示关闭。 */
   sentenceLoop: { times: number; rates?: number[]; prevRate: number } | null;
   /** 当前进行中的计划状态（已完成遍数、总遍数、每遍倍速等，供 UI 展示精细进度） */
@@ -220,7 +226,14 @@ interface PlayerState {
   setAutoPlayNext: (v: boolean) => void;
 
   // 训练模式控制
-  setShadowing: (v: boolean) => void;
+  /** 一键应用指定训练方案（同步写入数值参数、重复策略与句末停顿模式）。 */
+  applyTrainingPreset: (preset: TrainingPreset) => void;
+  /** 在勾选参与快捷循环的播放模式预设之间切换到下一个，并返回切换后的预设。 */
+  cycleTrainingPreset: () => TrainingPreset | null;
+  /** 关闭当前训练方案，恢复常规连播（1 遍 + 无句末停顿）。 */
+  clearTrainingPreset: () => void;
+  /** 设置句末停顿模式（关闭 / 固定秒数 / 按句长留白），可与单句循环与逐句循环正交叠加。 */
+  setSentenceGapMode: (mode: SentenceGapMode) => void;
   /** 开启/关闭常开逐句循环模式（每句 ×N 后自动下一句）；传 null 关闭并恢复倍速。 */
   setSentenceLoop: (config: { times: number; rates?: number[] } | null) => void;
   /** 切换"暂缓当前句循环/暂停、播完自然进下一句后恢复原模式"的放行状态。 */
@@ -275,10 +288,11 @@ interface PlayerState {
 // 模块内定时器（不放入 Zustand）
 let timeOverrideTimer: ReturnType<typeof setTimeout> | null = null;
 let currentLockTimer: ReturnType<typeof setTimeout> | null = null;
-// 影子跟读：句末暂停后的自动下一句定时器
-let shadowTimer: ReturnType<typeof setTimeout> | null = null;
-// 影子跟读：已给过留白的句子 key；防止留白结束自然续播时，在句间空隙内再次触发暂停（手动跳转/切源/模式开关时重置）
-let shadowedSentenceKey: string | null = null;
+// 句末停顿：暂停后的自动续播/下一遍定时器与待执行动作
+let gapTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingGapAction: (() => void) | null = null;
+// 正常连播句末停顿：已停顿过的句子 key；防止停顿结束自然续播时，在句间空隙内再次触发暂停（手动跳转/切源/模式切换时重置）
+let gapPausedSentenceKey: string | null = null;
 
 export const usePlayer = create<PlayerState>((set, get) => {
   // 工具：句子 key
@@ -364,15 +378,75 @@ export const usePlayer = create<PlayerState>((set, get) => {
     set((prev) => ({ internal: { ...prev.internal, tailPreview: null } }));
   };
 
-  // 清除影子跟读定时器（手动播放/暂停/seek 均取消待触发的自动下一句）
-  const clearShadowTimer = () => {
-    if (shadowTimer) {
-      clearTimeout(shadowTimer);
-      shadowTimer = null;
+  /**
+   * 清除句末停顿定时器与待执行续播动作（手动暂停/seek/切源/关闭模式时调用）。
+   */
+  const clearGapTimer = () => {
+    if (gapTimer) {
+      clearTimeout(gapTimer);
+      gapTimer = null;
     }
-    if (get().shadowingPause) {
-      set({ shadowingPause: null });
+    pendingGapAction = null;
+    if (get().sentenceGapPause) {
+      set({ sentenceGapPause: null });
     }
+  };
+
+  /**
+   * 根据当前句末停顿模式与目标区间解析停顿策略。
+   *
+   * @param rangeDurationSec 当前句或虚拟组的时长（秒）
+   * @returns 停顿策略：不停顿 / 定时停顿（毫秒）/ 手动等待继续
+   */
+  const resolveSentenceGap = (
+    rangeDurationSec: number
+  ): { kind: 'none' } | { kind: 'timed'; ms: number } | { kind: 'manual' } => {
+    const mode = get().sentenceGapMode;
+    if (mode === 'off') return { kind: 'none' };
+    if (mode === 'manual') return { kind: 'manual' };
+    const cfg = useTrainingModeStore.getState().config;
+    if (mode === 'fixed') {
+      return { kind: 'timed', ms: Math.min(Math.max(cfg.gapFixedSeconds * 1000, 200), 30000) };
+    }
+    // 动态模式：按本句时长 × 留白倍率计算，钳制在 0.5~30s
+    return { kind: 'timed', ms: Math.min(Math.max(rangeDurationSec * cfg.gapDynamicRatio * 1000, 500), 30000) };
+  };
+
+  /**
+   * 进入句末停顿：暂停播放并锁定当前句高亮；定时模式到期自动续播，手动模式等待用户按播放继续。
+   *
+   * @param lockTarget 停顿期间需保持高亮锁定的句子
+   * @param gap 已解析的定时或手动停顿策略
+   * @param onComplete 停顿结束（或用户按播放）后执行的续播回调
+   */
+  const scheduleSentenceGapPause = (
+    lockTarget: Sentence | null,
+    gap: { kind: 'timed'; ms: number } | { kind: 'manual' },
+    onComplete: () => void
+  ) => {
+    get().pause();
+    if (gap.kind === 'manual') {
+      set({ sentenceGapPause: { durationMs: 0, untilTs: null } });
+      if (lockTarget) {
+        // 手动停顿期间锁定当前句高亮，避免播放头惯性滑入下一句触发跳句
+        activateCurrentLock(lockTarget, 3000);
+      }
+      pendingGapAction = onComplete;
+      return;
+    }
+    set({ sentenceGapPause: { durationMs: gap.ms, untilTs: Date.now() + gap.ms } });
+    // 暂停生效前播放头可能滑入下一句区间并触发一次时间回写，把高亮锁到停顿结束以防字幕提前跳句
+    if (lockTarget) {
+      activateCurrentLock(lockTarget, gap.ms + 1500);
+    }
+    pendingGapAction = onComplete;
+    gapTimer = setTimeout(() => {
+      gapTimer = null;
+      const action = pendingGapAction;
+      pendingGapAction = null;
+      set({ sentenceGapPause: null });
+      action?.();
+    }, gap.ms);
   };
 
   /**
@@ -567,10 +641,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     return Date.now() - lastSeekAt > OVERDUE_TIME;
   };
 
-  // 时间驱动：尾部预览 → 瞬态播放计划 → autoPause → singleRepeat → 悬停临时循环 → 影子跟读/跳过空隙 → 正常回写
+  // 时间驱动：尾部预览 → 瞬态播放计划 → singleRepeat → 悬停临时循环 → 句末停顿/跳过空隙 → 正常回写
   const onTimeUpdate = () => {
     const state = get();
-    const { playing, autoPause, singleRepeat, hoverRepeat, shadowing, sentenceLoop, currentSentence, srtTender, virtualGroup } = state;
+    const { playing, singleRepeat, hoverRepeat, sentenceLoop, sentenceGapPause, currentSentence, srtTender, virtualGroup } = state;
     // 跳过句间空隙属于持久化的训练偏好，每轮实时读取以保证弹窗/菜单改动即时生效
     const skipGap = useTrainingModeStore.getState().skipGap;
     const { lastSeekAt, tailPreview, currentLock, transientPlan, loopPassThrough } = state.internal;
@@ -667,43 +741,73 @@ export const usePlayer = create<PlayerState>((set, get) => {
       }
       if (playing && effectiveTime > transientPlan.range.end) {
         const done = transientPlan.loopDone + 1;
+        const gap = resolveSentenceGap(transientPlan.range.end - transientPlan.range.start);
         if (done >= transientPlan.loopTotal) {
-          if (sentenceLoop && !skipGap) {
-            // 不跳过空隙：标记计划完成，恢复基准倍速后让空隙自然播过去，进入下一句再续开新一轮
-            if (transientPlan.prevRate !== get().playbackRate) {
-              set({ playbackRate: transientPlan.prevRate });
+          const finishPlan = (resumedFromGap: boolean) => {
+            const currentSkipGap = useTrainingModeStore.getState().skipGap;
+            const currentLoop = get().sentenceLoop;
+            if (currentLoop && !currentSkipGap) {
+              // 不跳过空隙：标记计划完成，恢复基准倍速后让空隙自然播过去，进入下一句再续开新一轮
+              if (transientPlan.prevRate !== get().playbackRate) {
+                set({ playbackRate: transientPlan.prevRate });
+              }
+              set((prev) => ({
+                activePlan: null,
+                ...(resumedFromGap ? { playing: true, playRequestId: prev.playRequestId + 1 } : {}),
+                internal: { ...prev.internal, transientPlan: { ...transientPlan, loopDone: done, completed: true } }
+              }));
+            } else {
+              // 跳过空隙（或一次性计划）：直接跳下一句开头；常开模式续开一轮，否则恢复倍速
+              set((prev) => ({
+                activePlan: null,
+                internal: { ...prev.internal, transientPlan: null }
+              }));
+              get().nextSentence();
+              if (currentLoop) {
+                beginSentencePlan(currentLoop, false);
+              } else if (transientPlan.prevRate !== get().playbackRate) {
+                set({ playbackRate: transientPlan.prevRate });
+              }
             }
-            set((prev) => ({
-              activePlan: null,
-              internal: { ...prev.internal, transientPlan: { ...transientPlan, loopDone: done, completed: true } }
-            }));
+          };
+          if (gap.kind !== 'none') {
+            const planRef = transientPlan;
+            scheduleSentenceGapPause(transientPlan.anchor, gap, () => {
+              const s = get();
+              if (!s.playing && s.internal.transientPlan === planRef) {
+                finishPlan(true);
+              }
+            });
           } else {
-            // 跳过空隙（或一次性计划）：直接跳下一句开头；常开模式续开一轮，否则恢复倍速
-            set((prev) => ({
-              activePlan: null,
-              internal: { ...prev.internal, transientPlan: null }
-            }));
-            get().nextSentence();
-            if (sentenceLoop) {
-              beginSentencePlan(sentenceLoop, false);
-            } else if (transientPlan.prevRate !== get().playbackRate) {
-              set({ playbackRate: transientPlan.prevRate });
-            }
+            finishPlan(false);
           }
         } else {
-          set((prev) => ({
-            activePlan: {
-              loopDone: done,
-              loopTotal: transientPlan.loopTotal,
-              rates: transientPlan.rates
-            },
-            internal: { ...prev.internal, transientPlan: { ...transientPlan, loopDone: done } }
-          }));
-          const plan = get().internal.transientPlan;
-          if (plan?.rates && plan.rates[done] !== undefined) {
-            set({ playbackRate: plan.rates[done] });
+          const startNextRound = () => {
+            set((prev) => ({
+              activePlan: {
+                loopDone: done,
+                loopTotal: transientPlan.loopTotal,
+                rates: transientPlan.rates
+              },
+              internal: { ...prev.internal, transientPlan: { ...transientPlan, loopDone: done } }
+            }));
+            const plan = get().internal.transientPlan;
+            if (plan?.rates && plan.rates[done] !== undefined) {
+              set({ playbackRate: plan.rates[done] });
+            }
+            get().seekToTarget({ time: transientPlan.range.start, target: transientPlan.anchor });
+          };
+          if (gap.kind !== 'none') {
+            const planRef = transientPlan;
+            scheduleSentenceGapPause(transientPlan.anchor, gap, () => {
+              const s = get();
+              if (!s.playing && s.internal.transientPlan === planRef) {
+                startNextRound();
+              }
+            });
+          } else {
+            startNextRound();
           }
-          get().seekToTarget({ time: transientPlan.range.start, target: transientPlan.anchor });
         }
       }
       return;
@@ -715,27 +819,27 @@ export const usePlayer = create<PlayerState>((set, get) => {
       return;
     }
 
-    // 3) AutoPause（基于当前句）
-    if (currentSentence && playing && autoPause) {
-      const { start, end } = srtTender.mapSeekTime(currentSentence);
-      if (effectiveTime > end) {
-        state.pause();
-        state.onPlaySeek(start);
-      }
-      return;
-    }
-
-    // 4) SingleRepeat：组优先（保留 overdue；单句冻结，虚拟组内允许高亮随时间移动）
+    // 3) SingleRepeat（每句遍数 = ∞）：组优先，支持与句末停顿（固定 / 跟读 / 手动）正交叠加
     if (playing && singleRepeat) {
       const { start, end } = state.getLoopRange();
       const focusInGroup = isFocusInVirtualGroup();
       if (effectiveTime > end) {
-        if (focusInGroup && virtualGroup.active && virtualGroup.sentences.length > 0) {
-          const first = virtualGroup.sentences.slice().sort((a, b) => a.index - b.index)[0];
-          state.seekToTarget({ time: start, target: first });
+        const loopTarget =
+          focusInGroup && virtualGroup.active && virtualGroup.sentences.length > 0
+            ? virtualGroup.sentences.slice().sort((a, b) => a.index - b.index)[0]
+            : currentSentence ?? undefined;
+        const gap = resolveSentenceGap(end - start);
+        if (gap.kind !== 'none') {
+          scheduleSentenceGapPause(loopTarget ?? null, gap, () => {
+            const s = get();
+            if (s.singleRepeat && !s.playing) {
+              s.seekToTarget({ time: start, target: loopTarget });
+            }
+          });
         } else {
-          state.seekToTarget({ time: start, target: currentSentence ?? undefined });
+          state.seekToTarget({ time: start, target: loopTarget });
         }
+        return;
       }
       // 仅在焦点位于虚拟组内时：允许高亮随时间在组内流动；单句循环保持冻结
       if (focusInGroup && virtualGroup.active && virtualGroup.sentences.length > 0) {
@@ -759,26 +863,16 @@ export const usePlayer = create<PlayerState>((set, get) => {
       return;
     }
 
-    // 6) 句末处理：影子跟读 / 跳过句间空隙（均要求播放中且已越过当前句结尾）
+    // 6) 句末处理：正常连播（遍数 = 1）下的句末停顿（固定间隔 / 跟读留白 / 手动继续）与跳过句间空隙
     if (playing && currentSentence) {
       const { start, end } = srtTender.mapSeekTime(currentSentence);
       if (effectiveTime > end) {
-        if (shadowing && shadowedSentenceKey !== sentenceKey(currentSentence)) {
-          // 影子跟读：原地停在句尾暂停留白（供跟读），留白结束后再过渡到下一句续播
-          state.pause();
-          clearShadowTimer();
-          shadowedSentenceKey = sentenceKey(currentSentence);
-          // 留白时长按本句时长 × 留白倍率（默认 1.5），钳制在 0.5~15s
-          const ratio = useTrainingModeStore.getState().config.shadowingRatio || 1.5;
-          const pauseMs = Math.min(Math.max((end - start) * ratio * 1000, 500), 15000);
-          set({ shadowingPause: { durationMs: pauseMs, untilTs: Date.now() + pauseMs } });
-          // 暂停生效前播放头可能滑入下一句区间并触发一次时间回写，把高亮锁到留白结束以防字幕提前跳句
-          activateCurrentLock(currentSentence, pauseMs + 1500);
-          shadowTimer = setTimeout(() => {
-            shadowTimer = null;
-            set({ shadowingPause: null });
+        const gap = resolveSentenceGap(end - start);
+        if (gap.kind !== 'none' && gapPausedSentenceKey !== sentenceKey(currentSentence)) {
+          gapPausedSentenceKey = sentenceKey(currentSentence);
+          scheduleSentenceGapPause(currentSentence, gap, () => {
             const s = get();
-            if (s.shadowing && !s.playing) {
+            if (s.sentenceGapMode !== 'off' && !s.playing) {
               if (useTrainingModeStore.getState().skipGap) {
                 // 跳过空隙：直接跳到下一句开头并继续播放
                 s.nextSentence();
@@ -788,7 +882,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
                 set((prev) => ({ playing: true, playRequestId: prev.playRequestId + 1 }));
               }
             }
-          }, pauseMs);
+          });
           return;
         }
         if (skipGap) {
@@ -802,8 +896,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
       }
     }
 
-    // 7) 正常模式：按时间回写 currentSentence（若当前未锁定）
-    if (!singleRepeat && !hoverRepeat && !autoPause) {
+    // 7) 正常模式：按时间回写 currentSentence（停顿等待中或锁定期内不回写）
+    if (!singleRepeat && !hoverRepeat && !sentenceGapPause) {
       if (currentLock?.active && Date.now() < currentLock.untilTs) {
         // 锁定期内，不回写，保持 UI 高亮为用户刚选中的句子
         return;
@@ -878,10 +972,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
   };
 
   /**
-   * 统一的恢复播放入口：取消待触发的影子跟读自动下一句，并按 rewindOnResume 决定是否回退句首。
+   * 统一的恢复播放入口：若正处于句末停顿倒计时，则提前结束等待并立即执行待续播动作；
+   * 否则按延迟播放起点或 rewindOnResume 决定恢复位置。
    */
   const startPlayback = () => {
-    clearShadowTimer();
+    if (pendingGapAction) {
+      const action = pendingGapAction;
+      clearGapTimer();
+      action();
+      return;
+    }
+    clearGapTimer();
     const { onPlaySeekTime, exactPlayTime } = get().internal;
     if (onPlaySeekTime !== null) {
       get().seekToTarget({ time: onPlaySeekTime, target: get().currentSentence ?? undefined });
@@ -917,8 +1018,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     hoverRepeat: false,
     autoPlayNext: false,
 
-    shadowing: false,
-    shadowingPause: null,
+    activePresetId: 'normal',
+    sentenceGapMode: 'off',
+    sentenceGapPause: null,
     sentenceLoop: null,
     activePlan: null,
     loopPassThrough: false,
@@ -948,9 +1050,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     setSource: (src) => {
       if (timeOverrideTimer) { clearTimeout(timeOverrideTimer); timeOverrideTimer = null; }
       if (currentLockTimer) { clearTimeout(currentLockTimer); currentLockTimer = null; }
-      clearShadowTimer();
+      clearGapTimer();
       clearTransientPlan();
-      shadowedSentenceKey = null;
+      gapPausedSentenceKey = null;
       set({
         src,
         playing: false,
@@ -959,7 +1061,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         playRequestId: 0,
         mediaErrorCode: null,
         playbackStallCount: 0,
-        shadowingPause: null,
+        sentenceGapPause: null,
         activePlan: null,
         loopPassThrough: false,
         virtualGroup: { active: false, sentences: [] },
@@ -980,7 +1082,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
     loadSubtitles: (sentences, tender) => {
       clearLoopPassThrough();
       clearTransientPlan();
-      shadowedSentenceKey = null;
+      clearGapTimer();
+      gapPausedSentenceKey = null;
       const srt = tender ?? new SrtTenderImpl(sentences);
       const indexing = buildIndexingCache(sentences);
 
@@ -1038,13 +1141,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
     clearSubtitles: () => {
       clearLoopPassThrough();
       clearTransientPlan();
-      clearShadowTimer();
-      shadowedSentenceKey = null;
+      clearGapTimer();
+      gapPausedSentenceKey = null;
       set((prev) => ({
         srtTender: null,
         sentences: [],
         currentSentence: null,
-        shadowingPause: null,
+        sentenceGapPause: null,
         activePlan: null,
         loopPassThrough: false,
         virtualGroup: { active: false, sentences: [] },
@@ -1063,22 +1166,22 @@ export const usePlayer = create<PlayerState>((set, get) => {
     },
 
     /**
-     * 暂停播放：同时取消待触发的影子跟读自动下一句。
+     * 暂停播放：同时取消待触发的句末停顿续播定时器。
      */
     pause: () => {
-      clearShadowTimer();
+      clearGapTimer();
       set({ playing: false });
     },
 
     /**
-     * 切换播放/暂停：开启时走统一启动逻辑，关闭时取消影子跟读定时器。
+     * 切换播放/暂停：开启时走统一启动逻辑，关闭时取消句末停顿定时器。
      */
     togglePlay: () => {
       const next = !get().playing;
       if (next) {
         startPlayback();
       } else {
-        clearShadowTimer();
+        clearGapTimer();
         set({ playing: false });
       }
     },
@@ -1095,9 +1198,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
      */
     seekTo: (seekTime) => {
       clearLoopPassThrough();
-      clearShadowTimer();
+      clearGapTimer();
       clearTransientPlan();
-      shadowedSentenceKey = null;
+      gapPausedSentenceKey = null;
       const srtTender = get().srtTender;
       const currentSeek = get().seekTime;
       const next = typeof seekTime === 'function' ? seekTime(currentSeek) : seekTime;
@@ -1127,8 +1230,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
      * @param play 是否在 seek 后继续播放
      */
     seekToTarget: ({ time, target, overrideMs = SEEK_OVERRIDE_MS, lockMs = CURRENT_LOCK_MS, play = true }) => {
-      clearShadowTimer();
-      shadowedSentenceKey = null;
+      clearGapTimer();
+      gapPausedSentenceKey = null;
       if (timeOverrideTimer) {
         clearTimeout(timeOverrideTimer);
         timeOverrideTimer = null;
@@ -1186,23 +1289,20 @@ export const usePlayer = create<PlayerState>((set, get) => {
       });
     },
 
-    // 模式控制（句末行为互斥：开启任一会关闭其他句末模式）
+    // 模式控制：重复遍数（1 / N / ∞ / 递进倍速）与句末停顿（off / fixed / dynamic / manual）完全正交
     /**
-     * 句末自动暂停：本句播完暂停，续播从句首开始。
-     * 开启时自动关闭其他句末模式（单句循环/影子跟读/逐句循环计划）。
+     * 句末自动暂停（快捷入口）：等价于把句末停顿切换为「手动继续（manual）」或关闭（off）。
+     * 与每句遍数（1 / N / ∞）完全正交，不清除当前重复模式。
+     */
+    /**
+     * 句末自动暂停（快捷键入口）：在当前预设基础上实时切换句末停顿为「手动继续」或「关闭」，不切走当前预设。
      */
     setAutoPause: (v) => {
-      clearLoopPassThrough();
-      if (!v) {
-        set({ autoPause: false });
-        return;
-      }
-      clearSentenceLoopMode();
-      set({ autoPause: true, singleRepeat: false, shadowing: false, hoverRepeat: false });
+      get().setSentenceGapMode(v ? 'manual' : 'off');
     },
     /**
-     * 单句循环：当前句（虚拟组为整组）无限循环。
-     * 开启时自动关闭其他句末模式（句末暂停/影子跟读/逐句循环计划）。
+     * 单句循环（快捷键入口）：在当前预设基础上实时切换每句遍数为 ∞ 或关闭，不切走当前预设。
+     * 开启时自动关闭逐句有限循环计划，保留已开启的句末停顿配置。
      */
     setSingleRepeat: (v) => {
       clearLoopPassThrough();
@@ -1210,8 +1310,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
         set({ singleRepeat: false, hoverRepeat: false });
         return;
       }
+      clearGapTimer();
       clearSentenceLoopMode();
-      set({ singleRepeat: true, autoPause: false, shadowing: false, hoverRepeat: false });
+      set({ singleRepeat: true, hoverRepeat: false });
     },
     /**
      * 悬停临时单句循环：鼠标悬停主字幕胶囊区期间临时循环当前句。
@@ -1223,30 +1324,155 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     // 训练模式控制
     /**
-     * 影子跟读：句末暂停留白后自动下一句。
-     * 开启时自动关闭其他句末模式（单句循环/句末暂停/逐句循环计划）。
+     * 一键应用指定播放模式预设：同步倍速、遍数、句末停顿与辅助开关（skipGap / rewindOnResume）。
+     * @param preset 待启用的播放模式预设
      */
-    setShadowing: (v) => {
+    applyTrainingPreset: (preset) => {
       clearLoopPassThrough();
-      shadowedSentenceKey = null;
-      if (!v) {
-        clearShadowTimer();
-        set({ shadowing: false });
+      clearTailPreview();
+      clearGapTimer();
+      gapPausedSentenceKey = null;
+
+      // 同步预设中的数值参数与辅助开关到 trainingStore
+      const trainingStore = useTrainingModeStore.getState();
+      const cfgPatch: Partial<{
+        repeatTimes: number;
+        progressiveRates: number[];
+        gapFixedSeconds: number;
+        gapDynamicRatio: number;
+      }> = {};
+      if (preset.speed.mode === 'progressive') {
+        cfgPatch.progressiveRates = [...preset.speed.rates];
+      } else if (preset.repeat.type === 'count') {
+        cfgPatch.repeatTimes = preset.repeat.times;
+      }
+      if (preset.gap.mode === 'fixed') {
+        cfgPatch.gapFixedSeconds = preset.gap.seconds;
+      } else if (preset.gap.mode === 'dynamic') {
+        cfgPatch.gapDynamicRatio = preset.gap.ratio;
+      }
+      if (Object.keys(cfgPatch).length > 0) {
+        trainingStore.updateConfig(cfgPatch);
+      }
+      trainingStore.setSkipGap(preset.skipGap);
+      trainingStore.setRewindOnResume(preset.rewindOnResume);
+
+      // 递进倍速：遍数由倍速序列决定
+      if (preset.speed.mode === 'progressive') {
+        const rates = preset.speed.rates.length >= 2 ? [...preset.speed.rates] : [0.75, 1.0, 1.25];
+        const prevRate = get().sentenceLoop?.prevRate ?? get().playbackRate;
+        set({
+          sentenceLoop: { times: rates.length, rates, prevRate },
+          singleRepeat: false,
+          hoverRepeat: false,
+          sentenceGapMode: preset.gap.mode,
+          autoPause: preset.gap.mode === 'manual',
+          activePresetId: preset.id,
+        });
+        beginSentencePlan(get().sentenceLoop!, true);
         return;
       }
-      clearSentenceLoopMode();
-      set({ shadowing: true, singleRepeat: false, autoPause: false, hoverRepeat: false });
+
+      // 固定倍速 + 每句遍数
+      const targetRate = preset.speed.rate;
+      if (preset.repeat.type === 'infinite') {
+        clearSentenceLoopMode();
+        set({
+          playbackRate: targetRate,
+          singleRepeat: true,
+          hoverRepeat: false,
+          sentenceGapMode: preset.gap.mode,
+          autoPause: preset.gap.mode === 'manual',
+          activePresetId: preset.id,
+        });
+      } else if (preset.repeat.times <= 1) {
+        clearSentenceLoopMode();
+        set({
+          playbackRate: targetRate,
+          singleRepeat: false,
+          hoverRepeat: false,
+          sentenceGapMode: preset.gap.mode,
+          autoPause: preset.gap.mode === 'manual',
+          activePresetId: preset.id,
+        });
+      } else {
+        set({
+          playbackRate: targetRate,
+          sentenceLoop: { times: preset.repeat.times, prevRate: targetRate },
+          singleRepeat: false,
+          hoverRepeat: false,
+          sentenceGapMode: preset.gap.mode,
+          autoPause: preset.gap.mode === 'manual',
+          activePresetId: preset.id,
+        });
+        beginSentencePlan(get().sentenceLoop!, true);
+      }
     },
 
     /**
-     * 开启/关闭常开逐句循环模式：开启时立即为当前句开启第一轮计划；
+     * 在已勾选参与快捷循环（inCycle）的播放模式预设之间切换到下一个。
+     * @returns 切换后生效的预设；若无任何预设勾选则返回 null
+     */
+    cycleTrainingPreset: () => {
+      const cycleList = useTrainingModeStore.getState().presets.filter((p) => p.inCycle);
+      if (cycleList.length === 0) return null;
+      const currentId = get().activePresetId;
+      const currentIdx = cycleList.findIndex((p) => p.id === currentId);
+      const next = cycleList[currentIdx === -1 ? 0 : (currentIdx + 1) % cycleList.length];
+      get().applyTrainingPreset(next);
+      return next;
+    },
+
+    /**
+     * 恢复常规观看（固定 1.0x + 每句 1 遍 + 无句末停顿 + 关闭辅助开关）。
+     */
+    clearTrainingPreset: () => {
+      const normal = useTrainingModeStore.getState().presets.find((p) => p.id === 'normal');
+      if (normal) {
+        get().applyTrainingPreset(normal);
+        return;
+      }
+      clearLoopPassThrough();
+      clearTailPreview();
+      clearGapTimer();
+      clearSentenceLoopMode();
+      gapPausedSentenceKey = null;
+      useTrainingModeStore.getState().setSkipGap(false);
+      useTrainingModeStore.getState().setRewindOnResume(false);
+      set({
+        activePresetId: 'normal',
+        playbackRate: 1.0,
+        singleRepeat: false,
+        hoverRepeat: false,
+        sentenceGapMode: 'off',
+        autoPause: false,
+      });
+    },
+
+    /**
+     * 设置句末停顿模式（关闭 / 固定秒数 / 按句长留白 / 手动继续）。
+     * 与正常连播、单句循环、逐句循环、递进倍速完全正交叠加；保留当前 activePresetId 以便面板识别「基于该预设的实时微调」。
+     * @param mode 目标句末停顿模式
+     */
+    setSentenceGapMode: (mode) => {
+      clearLoopPassThrough();
+      gapPausedSentenceKey = null;
+      clearGapTimer();
+      set({
+        sentenceGapMode: mode,
+        autoPause: mode === 'manual',
+      });
+    },
+
+    /**
+     * 开启/关闭常开逐句循环模式：开启时立即为当前句开启第一轮计划，保留已开启的句末停顿与 activePresetId；
      * 关闭时取消进行中的计划并恢复模式开启前的倍速。
-     * 开启时自动关闭其他句末模式（单句循环/句末暂停/影子跟读）。
+     * 开启时自动关闭单句循环。
      */
     setSentenceLoop: (config) => {
       clearLoopPassThrough();
       clearTailPreview();
-      clearShadowTimer();
+      clearGapTimer();
       if (!config) {
         clearSentenceLoopMode();
         return;
@@ -1254,7 +1480,11 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (config.times < 1) return;
       // 切换配置时保留最初开启前的倍速作为恢复基准
       const prevRate = get().sentenceLoop?.prevRate ?? get().playbackRate;
-      set({ sentenceLoop: { times: config.times, rates: config.rates, prevRate }, singleRepeat: false, autoPause: false, shadowing: false, hoverRepeat: false });
+      set({
+        sentenceLoop: { times: config.times, rates: config.rates, prevRate },
+        singleRepeat: false,
+        hoverRepeat: false,
+      });
       beginSentencePlan(get().sentenceLoop!, true);
     },
 
@@ -1286,6 +1516,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         state.sentenceLoop !== null ||
         state.autoPause ||
         state.hoverRepeat ||
+        state.sentenceGapMode !== 'off' ||
         transientPlan !== null;
       if (!hasLoopOrHoldMode || !srtTender) {
         return 'noop';
@@ -1310,6 +1541,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         bypassedKeys.add(transientPlan.anchorKey);
       }
 
+      clearGapTimer();
       clearTailPreview();
       set((prev) => ({
         loopPassThrough: true,
