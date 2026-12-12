@@ -5,6 +5,8 @@ import { t } from './lib';
 interface PauseMenuProps {
     /** 是否显示；视频暂停且没有播放错误时才展开。 */
     open: boolean;
+    /** 当前视频标题，展示在返回键右侧。 */
+    title?: string;
     /** 当前播放模式按钮文案（如「常规」「精听复读」）。 */
     modeLabel?: string;
     /** 字幕生成中的紧凑提示文案（如「排队中」「45%」），为空时不展示。 */
@@ -18,10 +20,11 @@ interface PauseMenuProps {
 }
 
 /**
- * 暂停时压在视频上沿的顶栏按钮：左边回最近播放、右边显示半透明描边模式按钮（及字幕生成进度胶囊）。
+ * 暂停时压在视频上沿的顶栏：左边回最近播放、中间单行视频标题、右边模式与字幕生成胶囊。
  */
 const PauseMenu = ({
     open,
+    title,
     modeLabel,
     transcriptionBadge,
     onSettings,
@@ -40,8 +43,9 @@ const PauseMenu = ({
                 aria-label={t('返回最近播放', 'Back to recent plays')}
                 onClick={onHome}
             >
-                <ChevronLeft size={24} strokeWidth={2.2} aria-hidden />
+                <ChevronLeft size={22} strokeWidth={2.2} aria-hidden />
             </button>
+            {title && <div className="pause-title">{title}</div>}
             <div className="pause-right">
                 {transcriptionBadge && (
                     <button

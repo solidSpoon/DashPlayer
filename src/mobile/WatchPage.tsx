@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Subtitles } from 'lucide-react';
+import { Play, Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import type { PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
 import { mobileApi } from './api';
@@ -325,118 +325,136 @@ const WatchPlayer = ({
 
     return (
         <div className="view watch">
-            {/* 点视频切播放/暂停是触屏习惯；键盘和读屏用户走 VideoBar 里的播放键（有 aria-label）。 */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-            <div className={`player${detail.isAudio ? ' audio' : ''}`} onClick={handlePlayerClick}>
-                {/* 字幕由页面自绘，不使用 WebVTT track，关闭 jsx-a11y 的 captions 规则。 */}
-                {/* 不用 controls：iOS 会在暂停时浮出系统控件层，位置不受页面控制且会和叠在视频上的圆钮重叠；
-                    播放/进度/全屏由 VideoBar 自绘。 */}
-                {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-                <video
-                    ref={videoRef}
-                    playsInline
-                    preload="metadata"
-                    src={detail.streamUrl}
-                    onLoadedMetadata={handleLoadedMetadata}
-                    onTimeUpdate={handleTimeUpdate}
-                    onSeeking={handleSeeking}
-                    onSeeked={handleSeeked}
-                    onPause={handlePause}
-                    onPlay={handlePlay}
-                    onEnded={handleEnded}
-                    onError={handleError}
-                    onLoadedData={handleLoadedData}
-                />
-                {videoError && (
-                    <div className="video-note">
-                        <div className="video-note-title">
-                            {t('手机浏览器放不了这个格式', 'This format cannot play in the phone browser')}
-                        </div>
-                        <div className="video-note-text">
-                            {t(
-                                '可以回到电脑上，用 DashPlayer 的「播放修复」生成 MP4 后再试。',
-                                'Run Playback Repair in DashPlayer on your computer to make an MP4, then try again.',
-                            )}
-                        </div>
+            <div className="watch-layout">
+                <div className="watch-primary">
+                    {/* 点视频切播放/暂停是触屏习惯；键盘和读屏用户走 VideoBar 里的播放键（有 aria-label）。 */}
+                    {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+                    <div className={`player${detail.isAudio ? ' audio' : ''}`} onClick={handlePlayerClick}>
+                        {/* 字幕由页面自绘，不使用 WebVTT track，关闭 jsx-a11y 的 captions 规则。 */}
+                        {/* 不用 controls：iOS 会在暂停时浮出系统控件层，位置不受页面控制且会和叠在视频上的圆钮重叠；
+                            播放/进度/全屏由 VideoBar 自绘。 */}
+                        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                        <video
+                            ref={videoRef}
+                            playsInline
+                            preload="metadata"
+                            src={detail.streamUrl}
+                            onLoadedMetadata={handleLoadedMetadata}
+                            onTimeUpdate={handleTimeUpdate}
+                            onSeeking={handleSeeking}
+                            onSeeked={handleSeeked}
+                            onPause={handlePause}
+                            onPlay={handlePlay}
+                            onEnded={handleEnded}
+                            onError={handleError}
+                            onLoadedData={handleLoadedData}
+                        />
+                        {videoError && (
+                            <div className="video-note">
+                                <div className="video-note-title">
+                                    {t('手机浏览器放不了这个格式', 'This format cannot play in the phone browser')}
+                                </div>
+                                <div className="video-note-text">
+                                    {t(
+                                        '可以回到电脑上，用 DashPlayer 的「播放修复」生成 MP4 后再试。',
+                                        'Run Playback Repair in DashPlayer on your computer to make an MP4, then try again.',
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        <PauseMenu
+                            open={pauseMenuOpen}
+                            title={detail.title}
+                            modeLabel={modeLabel}
+                            transcriptionBadge={transcriptionBadge}
+                            onSettings={openSettings}
+                            onHome={() => navigate('/', { replace: true })}
+                        />
+                        {pauseMenuOpen && (
+                            <button
+                                type="button"
+                                className="player-center-play"
+                                aria-label={t('播放', 'Play')}
+                                onClick={togglePlay}
+                            >
+                                <Play size={30} fill="currentColor" aria-hidden />
+                            </button>
+                        )}
+                        <VideoBar
+                            paused={paused}
+                            position={position}
+                            duration={duration}
+                            disabled={videoError}
+                            onTogglePlay={togglePlay}
+                            onSeek={seekTo}
+                            onFullscreen={enterFullscreen}
+                        />
                     </div>
-                )}
-                <PauseMenu
-                    open={pauseMenuOpen}
-                    modeLabel={modeLabel}
-                    transcriptionBadge={transcriptionBadge}
-                    onSettings={openSettings}
-                    onHome={() => navigate('/', { replace: true })}
-                />
-                <VideoBar
-                    paused={paused}
-                    position={position}
-                    duration={duration}
-                    disabled={videoError}
-                    onTogglePlay={togglePlay}
-                    onSeek={seekTo}
-                    onFullscreen={enterFullscreen}
-                />
-            </div>
 
-            <div className="subs-wrap">
-                <MainSubtitle
-                    line={currentLine}
-                    translation={currentTranslation}
-                    showEnglish={showEnglish}
-                    showTranslation={showTranslation}
-                    onWord={lookupWord}
-                    onLongPress={openSettings}
-                />
-                <div className="subs fixed-slots-wrap" ref={slotsContainerRef}>
-                    {effectiveDetail.subtitles.length === 0 ? (
-                        <div className="subs-empty">
-                            <div>{t('当前视频暂无字幕', 'No subtitles matched this video.')}</div>
-                            {transcriptionNotice && <div className="subs-empty-err">{transcriptionNotice}</div>}
-                            {isTranscribing ? (
-                                <button
-                                    type="button"
-                                    className="dl-secondary-btn"
-                                    onClick={() => void cancelTranscription()}
-                                >
-                                    {t(`字幕生成中（${transcriptionBadge ?? ''}）· 取消`, `Generating (${transcriptionBadge ?? ''}) · Cancel`)}
-                                </button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    className="dl-primary-btn"
-                                    onClick={() => void startTranscription()}
-                                >
-                                    <Subtitles size={16} />
-                                    <span>{t('在电脑端生成字幕', 'Generate subtitles on computer')}</span>
-                                </button>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="fixed-slots-col">
-                            {Array.from({ length: sideSlots * 2 + 1 }, (_, i) => {
-                                const offset = i - sideSlots;
-                                const anchorIdx = currentIndex >= 0 && currentIndex < effectiveDetail.subtitles.length
-                                    ? currentIndex
-                                    : 0;
-                                const targetIdx = anchorIdx + offset;
-                                const line = effectiveDetail.subtitles[targetIdx];
-                                const isCenter = offset === 0;
-                                if (!line) {
-                                    return <div key={`empty-${offset}`} className="fixed-slot-empty" aria-hidden="true" />;
-                                }
-                                return (
+                    <div className="main-sub-card">
+                        <MainSubtitle
+                            line={currentLine}
+                            translation={currentTranslation}
+                            showEnglish={showEnglish}
+                            showTranslation={showTranslation}
+                            onWord={lookupWord}
+                            onLongPress={openSettings}
+                        />
+                    </div>
+                </div>
+
+                <div className="watch-slots-card">
+                    <div className="fixed-slots-wrap" ref={slotsContainerRef}>
+                        {effectiveDetail.subtitles.length === 0 ? (
+                            <div className="subs-empty">
+                                <div>{t('当前视频暂无字幕', 'No subtitles matched this video.')}</div>
+                                {transcriptionNotice && <div className="subs-empty-err">{transcriptionNotice}</div>}
+                                {isTranscribing ? (
                                     <button
-                                        key={`slot-${offset}`}
                                         type="button"
-                                        className={`fixed-slot${isCenter ? ' center' : ''}${isCenter && replayPulse ? ' pulse' : ''}`}
-                                        onClick={() => handleSlotClick(targetIdx)}
+                                        className="dl-secondary-btn"
+                                        onClick={() => void cancelTranscription()}
                                     >
-                                        <span className="fixed-slot-text">{line.en}</span>
+                                        {t(`字幕生成中（${transcriptionBadge ?? ''}）· 取消`, `Generating (${transcriptionBadge ?? ''}) · Cancel`)}
                                     </button>
-                                );
-                            })}
-                        </div>
-                    )}
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="dl-primary-btn"
+                                        onClick={() => void startTranscription()}
+                                    >
+                                        <Subtitles size={16} />
+                                        <span>{t('在电脑端生成字幕', 'Generate subtitles on computer')}</span>
+                                    </button>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="fixed-slots-col">
+                                {Array.from({ length: sideSlots * 2 + 1 }, (_, i) => {
+                                    const offset = i - sideSlots;
+                                    const anchorIdx = currentIndex >= 0 && currentIndex < effectiveDetail.subtitles.length
+                                        ? currentIndex
+                                        : 0;
+                                    const targetIdx = anchorIdx + offset;
+                                    const line = effectiveDetail.subtitles[targetIdx];
+                                    const isCenter = offset === 0;
+                                    if (!line) {
+                                        return <div key={`empty-${offset}`} className="fixed-slot-empty" aria-hidden="true" />;
+                                    }
+                                    return (
+                                        <button
+                                            key={`slot-${offset}`}
+                                            type="button"
+                                            className={`fixed-slot${isCenter ? ' center' : ''}${isCenter && replayPulse ? ' pulse' : ''}`}
+                                            onClick={() => handleSlotClick(targetIdx)}
+                                        >
+                                            <span className="fixed-slot-text">{line.en}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 

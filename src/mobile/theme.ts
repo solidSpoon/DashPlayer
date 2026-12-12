@@ -35,12 +35,21 @@ export const readTheme = (): AppTheme => {
  * @param theme 主题。
  */
 const syncChromeColor = (theme: AppTheme): void => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (!meta) {
+    const onWatch = document.documentElement.dataset.page === 'watch';
+    const nextColor = onWatch ? WATCH_CHROME_COLOR : THEME_COLORS[theme];
+    const existing = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (existing && existing.content === nextColor) {
         return;
     }
-    const onWatch = document.documentElement.dataset.page === 'watch';
-    meta.content = onWatch ? WATCH_CHROME_COLOR : THEME_COLORS[theme];
+    // 部分移动/平板浏览器（如 iPadOS Safari 与部分 Chromium）仅改写 meta.content 不会立即重绘顶栏，
+    // 重新插入 meta[name="theme-color"] 可稳定触发标题栏/状态栏变色。
+    if (existing) {
+        existing.remove();
+    }
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = nextColor;
+    document.head.appendChild(meta);
 };
 
 /**

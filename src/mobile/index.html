@@ -23,16 +23,20 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>DashPlayer</title>
     <script>
-        // 首屏先套用已保存的主题，避免浅色用户看到一帧深色。键名与 src/mobile/theme.ts 一致。
+        // 首屏先套用已保存的主题与播放页顶栏黑底，避免浅色用户看到一帧白条。键名与 src/mobile/theme.ts 一致。
         (function () {
             try {
+                var isWatch = window.location.hash.indexOf('#/watch/') === 0;
+                if (isWatch) {
+                    document.documentElement.dataset.page = 'watch';
+                }
                 var theme = localStorage.getItem('dashplayer.mobile.theme');
                 if (theme === 'light' || theme === 'dark') {
                     document.documentElement.dataset.theme = theme;
-                    var meta = document.querySelector('meta[name="theme-color"]');
-                    if (meta) {
-                        meta.setAttribute('content', theme === 'light' ? '#f5f4f0' : '#0b0b0b');
-                    }
+                }
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) {
+                    meta.setAttribute('content', isWatch ? '#000000' : (theme === 'light' ? '#f5f4f0' : '#0b0b0b'));
                 }
             } catch (error) {
                 // 隐私模式下 localStorage 不可用，保持默认深色。
