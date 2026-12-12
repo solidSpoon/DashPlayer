@@ -29,6 +29,13 @@ import type MediaService from '@/backend/services/MediaService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import type { VideoLearningService } from '@/backend/services/VideoLearningService';
 import type VocabularyService from '@/backend/services/VocabularyService';
+import type PiDownloadService from '@/backend/services/PiDownloadService';
+import type AiFuncService from '@/backend/services/AiFuncService';
+import type SettingService from '@/backend/services/SettingService';
+import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
+import MobileDownloadAdapter from '@/backend/services/mobile/MobileDownloadAdapter';
+import MobileTranscriptionAdapter from '@/backend/services/mobile/MobileTranscriptionAdapter';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import { buildSentenceStorageKey } from '@/backend/services/subtitle-translation/SubtitleTranslationCacheKey';
 
 /** 最近播放列表最多返回的条数；手机页不需要加载完整历史。 */
@@ -138,6 +145,10 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     private readonly subtitleTranslationService: SubtitleTranslationService;
     private readonly videoLearningService: VideoLearningService;
     private readonly vocabularyService: VocabularyService;
+    private readonly settingService: SettingService;
+    private readonly rendererGateway: RendererGateway;
+    private readonly downloadAdapter: MobileDownloadAdapter;
+    private readonly transcriptionAdapter: MobileTranscriptionAdapter;
 
     /** 正在运行的服务；null 表示没有监听。 */
     private server: MobileWebServer | null = null;
@@ -157,6 +168,10 @@ export class MobileAccessServiceImpl implements MobileAccessService {
      * @param subtitleTranslationService 字幕批量翻译。
      * @param videoLearningService 词汇工坊学习片段服务。
      * @param vocabularyService 单词表及掌握状态管理服务。
+     * @param piDownloadService 桌面端下载会话服务。
+     * @param aiFuncService 字幕转录编排服务。
+     * @param settingService 设置服务，用于读写共享播放模式预设并实时推送到桌面端窗口。
+     * @param rendererGateway 渲染进程事件推送网关，用于把手机端播放进度同步给暂停中的电脑播放器。
      */
     public constructor(
         @inject(TYPES.SettingsStore) settingsStore: SettingsStore,
@@ -167,6 +182,10 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         @inject(TYPES.SubtitleTranslationService) subtitleTranslationService: SubtitleTranslationService,
         @inject(TYPES.VideoLearningService) videoLearningService: VideoLearningService,
         @inject(TYPES.VocabularyService) vocabularyService: VocabularyService,
+        @inject(TYPES.PiDownloadService) piDownloadService: PiDownloadService,
+        @inject(TYPES.AiFuncService) aiFuncService: AiFuncService,
+        @inject(TYPES.SettingService) settingService: SettingService,
+        @inject(TYPES.RendererGateway) rendererGateway: RendererGateway,
     ) {
         this.settingsStore = settingsStore;
         this.watchHistoryService = watchHistoryService;
@@ -176,6 +195,10 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         this.subtitleTranslationService = subtitleTranslationService;
         this.videoLearningService = videoLearningService;
         this.vocabularyService = vocabularyService;
+        this.settingService = settingService;
+        this.rendererGateway = rendererGateway;
+        this.downloadAdapter = new MobileDownloadAdapter(piDownloadService, watchHistoryService);
+        this.transcriptionAdapter = new MobileTranscriptionAdapter(watchHistoryService, aiFuncService);
     }
 
     /** {@inheritDoc MobileAccessService.getDetail} */
@@ -296,6 +319,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 getWatchDetail: (id) => this.getWatchDetail(id),
                 resolveVideoFile: (id) => this.watchHistoryService.videoPath(id),
                 getThumbnail: (id) => this.getThumbnail(id),
+                getProgress: (id) => this.getProgress(id),
                 saveProgress: (id, position) => this.saveProgress(id, position),
                 lookupWord: (word) => this.translateService.transWord(word),
                 translateTexts: (texts) => this.translateTexts(texts),
@@ -304,6 +328,21 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 resolveClipVideoFile: (key) => this.videoLearningService.getClipVideoPath(key),
                 setWordMastered: (word, mastered) => this.setWordMastered(word, mastered),
                 listAllWords: () => this.listAllWords(),
+                getDownloadContext: () => this.downloadAdapter.getContext(),
+                listDownloadSessions: () => this.downloadAdapter.listSessions(),
+                getDownloadSession: (sessionId) => this.downloadAdapter.getSession(sessionId),
+                startDownload: (url) => this.downloadAdapter.startDownload(url),
+                sendDownloadMessage: (sessionId, message, choiceReply) => this.downloadAdapter.sendMessage(sessionId, message, choiceReply),
+                abortDownloadSession: (sessionId) => this.downloadAdapter.abort(sessionId),
+                deleteDownloadSession: (sessionId) => this.downloadAdapter.deleteSession(sessionId),
+                openDownloadedVideo: (sessionId, itemId) => this.downloadAdapter.openDownloadedVideo(sessionId, itemId),
+                getVideoTranscriptionStatus: (id, currentPosition) => this.transcriptionAdapter.getStatus(id, currentPosition),
+                startVideoTranscription: (id, currentPosition) => this.transcriptionAdapter.start(id, currentPosition),
+                cancelVideoTranscription: (id) => this.transcriptionAdapter.cancel(id),
+                getPlaybackModeConfig: async () => this.settingService.getPlaybackModeConfig(),
+                savePlaybackModeConfig: async (config: PlaybackModeConfigSnapshot) => {
+                    await this.settingService.savePlaybackModeConfig(config);
+                },
             },
         });
         await server.start(port);
@@ -460,14 +499,33 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     }
 
     /**
-     * 把手机端播放位置写回观看历史。
+     * 读取指定观看记录的当前播放位置（单位秒），供手机端恢复或切回前台时同步电脑端最新进度。
+     *
+     * @param id 观看记录 ID。
+     * @returns 当前已记录的播放位置（秒）。
+     */
+    private async getProgress(id: string): Promise<number> {
+        const detail = await this.watchHistoryService.basicDetail(id);
+        if (detail === null) {
+            throw new Error(`观看记录不存在：${id}`);
+        }
+        return detail.current_position;
+    }
+
+    /**
+     * 把手机端播放位置写回观看历史，并通知桌面端暂停中的同视频播放器同步进度。
      *
      * @param id 观看记录 ID。
      * @param position 播放位置，单位秒。
      */
     private async saveProgress(id: string, position: number): Promise<void> {
+        const normalizedPos = Math.floor(position);
         const filePath = await this.watchHistoryService.videoPath(id);
-        await this.watchHistoryService.updateProgress(filePath, Math.floor(position));
+        await this.watchHistoryService.updateProgress(filePath, normalizedPos);
+        this.rendererGateway.fireAndForget('watch-history/remote-progress', {
+            videoId: id,
+            position: normalizedPos,
+        });
     }
 
     /**

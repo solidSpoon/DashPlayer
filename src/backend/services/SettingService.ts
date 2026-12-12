@@ -23,6 +23,11 @@ import {
 import type { EngineSelectionSettingVO } from '@/common/types/vo/engine-selection-setting-vo';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
 import type { ProxySettingDetailVO, ProxySettingSaveVO } from '@/common/contracts/proxy-setting-vo';
+import {
+    type PlaybackModeConfigSnapshot,
+    parsePlaybackModeConfig,
+    serializePlaybackModeConfig,
+} from '@/common/contracts/playback-mode';
 import type { AppearanceSettingVO } from '@/common/contracts/appearance-setting-vo';
 import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
 import { getSubtitleDefaultStyle } from '@/common/constants/openaiSubtitlePrompts';
@@ -88,6 +93,8 @@ export default interface SettingService {
     getStorageSettingDetail(): Promise<StorageSettingVO>;
     saveStorageSettings(settings: StorageSettingVO): Promise<void>;
     getProxySettingDetail(): Promise<ProxySettingDetailVO>;
+    getPlaybackModeConfig(): PlaybackModeConfigSnapshot;
+    savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void>;
     saveProxySettings(settings: ProxySettingSaveVO): Promise<void>;
     getCurrentSentenceLearningProvider(): Promise<'openai' | null>;
     getCurrentTranslationProvider(): Promise<'openai' | 'local' | 'local-mt' | 'tencent' | null>;
@@ -905,6 +912,25 @@ export class SettingServiceImpl implements SettingService {
             this.logger.error('tencent test failed', { error: message });
             return { success: false, message: `腾讯云测试失败: ${message}` };
         }
+    }
+
+    /**
+     * 读取持久化在后端配置文件中的播放模式预设。
+     *
+     * @returns 播放模式配置快照。
+     */
+    public getPlaybackModeConfig(): PlaybackModeConfigSnapshot {
+        return parsePlaybackModeConfig(this.getValue('player.playbackModePresets'));
+    }
+
+    /**
+     * 将播放模式预设写入后端配置文件，供桌面端与手机端共用。
+     *
+     * @param config 待保存的播放模式快照。
+     */
+    public async savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void> {
+        const serialized = serializePlaybackModeConfig(config);
+        await this.setValue('player.playbackModePresets', serialized);
     }
 
 }

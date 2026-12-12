@@ -2,6 +2,7 @@ import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
 import { rendererEvents } from '@/fronted/infrastructure/electron/rendererEvents';
 import useSetting from '@/fronted/features/settings/settingsStore';
 import useTranslation from '@/fronted/features/player/translationStore';
+import { applyRemotePlaybackPresetsJson } from '@/fronted/features/player/trainingStore';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import toast from 'react-hot-toast';
 import i18n from '@/fronted/i18n';
@@ -80,6 +81,10 @@ export function initSettingsSync(): () => void {
                 return;
             }
             useTranslation.getState().setOpenAiMode(value);
+        }
+
+        if (key === 'player.playbackModePresets') {
+            applyRemotePlaybackPresetsJson(value);
         }
     });
 

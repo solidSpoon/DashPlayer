@@ -52,6 +52,7 @@ export const SettingKeyObj = {
     'i18n.language': 'system',
     'player.autoPlayNext': 'false',
     'player.autoClipOnWatch': 'false',
+    'player.playbackModePresets': '',
     'transcription.segmentationMode': 'standard',
     'storage.path': '',
     'storage.collection': 'default',

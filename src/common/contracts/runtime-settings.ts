@@ -35,6 +35,7 @@ export const runtimeSettingKeys = [
     'i18n.language',
     'player.autoPlayNext',
     'player.autoClipOnWatch',
+    'player.playbackModePresets',
     'transcription.segmentationMode',
 ] as const satisfies readonly SettingKey[];
 

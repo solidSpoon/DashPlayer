@@ -51,6 +51,7 @@ import type {
     MobileAccessSettingDetailVO,
     MobileAccessSettingSaveVO,
 } from '@/common/contracts/mobile-access-setting-vo';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import type { StorageUsageVO } from '@/common/contracts/storage-usage-vo';
 import type {
     RuntimeSettingSaveRequest,
@@ -308,6 +309,8 @@ interface SettingsDef {
     'settings/proxy/save': { params: ProxySettingSaveVO, return: void };
     'settings/mobile-access/detail': { params: void, return: MobileAccessSettingDetailVO };
     'settings/mobile-access/save': { params: MobileAccessSettingSaveVO, return: void };
+    'settings/playback-modes/detail': { params: void, return: PlaybackModeConfigSnapshot };
+    'settings/playback-modes/save': { params: PlaybackModeConfigSnapshot, return: void };
 }
 
 interface WhisperCppModelDef {

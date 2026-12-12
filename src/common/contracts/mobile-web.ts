@@ -1,4 +1,10 @@
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type {
+    PiDownloadChoiceCardInfo,
+    PiDownloadProgressInfo,
+    PiDownloadSessionStatus,
+} from '@/common/contracts/pi-download';
+import type { TranscriptPhase } from '@/common/contracts/transcript/transcript-task';
 
 /**
  * 手机版页面使用的最近播放条目。
@@ -145,4 +151,162 @@ export interface MobileVocabularyWordItem {
     clipCount: number;
     /** 最近更新时间，ISO 8601 字符串。 */
     updatedAt: string;
+}
+
+/**
+ * 手机端下载工作台基础上下文（不包含电脑端本地目录路径）。
+ */
+export interface MobileDownloadContext {
+    /** 下载所需的云端模型配置是否已就绪。 */
+    aiReady: boolean;
+    /** 云端模型未就绪时的提示信息。 */
+    aiIssue?: string;
+}
+
+/**
+ * 手机端下载会话摘要。
+ */
+export interface MobileDownloadSessionSummary {
+    /** 会话唯一标识。 */
+    sessionId: string;
+    /** 展示标题（视频就绪后自动填充）。 */
+    title?: string;
+    /** 用户输入的目标链接。 */
+    url: string;
+    /** 当前会话状态。 */
+    status: PiDownloadSessionStatus;
+    /** 当前阶段与下载进度。 */
+    progress: PiDownloadProgressInfo | null;
+    /** 创建时间戳（毫秒）。 */
+    createdAt: number;
+    /** 最近更新时间戳（毫秒）。 */
+    updatedAt: number;
+}
+
+/**
+ * 手机端下载对话中的脱敏媒体卡片（不暴露本机绝对路径）。
+ */
+export interface MobileDownloadMediaCard {
+    /** 卡片状态：downloading（下载中）或 ready（已完成可播放）。 */
+    state: 'downloading' | 'ready';
+    /** 视频标题或文件名。 */
+    title: string;
+    /** 是否已关联到电脑端可播放的视频文件。 */
+    hasVideo: boolean;
+    /** 是否已附带字幕文件。 */
+    hasSubtitle: boolean;
+    /** 分辨率标签（如 1080p）。 */
+    resolution?: string;
+    /** 时长文本（如 04:26）。 */
+    durationText?: string;
+    /** 下载百分比（0-100）。 */
+    percent?: number | null;
+    /** 速率、大小或剩余时间说明。 */
+    detail?: string;
+}
+
+/**
+ * 手机端下载对话时间线条目（已脱敏，适合移动端聊天页展示）。
+ */
+export type MobileDownloadTimelineItem =
+    | {
+        id: string;
+        kind: 'system';
+        text: string;
+    }
+    | {
+        id: string;
+        kind: 'user';
+        text: string;
+        isInitialPrompt: boolean;
+        timestamp: number;
+    }
+    | {
+        id: string;
+        kind: 'assistant';
+        text: string;
+        thinking: string;
+        streaming: boolean;
+    }
+    | {
+        id: string;
+        kind: 'tool';
+        toolCallId: string;
+        toolName: string;
+        output: string;
+        status: 'running' | 'success' | 'error';
+    }
+    | {
+        id: string;
+        kind: 'media_card';
+        card: MobileDownloadMediaCard;
+    }
+    | {
+        id: string;
+        kind: 'choice_card';
+        card: PiDownloadChoiceCardInfo;
+    }
+    | {
+        id: string;
+        kind: 'stderr';
+        text: string;
+    };
+
+/**
+ * 手机端下载会话完整详情。
+ */
+export interface MobileDownloadSessionDetail {
+    /** 会话摘要。 */
+    session: MobileDownloadSessionSummary;
+    /** 对话与卡片时间线。 */
+    items: MobileDownloadTimelineItem[];
+    /** 最近一次错误信息；无错误时为 null。 */
+    error: string | null;
+}
+
+/**
+ * 手机端打开下载视频的结果。
+ */
+export interface MobileOpenDownloadedVideoResult {
+    /** 关联或新建的观看记录 ID，可直接用于进入播放页或生成字幕。 */
+    watchId: string;
+}
+
+/**
+ * 手机端视频字幕生成状态。
+ */
+export type MobileTranscriptionState = 'idle' | 'init' | 'in_progress' | 'done' | 'cancelled' | 'failed';
+
+/**
+ * 手机端指定观看记录的字幕生成进度与状态。
+ */
+export interface MobileVideoTranscriptionStatus {
+    /** 当前转录状态；未发起过转录时为 idle。 */
+    status: MobileTranscriptionState;
+    /** 当前阶段（预处理、生成中、收尾整理）。 */
+    phase?: TranscriptPhase;
+    /** 已完成分块数。 */
+    currentChunk?: number;
+    /** 总分块数。 */
+    totalChunks?: number;
+    /** 估算进度百分比（0-100）；无法估算时为 null。 */
+    progress: number | null;
+    /** 面向用户的状态提示文案。 */
+    message?: string;
+    /** 失败原因说明。 */
+    error?: string;
+    /** 转录进行中已产生的增量字幕行（如有）。 */
+    incrementalSubtitles: MobileSubtitleLine[];
+}
+
+/**
+ * 手机端触发字幕生成的响应结果。
+ */
+export interface MobileStartTranscriptionResult {
+    /** 是否已成功入队并启动。 */
+    started: boolean;
+    /** 是否因电脑端尚未下载字幕模型而无法启动。 */
+    modelMissing: boolean;
+    /** 补充提示文案。 */
+    message?: string;
 }

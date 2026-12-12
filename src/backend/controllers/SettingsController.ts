@@ -30,6 +30,7 @@ import type {
     MobileAccessSettingDetailVO,
     MobileAccessSettingSaveVO,
 } from '@/common/contracts/mobile-access-setting-vo';
+import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 
 /**
  * 设置页 IPC 控制器：只负责接收参数并委托给 SettingService。
@@ -227,5 +228,7 @@ export default class SettingsController implements Controller {
         registerRoute('settings/proxy/save', (p) => this.saveProxySettings(p));
         registerRoute('settings/mobile-access/detail', () => this.getMobileAccessDetail());
         registerRoute('settings/mobile-access/save', (p) => this.saveMobileAccessSettings(p));
+        registerRoute('settings/playback-modes/detail', async () => this.settingService.getPlaybackModeConfig());
+        registerRoute('settings/playback-modes/save', (p: PlaybackModeConfigSnapshot) => this.settingService.savePlaybackModeConfig(p));
     }
 }
