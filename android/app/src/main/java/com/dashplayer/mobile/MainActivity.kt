@@ -1,513 +1,743 @@
 package com.dashplayer.mobile
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color as AndroidColor
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.dashplayer.mobile.data.AppPreferences
-import com.dashplayer.mobile.ui.components.SafeAreaPadding
-import com.dashplayer.mobile.ui.components.rememberSafeSystemAndCutoutPadding
-import com.dashplayer.mobile.ui.screens.DownloadScreen
-import com.dashplayer.mobile.ui.screens.RecentScreen
-import com.dashplayer.mobile.ui.screens.SettingsScreen
-import com.dashplayer.mobile.ui.screens.VocabularyListScreen
-import com.dashplayer.mobile.ui.screens.VocabularyWanderScreen
-import com.dashplayer.mobile.ui.screens.WatchScreen
-import com.dashplayer.mobile.ui.theme.DashPlayerMobileTheme
-import com.dashplayer.mobile.ui.theme.LocalDashColors
-import kotlinx.coroutines.launch
-
-private enum class MainTab(val label: String, val icon: ImageVector) {
-    RECENT("最近学习", Icons.Rounded.PlayCircle),
-    DOWNLOAD("下载视频", Icons.Rounded.Download),
-    WANDER("词汇漫游", Icons.Rounded.Shuffle),
-    VOCABULARY("词汇表", Icons.AutoMirrored.Rounded.FormatListBulleted),
-    SETTINGS("连接与设置", Icons.Rounded.Settings),
-}
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
 
 /**
- * 从系统分享 Intent 中提取链接文本。
+ * DashPlayer Android 远程加载壳。
  *
- * 常见视频平台分享文案会包含标题与网址，优先提取第一条 HTTP(S) 链接；
- * 未匹配到链接时返回去首尾空白后的原文，便于用户手动调整。
- */
-private fun extractSharedText(intent: Intent?): String? {
-    if (intent?.action != Intent.ACTION_SEND) return null
-    val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
-    if (raw.isEmpty()) return null
-    val urlMatch = Regex("""https?://[^\s<>"]+""").find(raw)
-    return urlMatch?.value?.trimEnd(')', ']', '}', '，', '。', '！', '？', ',', '.') ?: raw
-}
-
-/**
- * DashPlayer Android 客户端主入口 Activity。
+ * 直接通过系统 WebView 加载电脑端局域网托管的手机网页版，无需随网页改动反复重装 APK；
+ * 仅保留服务器地址配置、断连重试、视频全屏与返回键适配等极薄原生能力。
  */
 class MainActivity : ComponentActivity() {
-    private val pendingSharedUrlState = mutableStateOf<String?>(null)
+
+    private companion object {
+        const val PREFS_NAME = "dashplayer_web_shell"
+        const val KEY_SERVER_URL = "server_url"
+        const val COLOR_BG = 0xFF0B0B0B.toInt()
+        const val COLOR_SURFACE = 0xFF151515.toInt()
+        const val COLOR_BORDER = 0x26FFFFFF
+        const val COLOR_TEXT = 0xFFEDEDED.toInt()
+        const val COLOR_MUTED = 0xFF8F8F8F.toInt()
+        const val COLOR_ACCENT = 0xFFF5C518.toInt()
+        const val COLOR_ACCENT_FG = 0xFF141103.toInt()
+        const val COLOR_ERROR = 0xFFEF4444.toInt()
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var webView: WebView
+    private lateinit var fullscreenContainer: FrameLayout
+    private lateinit var configOverlay: ScrollView
+    private lateinit var errorOverlay: LinearLayout
+
+    private lateinit var urlInput: EditText
+    private lateinit var configErrorText: TextView
+    private lateinit var connectButton: Button
+    private lateinit var cancelConfigButton: Button
+    private lateinit var errorMessageText: TextView
+
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var currentServerUrl: String = ""
+    private var pendingSharedUrl: String? = null
+    private var isVerifying: Boolean = false
+    private var safeTopDp: Float = 0f
+    private var safeRightDp: Float = 0f
+    private var safeBottomDp: Float = 0f
+    private var safeLeftDp: Float = 0f
+    private var displayListener: DisplayManager.DisplayListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        extractSharedText(intent)?.let { shared ->
-            pendingSharedUrlState.value = shared
+
+        // 启用边到边布局并允许延伸进挖孔区，由安全区 CSS 变量精准避让四向刘海/挖孔与系统栏。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
-        val defaultDarkStyle = SystemBarStyle.dark(AndroidColor.rgb(11, 11, 11))
-        enableEdgeToEdge(
-            statusBarStyle = defaultDarkStyle,
-            navigationBarStyle = defaultDarkStyle,
-        )
 
-        val app = application as DashPlayerApp
-        setContent {
-            // 初始为 null，避免 DataStore 未读取完毕前闪烁到设置页
-            val prefsState by app.settingsRepository.preferencesFlow.collectAsState(initial = null)
-            val prefs = prefsState
-            val pendingSharedUrl by pendingSharedUrlState
+        // 保持观看学习期间屏幕常亮，系统栏统一使用透明底以便边到边展示。
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
 
-            LaunchedEffect(prefs?.serverUrl) {
-                if (prefs != null) {
-                    app.api.updateBaseUrl(prefs.serverUrl)
-                }
-            }
+        pendingSharedUrl = extractSharedUrl(intent)
+        currentServerUrl = readSavedServerUrl()
 
-            DashPlayerMobileTheme(darkTheme = prefs?.darkTheme ?: true) {
-                if (prefs == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(LocalDashColors.current.bg),
-                    )
-                } else {
-                    DashPlayerRoot(
-                        app = app,
-                        prefs = prefs,
-                        pendingSharedUrl = pendingSharedUrl,
-                        onConsumeSharedUrl = { pendingSharedUrlState.value = null },
-                        onUpdateSystemBars = { forceDarkStatusBar ->
-                            val isDark = prefs.darkTheme
-                            val statusStyle = if (forceDarkStatusBar || isDark) {
-                                SystemBarStyle.dark(
-                                    if (forceDarkStatusBar) AndroidColor.BLACK else AndroidColor.rgb(11, 11, 11),
-                                )
-                            } else {
-                                SystemBarStyle.light(
-                                    AndroidColor.rgb(245, 244, 240),
-                                    AndroidColor.rgb(245, 244, 240),
-                                )
-                            }
-                            val navStyle = if (isDark) {
-                                SystemBarStyle.dark(AndroidColor.rgb(11, 11, 11))
-                            } else {
-                                SystemBarStyle.light(
-                                    AndroidColor.rgb(245, 244, 240),
-                                    AndroidColor.rgb(245, 244, 240),
-                                )
-                            }
-                            enableEdgeToEdge(statusBarStyle = statusStyle, navigationBarStyle = navStyle)
-                        },
-                    )
-                }
-            }
+        buildViews()
+        setContentView(rootContainer)
+        setupDisplayCutoutInsets()
+        setupBackNavigation()
+
+        if (currentServerUrl.isBlank()) {
+            showConfigOverlay(allowCancel = false)
+        } else {
+            loadRemoteApp(currentServerUrl)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractSharedText(intent)?.let { shared ->
-            pendingSharedUrlState.value = shared
+        val shared = extractSharedUrl(intent) ?: return
+        pendingSharedUrl = shared
+        if (currentServerUrl.isNotBlank()) {
+            loadRemoteApp(currentServerUrl)
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // 横竖屏旋转后主动触发根视图重新分发挖孔与系统栏 insets
-        window.decorView.requestApplyInsets()
-    }
-}
-
-@Composable
-private fun DashPlayerRoot(
-    app: DashPlayerApp,
-    prefs: AppPreferences,
-    pendingSharedUrl: String?,
-    onConsumeSharedUrl: () -> Unit,
-    onUpdateSystemBars: (forceDarkStatusBar: Boolean) -> Unit,
-) {
-    val colors = LocalDashColors.current
-    val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-
-    var activeVideoId by rememberSaveable { mutableStateOf<String?>(null) }
-    var autoStartTranscription by rememberSaveable { mutableStateOf(false) }
-    var currentTab by rememberSaveable {
-        mutableStateOf(if (prefs.serverUrl.isBlank()) MainTab.SETTINGS else MainTab.RECENT)
-    }
-    var pendingWanderWord by rememberSaveable { mutableStateOf<String?>(null) }
-    var recentRefreshTrigger by remember { mutableIntStateOf(0) }
-
-    // 收到系统分享的链接时，若已配置桌面端地址则自动切到下载页
-    LaunchedEffect(pendingSharedUrl, prefs.serverUrl) {
-        if (!pendingSharedUrl.isNullOrBlank() && prefs.serverUrl.isNotBlank()) {
-            activeVideoId = null
-            autoStartTranscription = false
-            currentTab = MainTab.DOWNLOAD
-            if (drawerState.isOpen) {
-                drawerState.close()
-            }
+        rootContainer.post {
+            ViewCompat.requestApplyInsets(rootContainer)
+            refreshSafeAreaInsets()
         }
     }
 
-    // 正常播放页顶部始终保持黑色状态栏样式（白色图标），退出播放页后恢复跟随主题
-    LaunchedEffect(activeVideoId != null, prefs.darkTheme) {
-        onUpdateSystemBars(activeVideoId != null)
-    }
-
-    val openDrawer: () -> Unit = {
-        scope.launch { drawerState.open() }
-    }
-
-    val exitWatchScreen: () -> Unit = {
-        activeVideoId = null
-        autoStartTranscription = false
-        recentRefreshTrigger += 1
-    }
-
-    // 统一系统返回键行为：先关抽屉 -> 再退播放页 -> 再回最近页
-    BackHandler(
-        enabled = drawerState.isOpen ||
-            activeVideoId != null ||
-            (currentTab != MainTab.RECENT && prefs.serverUrl.isNotBlank()),
-    ) {
-        when {
-            drawerState.isOpen -> scope.launch { drawerState.close() }
-            activeVideoId != null -> exitWatchScreen()
-            else -> currentTab = MainTab.RECENT
+    override fun onDestroy() {
+        displayListener?.let { listener ->
+            getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(listener)
         }
+        displayListener = null
+        ioExecutor.shutdownNow()
+        webView.destroy()
+        super.onDestroy()
     }
 
-    val safeArea = rememberSafeSystemAndCutoutPadding()
-
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = activeVideoId == null,
-        drawerContent = {
-            DashDrawerContent(
-                currentTab = currentTab,
-                serverUrl = prefs.serverUrl,
-                darkTheme = prefs.darkTheme,
-                safeArea = safeArea,
-                onSelectTab = { tab ->
-                    currentTab = tab
-                    scope.launch { drawerState.close() }
-                },
-                onToggleDarkTheme = {
-                    scope.launch { app.settingsRepository.setDarkTheme(!prefs.darkTheme) }
-                },
-            )
-        },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.bg)
-                .then(
-                    if (activeVideoId == null) {
-                        // 直接应用基于硬件挖孔与系统栏取并集的显式边距，确保横屏彻底避开挖孔
-                        Modifier.padding(
-                            start = safeArea.start,
-                            top = safeArea.top,
-                            end = safeArea.end,
-                            bottom = safeArea.bottom,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            if (activeVideoId != null) {
-                WatchScreen(
-                    videoId = activeVideoId!!,
-                    api = app.api,
-                    settingsRepository = app.settingsRepository,
-                    applicationScope = app.applicationScope,
-                    autoStartTranscription = autoStartTranscription,
-                    onConsumeAutoStartTranscription = { autoStartTranscription = false },
-                    onBack = exitWatchScreen,
-                )
-            } else {
-                when (currentTab) {
-                    MainTab.RECENT -> RecentScreen(
-                        api = app.api,
-                        serverUrl = prefs.serverUrl,
-                        darkTheme = prefs.darkTheme,
-                        refreshTrigger = recentRefreshTrigger,
-                        onOpenDrawer = openDrawer,
-                        onToggleTheme = {
-                            scope.launch { app.settingsRepository.setDarkTheme(!prefs.darkTheme) }
-                        },
-                        onOpenVideo = { id ->
-                            autoStartTranscription = false
-                            activeVideoId = id
-                        },
-                        onOpenSettings = { currentTab = MainTab.SETTINGS },
-                    )
-
-                    MainTab.DOWNLOAD -> DownloadScreen(
-                        api = app.api,
-                        serverUrl = prefs.serverUrl,
-                        initialSharedUrl = pendingSharedUrl,
-                        onConsumeSharedUrl = onConsumeSharedUrl,
-                        onOpenDrawer = openDrawer,
-                        onOpenSettings = { currentTab = MainTab.SETTINGS },
-                        onOpenVideo = { watchId, startTranscription ->
-                            // 从下载页进入播放页后，返回时固定回到播放列表（最近学习）
-                            currentTab = MainTab.RECENT
-                            autoStartTranscription = startTranscription
-                            activeVideoId = watchId
-                        },
-                    )
-
-                    MainTab.WANDER -> VocabularyWanderScreen(
-                        api = app.api,
-                        serverUrl = prefs.serverUrl,
-                        initialWord = pendingWanderWord,
-                        onConsumeInitialWord = { pendingWanderWord = null },
-                        onOpenDrawer = openDrawer,
-                        onOpenSettings = { currentTab = MainTab.SETTINGS },
-                    )
-
-                    MainTab.VOCABULARY -> VocabularyListScreen(
-                        api = app.api,
-                        serverUrl = prefs.serverUrl,
-                        onOpenDrawer = openDrawer,
-                        onOpenWordInWander = { word ->
-                            pendingWanderWord = word
-                            currentTab = MainTab.WANDER
-                        },
-                        onOpenSettings = { currentTab = MainTab.SETTINGS },
-                    )
-
-                    MainTab.SETTINGS -> SettingsScreen(
-                        api = app.api,
-                        prefs = prefs,
-                        settingsRepository = app.settingsRepository,
-                        onOpenDrawer = openDrawer,
-                        onConnected = { currentTab = MainTab.RECENT },
-                    )
-                }
-            }
+    /** 组装 WebView、原生服务器配置页、错误页与全屏视频容器。 */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildViews() {
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(COLOR_BG)
         }
-    }
-}
 
-/**
- * 折叠侧边抽屉菜单内容：展示品牌与连接状态、主页面切换项和快捷外观开关，显式避开横屏挖孔边距。
- */
-@Composable
-private fun DashDrawerContent(
-    currentTab: MainTab,
-    serverUrl: String,
-    darkTheme: Boolean,
-    safeArea: SafeAreaPadding,
-    onSelectTab: (MainTab) -> Unit,
-    onToggleDarkTheme: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    val hasServer = serverUrl.isNotBlank()
-    val hostText = remember(serverUrl) {
-        serverUrl.removePrefix("http://").removePrefix("https://").trimEnd('/')
-    }
+        webView = WebView(this).apply {
+            setBackgroundColor(COLOR_BG)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            overScrollMode = View.OVER_SCROLL_NEVER
 
-    ModalDrawerSheet(
-        modifier = Modifier.width(280.dp + safeArea.start),
-        drawerContainerColor = colors.surface,
-        drawerContentColor = colors.text,
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(
-                    start = safeArea.start + 16.dp,
-                    top = safeArea.top + 20.dp,
-                    end = 16.dp,
-                    bottom = safeArea.bottom + 20.dp,
-                ),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                // 抽屉品牌头部
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text(
-                        text = "DashPlayer",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.text,
-                        letterSpacing = (-0.5).sp,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (hasServer) Color(0xFF34C759) else colors.muted.copy(alpha = 0.5f),
-                                ),
-                        )
-                        Text(
-                            text = if (hasServer) hostText else "未配置桌面端地址",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            addJavascriptInterface(NativeBridge(), "DashPlayerNative")
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    injectSafeAreaCssVars()
+                    if (errorOverlay.visibility != View.VISIBLE && configOverlay.visibility != View.VISIBLE) {
+                        webView.visibility = View.VISIBLE
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 主导航列表
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MainTab.entries.forEach { tab ->
-                        val selected = tab == currentTab
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) colors.accentSoft else Color.Transparent)
-                                .then(
-                                    if (selected) {
-                                        Modifier.border(
-                                            1.dp,
-                                            colors.accent.copy(alpha = 0.35f),
-                                            RoundedCornerShape(14.dp),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .clickable { onSelectTab(tab) }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) colors.accent else colors.muted,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 15.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) colors.accent else colors.text,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 底部快捷深浅模式切换
-            Column {
-                HorizontalDivider(color = colors.border)
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onToggleDarkTheme)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (darkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = null,
-                            tint = colors.muted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = "深色外观",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.text,
+                    if (request?.isForMainFrame == true) {
+                        val reason = error?.description?.toString().orEmpty()
+                        showErrorOverlay(
+                            if (reason.isNotBlank()) "无法连接到电脑端服务（$reason）" else "无法连接到电脑端服务",
                         )
                     }
-                    Switch(
-                        checked = darkTheme,
-                        onCheckedChange = { onToggleDarkTheme() },
-                    )
                 }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    if (customView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customView = view
+                    customViewCallback = callback
+                    fullscreenContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
+                    fullscreenContainer.visibility = View.VISIBLE
+                    setImmersiveSystemBars(true)
+                }
+
+                override fun onHideCustomView() {
+                    exitFullscreenVideo()
+                }
+            }
+        }
+
+        fullscreenContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+
+        configOverlay = buildConfigOverlay()
+        errorOverlay = buildErrorOverlay()
+
+        val matchParent = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        rootContainer.addView(webView, matchParent)
+        rootContainer.addView(errorOverlay, matchParent)
+        rootContainer.addView(configOverlay, matchParent)
+        rootContainer.addView(fullscreenContainer, matchParent)
+    }
+
+    /** 构建原生深色服务器地址配置页。 */
+    private fun buildConfigOverlay(): ScrollView {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(COLOR_BG)
+            isFillViewport = true
+            visibility = View.GONE
+        }
+
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(48), dp(24), dp(32))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBox(COLOR_SURFACE, dp(16), COLOR_BORDER)
+            setPadding(dp(20), dp(24), dp(20), dp(20))
+        }
+
+        val title = TextView(this).apply {
+            text = "连接 DashPlayer 电脑端"
+            setTextColor(COLOR_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val desc = TextView(this).apply {
+            text = "请先在电脑端 DashPlayer 开启手机访问，确保手机与电脑在同一局域网，再输入显示的地址。网页更新后刷新即可同步，无需重装 App。"
+            setTextColor(COLOR_MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(8), 0, dp(18))
+        }
+
+        urlInput = EditText(this).apply {
+            hint = "http://192.168.1.10:3456"
+            setHintTextColor(COLOR_MUTED)
+            setTextColor(COLOR_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            background = roundedBox(COLOR_BG, dp(10), COLOR_BORDER)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+
+        configErrorText = TextView(this).apply {
+            setTextColor(COLOR_ERROR)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(10), 0, 0)
+            visibility = View.GONE
+        }
+
+        connectButton = Button(this).apply {
+            text = "连接并保存"
+            isAllCaps = false
+            setTextColor(COLOR_ACCENT_FG)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBox(COLOR_ACCENT, dp(12))
+            setOnClickListener { verifyAndSaveServerUrl() }
+        }
+
+        cancelConfigButton = Button(this).apply {
+            text = "返回"
+            isAllCaps = false
+            setTextColor(COLOR_MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = null
+            visibility = View.GONE
+            setOnClickListener {
+                configOverlay.visibility = View.GONE
+                if (errorOverlay.visibility != View.VISIBLE) {
+                    webView.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        card.addView(title)
+        card.addView(desc)
+        card.addView(
+            urlInput,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)),
+        )
+        card.addView(configErrorText)
+        card.addView(
+            connectButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                topMargin = dp(16)
+            },
+        )
+        card.addView(
+            cancelConfigButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                topMargin = dp(6)
+            },
+        )
+
+        outer.addView(
+            card,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        scroll.addView(outer)
+        return scroll
+    }
+
+    /** 构建断连时的原生重试与切换服务器页面。 */
+    private fun buildErrorOverlay(): LinearLayout {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(COLOR_BG)
+            setPadding(dp(28), dp(32), dp(28), dp(32))
+            visibility = View.GONE
+        }
+
+        val title = TextView(this).apply {
+            text = "连接失败"
+            setTextColor(COLOR_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+
+        errorMessageText = TextView(this).apply {
+            setTextColor(COLOR_MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(22))
+        }
+
+        val retryBtn = Button(this).apply {
+            text = "重新连接"
+            isAllCaps = false
+            setTextColor(COLOR_ACCENT_FG)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBox(COLOR_ACCENT, dp(12))
+            setOnClickListener {
+                if (currentServerUrl.isNotBlank()) {
+                    loadRemoteApp(currentServerUrl)
+                } else {
+                    showConfigOverlay(allowCancel = false)
+                }
+            }
+        }
+
+        val changeBtn = Button(this).apply {
+            text = "修改服务器地址"
+            isAllCaps = false
+            setTextColor(COLOR_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = roundedBox(COLOR_SURFACE, dp(12), COLOR_BORDER)
+            setOnClickListener { showConfigOverlay(allowCancel = true) }
+        }
+
+        layout.addView(title)
+        layout.addView(errorMessageText)
+        layout.addView(
+            retryBtn,
+            LinearLayout.LayoutParams(dp(200), dp(44)),
+        )
+        layout.addView(
+            changeBtn,
+            LinearLayout.LayoutParams(dp(200), dp(44)).apply {
+                topMargin = dp(10)
+            },
+        )
+        return layout
+    }
+
+    /** 校验用户输入的桌面端地址连通性并保存加载。 */
+    private fun verifyAndSaveServerUrl() {
+        if (isVerifying) return
+        val normalized = normalizeServerUrl(urlInput.text?.toString().orEmpty())
+        if (normalized == null) {
+            showConfigError("地址格式无效，请输入如 http://192.168.1.10:3456 的局域网地址")
+            return
+        }
+
+        isVerifying = true
+        configErrorText.visibility = View.GONE
+        connectButton.isEnabled = false
+        connectButton.text = "正在连接…"
+
+        ioExecutor.execute {
+            val checkError = probeServerHealth(normalized)
+            mainHandler.post {
+                isVerifying = false
+                connectButton.isEnabled = true
+                connectButton.text = "连接并保存"
+
+                if (checkError != null) {
+                    showConfigError(checkError)
+                } else {
+                    saveServerUrl(normalized)
+                    currentServerUrl = normalized
+                    loadRemoteApp(normalized)
+                }
+            }
+        }
+    }
+
+    /** 请求 `/api/capabilities` 验证目标地址是否为有效的 DashPlayer 电脑端服务。 */
+    private fun probeServerHealth(origin: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$origin/api/capabilities").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return "服务响应异常（HTTP $code）"
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            if (!body.contains("\"capabilities\"")) {
+                return "目标地址不是有效的 DashPlayer 电脑端服务"
+            }
+            null
+        } catch (err: Exception) {
+            val detail = err.message?.takeIf { it.isNotBlank() } ?: "请确认电脑端已开启手机访问且在同一局域网"
+            "连接失败：$detail"
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** 在 WebView 中加载远端电脑托管的手机网页版。 */
+    private fun loadRemoteApp(origin: String) {
+        configOverlay.visibility = View.GONE
+        errorOverlay.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+
+        val shared = pendingSharedUrl
+        pendingSharedUrl = null
+        val targetUrl = if (!shared.isNullOrBlank()) {
+            val encoded = URLEncoder.encode(shared, Charsets.UTF_8.name())
+            "$origin/#/download?url=$encoded"
+        } else {
+            "$origin/"
+        }
+        webView.loadUrl(targetUrl)
+    }
+
+    private fun showConfigOverlay(allowCancel: Boolean) {
+        urlInput.setText(currentServerUrl)
+        urlInput.setSelection(urlInput.text.length)
+        configErrorText.visibility = View.GONE
+        cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.GONE
+        configOverlay.visibility = View.VISIBLE
+    }
+
+    private fun showConfigError(message: String) {
+        configErrorText.text = message
+        configErrorText.visibility = View.VISIBLE
+    }
+
+    private fun showErrorOverlay(message: String) {
+        errorMessageText.text = "$message\n当前地址：$currentServerUrl"
+        errorOverlay.visibility = View.VISIBLE
+        webView.visibility = View.INVISIBLE
+    }
+
+    /**
+     * 从多路系统源读取当前物理挖孔与系统栏边距（像素），四边取最大值：
+     * 1. `ViewCompat.getRootWindowInsets(view)?.displayCutout`
+     * 2. API 29+ `Display.getCutout()`（含 API 31+ `boundingRectLeft/Top/Right/Bottom`，适配平板横屏挖孔）
+     * 3. API 30+ `WindowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())`
+     * 4. `WindowInsetsCompat.Type.systemBars()`
+     */
+    private fun refreshSafeAreaInsets() {
+        val view = rootContainer
+        var left = 0
+        var top = 0
+        var right = 0
+        var bottom = 0
+
+        val rootCompatInsets = ViewCompat.getRootWindowInsets(view)
+        rootCompatInsets?.getInsets(WindowInsetsCompat.Type.systemBars())?.let { sys ->
+            left = maxOf(left, sys.left)
+            top = maxOf(top, sys.top)
+            right = maxOf(right, sys.right)
+            bottom = maxOf(bottom, sys.bottom)
+        }
+        rootCompatInsets?.displayCutout?.let { cutout ->
+            left = maxOf(left, cutout.safeInsetLeft)
+            top = maxOf(top, cutout.safeInsetTop)
+            right = maxOf(right, cutout.safeInsetRight)
+            bottom = maxOf(bottom, cutout.safeInsetBottom)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val display: Display? = view.display
+                ?: getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            val displayCutout = display?.cutout
+            if (displayCutout != null) {
+                left = maxOf(left, displayCutout.safeInsetLeft)
+                top = maxOf(top, displayCutout.safeInsetTop)
+                right = maxOf(right, displayCutout.safeInsetRight)
+                bottom = maxOf(bottom, displayCutout.safeInsetBottom)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    left = maxOf(left, displayCutout.boundingRectLeft.width())
+                    top = maxOf(top, displayCutout.boundingRectTop.height())
+                    right = maxOf(right, displayCutout.boundingRectRight.width())
+                    bottom = maxOf(bottom, displayCutout.boundingRectBottom.height())
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val typeInsets = view.rootWindowInsets
+                ?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.displayCutout())
+            if (typeInsets != null) {
+                left = maxOf(left, typeInsets.left)
+                top = maxOf(top, typeInsets.top)
+                right = maxOf(right, typeInsets.right)
+                bottom = maxOf(bottom, typeInsets.bottom)
+            }
+        }
+
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        safeTopDp = top / density
+        safeRightDp = right / density
+        safeBottomDp = bottom / density
+        safeLeftDp = left / density
+        injectSafeAreaCssVars()
+    }
+
+    /**
+     * 监听系统栏、布局变化与屏幕旋转事件，实时刷新四向安全区并注入网页 `--safe-*` CSS 变量。
+     */
+    private fun setupDisplayCutoutInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
+            rootContainer.post { refreshSafeAreaInsets() }
+            windowInsets
+        }
+        rootContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refreshSafeAreaInsets()
+        }
+
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                rootContainer.post {
+                    ViewCompat.requestApplyInsets(rootContainer)
+                    refreshSafeAreaInsets()
+                }
+            }
+        }
+        displayListener = listener
+        getSystemService(DisplayManager::class.java)?.registerDisplayListener(listener, mainHandler)
+
+        ViewCompat.requestApplyInsets(rootContainer)
+        rootContainer.post { refreshSafeAreaInsets() }
+    }
+
+    /** 将原生四向安全区写入网页 `:root` 的 `--safe-*` CSS 变量。 */
+    private fun injectSafeAreaCssVars() {
+        val js = """
+            (function() {
+                var r = document.documentElement;
+                if (!r) return;
+                r.style.setProperty('--safe-top', '${safeTopDp}px');
+                r.style.setProperty('--safe-right', '${safeRightDp}px');
+                r.style.setProperty('--safe-bottom', '${safeBottomDp}px');
+                r.style.setProperty('--safe-left', '${safeLeftDp}px');
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    /** 配置系统返回键行为：优先退出全屏、关闭配置页、回退网页历史。 */
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (customView != null) {
+                        exitFullscreenVideo()
+                        return
+                    }
+                    if (configOverlay.visibility == View.VISIBLE && currentServerUrl.isNotBlank()) {
+                        configOverlay.visibility = View.GONE
+                        return
+                    }
+                    val currentUrl = webView.url.orEmpty()
+                    val isHome = currentUrl.endsWith("/") || currentUrl.endsWith("#/") || currentUrl.endsWith("#")
+                    if (!isHome && webView.canGoBack()) {
+                        webView.goBack()
+                        return
+                    }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            },
+        )
+    }
+
+    private fun exitFullscreenVideo() {
+        val view = customView ?: return
+        fullscreenContainer.removeView(view)
+        fullscreenContainer.visibility = View.GONE
+        customView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        setImmersiveSystemBars(false)
+    }
+
+    private fun setImmersiveSystemBars(immersive: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (immersive) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun readSavedServerUrl(): String {
+        return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SERVER_URL, "")
+            ?.trim()
+            .orEmpty()
+    }
+
+    private fun saveServerUrl(url: String) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SERVER_URL, url)
+            .apply()
+    }
+
+    private fun normalizeServerUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        return try {
+            val uri = URI(withScheme)
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+            val portPart = if (uri.port > 0) ":${uri.port}" else ""
+            "$scheme://$host$portPart"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractSharedUrl(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
+        val match = Regex("""https?://\S+""").find(text)?.value
+        return match ?: Uri.parse(text).takeIf { it.scheme == "http" || it.scheme == "https" }?.toString()
+    }
+
+    private fun roundedBox(fillColor: Int, radiusPx: Int, strokeColor: Int? = null): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx.toFloat()
+            setColor(fillColor)
+            if (strokeColor != null) {
+                setStroke(dp(1), strokeColor)
+            }
+        }
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics,
+        ).toInt()
+    }
+
+    /** 暴露给手机网页版的极简原生桥，仅用于从侧边抽屉唤起服务器地址配置页。 */
+    private inner class NativeBridge {
+        @JavascriptInterface
+        fun openServerConfig() {
+            mainHandler.post {
+                showConfigOverlay(allowCancel = true)
             }
         }
     }
