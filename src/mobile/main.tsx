@@ -1,10 +1,16 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import MobileApp from './MobileApp';
-import { watchAppHeight } from './appHeight';
-import { ensureListHistory, seedListHistory } from './lib';
-import { applyTheme, readTheme } from './theme';
-import './mobile.css';
+import MobileApp from './app/MobileApp';
+import { watchAppHeight } from './shared/appHeight';
+import { ensureListHistory, seedListHistory } from './shared/lib';
+import { applyTheme, readTheme } from './shared/theme';
+import './styles/tokens.css';
+import './styles/shared.css';
+import './styles/recent.css';
+import './styles/watch.css';
+import './styles/download.css';
+import './styles/wander.css';
+import './styles/vocabulary.css';
 
 applyTheme(readTheme());
 // 先定外壳高度再渲染，避免首帧按 dvh 画一次再跳一下。

@@ -1,0 +1,219 @@
+/* ---------- 词汇表页（对齐 Android VocabularyListScreen） ---------- */
+
+.vocab-toolbar {
+    flex: none;
+    padding: 4px calc(18px + var(--safe-right)) 10px calc(18px + var(--safe-left));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--bg);
+}
+
+.vocab-tabs {
+    display: flex;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--surface);
+    gap: 4px;
+}
+
+.vocab-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 500;
+}
+
+.vocab-tab.active {
+    background: var(--surface-elevated);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.vocab-tab-count {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.vocab-tab.active .vocab-tab-count {
+    color: var(--accent);
+}
+
+.vocab-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vocab-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+}
+
+.vocab-search-icon {
+    color: var(--muted);
+    flex: none;
+}
+
+.vocab-search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+}
+
+.vocab-search-clear {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    color: var(--muted);
+    flex: none;
+}
+
+.vocab-filter-pill {
+    flex: none;
+    height: 40px;
+    padding: 0 13px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.vocab-filter-pill.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.vocab-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px calc(18px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(18px + var(--safe-left));
+}
+
+.vocab-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+
+@media (min-width: 640px) {
+    .vocab-grid {
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 12px;
+    }
+}
+
+.vocab-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+
+.vocab-row-main {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    color: var(--text);
+}
+
+.vocab-row-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.vocab-word {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.vocab-word.mastered {
+    color: var(--muted);
+}
+
+.vocab-clip-badge,
+.vocab-dict-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.vocab-clip-badge {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.vocab-dict-badge {
+    background: var(--surface-elevated);
+    color: var(--muted);
+}
+
+.vocab-trans {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vocab-action-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 11px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.vocab-action-pill.confirm {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.vocab-action-pill:disabled {
+    opacity: 0.5;
+}

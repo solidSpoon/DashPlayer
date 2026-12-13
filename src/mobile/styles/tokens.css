@@ -1,0 +1,155 @@
+/* 手机版 DashPlayer：React 入口的样式。保持中性色，只在当前句上用一点主色。 */
+:root {
+    color-scheme: dark;
+    --bg: #0b0b0b;
+    --surface: #151515;
+    --surface-elevated: #1f1f1f;
+    --surface-press: #1d1d1d;
+    --line: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --text: #ededed;
+    --muted: #8f8f8f;
+    --muted-2: #666666;
+    --accent: #f5c518;
+    --accent-soft: rgba(245, 197, 24, 0.16);
+    --accent-fg: #141103;
+    --vocab-highlight-bg: rgba(245, 197, 24, 0.28);
+    --danger: #ef4444;
+    --media-bg: #151515;
+    --skeleton: rgba(255, 255, 255, 0.06);
+    --line-en: #cfcfcf;
+    --word-active: rgba(245, 197, 24, 0.22);
+    --panel: #181818;
+    --panel-text: #d6d6d6;
+    --backdrop: rgba(0, 0, 0, 0.55);
+    --pill-active-bg: #2a2a2a;
+    --pill-active-border: #3f3f3f;
+    --pill-active-text: #ffffff;
+    --ctrl-glyph: #d0d0d0;
+    /* 顶部一体化渐隐背景 */
+    --bg-fade: rgba(11, 11, 11, 0.4);
+    --surface-glass: rgba(255, 255, 255, 0.08);
+    --dock-bg: rgba(30, 30, 30, 0.76);
+    --dock-border: rgba(255, 255, 255, 0.16);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+}
+
+:root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #f5f4f0;
+    --bg-fade: rgba(245, 244, 240, 0.4);
+    --surface-glass: rgba(0, 0, 0, 0.05);
+    --surface: #ffffff;
+    --surface-elevated: #efede7;
+    --surface-press: #ebe9e3;
+    --line: rgba(20, 20, 20, 0.1);
+    --border: rgba(20, 20, 20, 0.1);
+    --line-strong: rgba(20, 20, 20, 0.18);
+    --text: #1c1c1c;
+    --muted: #6f6c66;
+    --muted-2: #9a968f;
+    --accent: #b07a00;
+    --accent-soft: rgba(176, 122, 0, 0.14);
+    --accent-fg: #ffffff;
+    --vocab-highlight-bg: rgba(176, 122, 0, 0.2);
+    --danger: #dc2626;
+    --media-bg: #e8e6e0;
+    --skeleton: rgba(20, 20, 20, 0.07);
+    --line-en: #3a3a3a;
+    --word-active: rgba(176, 122, 0, 0.18);
+    --panel: #ffffff;
+    --panel-text: #3a3a3a;
+    --backdrop: rgba(0, 0, 0, 0.35);
+    --pill-active-bg: #e9e6df;
+    --pill-active-border: #c9c4ba;
+    --pill-active-text: #1c1c1c;
+    --ctrl-glyph: #3a3a3a;
+    --dock-bg: rgba(255, 255, 255, 0.82);
+    --dock-border: rgba(0, 0, 0, 0.08);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    /* 禁止整页被拖拽回弹（消除 iOS 网页 rubber-banding 弹性过滚动） */
+    overscroll-behavior: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+body {
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+}
+
+button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+#root {
+    display: flex;
+    flex-direction: column;
+    /* 高度由 appHeight.ts 实测写进 --app-h；未执行脚本时为 100vh / 100dvh 兜底。
+       单用 100dvh 时，iOS 主屏 Web App 里会比窗口短 60px，底部多出一条背景色空带。 */
+    height: 100vh;
+    height: 100dvh;
+    height: var(--app-h, 100dvh);
+    background: var(--bg);
+}
+
+/* 顶端护栏：主屏 Web App 里，页面顶端没东西可采时 iOS 26 会从页面顶端往下画一条约 43px 的
+   渐进虚化，把最上面那段内容糊掉（真机实测：条纹振幅从 0 一路渐变到满幅，跨 43px）。
+   只要页面顶端存在一个 fixed 元素，系统就不画这条：实测同一个页面，无元素时顶端虚化、
+   11px 不透明 / 11px 带文字 / 11px background-clip:text 三种都有时都没虚化。
+   而且状态栏会取这个元素的 background-color 当底色（实测 clip:text 那张元素背景 #000，
+   状态栏就变成纯黑 #000，而页面底色是 #0b0b0b）——取的是元素背景色，不是渲染出的像素。
+   所以这里放一个 11px、背景取页面底色、`background-clip: text` 且不含文字的元素：
+   它不画任何像素、也不占布局，只当“顶端有一面”的声明；去掉它就会退回那条虚化。
+   高度 11px 是按实测阈值定的（> 10px），改小不一定还有人认。 */
+.top-guard {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 11px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: var(--bg);
+    -webkit-background-clip: text;
+    background-clip: text;
+}
+
+.view {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overscroll-behavior: none;
+}

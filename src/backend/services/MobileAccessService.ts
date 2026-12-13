@@ -328,6 +328,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 listWanderWords: () => this.listWanderWords(),
                 getWordClips: (word) => this.getWordClips(word),
                 resolveClipVideoFile: (key) => this.videoLearningService.getClipVideoPath(key),
+                getClipThumbnail: (key) => this.getClipThumbnail(key),
                 setWordMastered: (word, mastered) => this.setWordMastered(word, mastered),
                 listAllWords: () => this.listAllWords(),
                 getDownloadContext: () => this.downloadAdapter.getContext(),
@@ -433,6 +434,21 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         return this.mediaService.thumbnail(filePath, undefined, {
             quality: 'medium',
             width: 800,
+            format: 'jpg',
+        });
+    }
+
+    /**
+     * 生成或读取词汇学习片段的封面图（用于抖音式翻页时直接带视频画面滑出）。
+     *
+     * @param key 片段唯一键。
+     * @returns 缩略图文件的绝对路径。
+     */
+    private async getClipThumbnail(key: string): Promise<string> {
+        const filePath = await this.videoLearningService.getClipVideoPath(key);
+        return this.mediaService.thumbnail(filePath, undefined, {
+            quality: 'medium',
+            width: 640,
             format: 'jpg',
         });
     }
@@ -639,6 +655,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 key: item.key,
                 videoName: stripExtension(path.basename(item.videoName)),
                 streamUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/stream`,
+                thumbnailUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/thumb`,
                 clipContent: item.clipContent.map((line) => ({
                     index: line.index,
                     start: line.start,

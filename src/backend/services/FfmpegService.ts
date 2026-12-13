@@ -26,25 +26,25 @@ const TRIM_VIDEO_PRESETS: Record<
     >
 > = {
     standard: {
-        videoCodec: 'libx265',
-        // x265 默认 medium 预设极慢；短片段用 veryfast 提速明显且质量差异不可感知。
+        videoCodec: 'libx264',
+        // 统一使用 8bit H.264（yuv420p）+ AAC，确保 iOS Safari / Android / 桌面端 100% 兼容不黑屏。
         videoPreset: 'veryfast',
         audioCodec: 'aac',
         outputWidth: 640,
         preventUpscale: true,
         maxFps: 24,
-        crf: 28,
+        crf: 26,
         audioChannels: 1,
         audioBitrate: '64k',
     },
     compact: {
-        videoCodec: 'libx265',
+        videoCodec: 'libx264',
         videoPreset: 'veryfast',
         audioCodec: 'aac',
         outputWidth: 480,
         preventUpscale: true,
         maxFps: 24,
-        crf: 30,
+        crf: 28,
         audioChannels: 1,
         audioSampleRate: 24000,
         audioBitrate: '40k',
