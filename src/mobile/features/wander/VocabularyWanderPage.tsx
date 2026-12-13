@@ -1299,7 +1299,8 @@ const VocabularyWanderPage = () => {
         }).requestVideoFrameCallback;
 
         if (typeof rvfc === 'function') {
-            let attempts = 0;
+            let targetFramesSeen = 0;
+            let totalAttempts = 0;
             const onFrame = (_now: number, metadata: { mediaTime?: number }): void => {
                 if (!isStillCurrent()) {
                     return;
@@ -1309,13 +1310,23 @@ const VocabularyWanderPage = () => {
                     : video.currentTime;
                 const reachedTarget = expectedStartSec <= 0.25
                     || mediaTime >= expectedStartSec - 0.35
-                    || attempts >= 2;
-                if (!reachedTarget || video.seeking) {
-                    attempts += 1;
+                    || totalAttempts >= 16;
+                if (video.seeking || !reachedTarget) {
+                    totalAttempts += 1;
                     rvfc.call(video, onFrame);
                     return;
                 }
-                setVideoReady(true);
+                // 播放态等待目标时间点的第 2 个视频帧进入合成器，确保 Android MediaCodec SurfaceTexture 已完成首帧纹理提交后再撤封面。
+                targetFramesSeen += 1;
+                if (!video.paused && targetFramesSeen < 2) {
+                    rvfc.call(video, onFrame);
+                    return;
+                }
+                window.requestAnimationFrame(() => {
+                    if (isStillCurrent() && !video.seeking && video.readyState >= 2) {
+                        setVideoReady(true);
+                    }
+                });
             };
             rvfc.call(video, onFrame);
             return;
