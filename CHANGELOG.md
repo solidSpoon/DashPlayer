@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.32.0](https://github.com/solidSpoon/DashPlayer/compare/v6.31.0...v6.32.0) (2026-12-13)
+
+
+### Features
+
+* **mobile:** 升级手机网页端抖音式全屏词汇漫游、精确首帧封面与安卓极简 WebView 外壳 ([5609771](https://github.com/solidSpoon/DashPlayer/commit/5609771dd1610288cc41f5b3c6f0db946f994a20))
+
+
+### Bug Fixes
+
+* **backend:** 词汇片段封面支持按精确起播时间截帧以对齐视频首帧 ([3557ddf](https://github.com/solidSpoon/DashPlayer/commit/3557ddfe7ce8ac80b117be5efb92033caf32b4f1))
+
+
+### Performance Improvements
+
+* **mobile-web:** 优化抖音式词汇漫游翻页流畅度、固定常驻层与首帧无痕衔接 ([bd6f8cf](https://github.com/solidSpoon/DashPlayer/commit/bd6f8cf42e9bba111166b6a7de24c60ad824ac53))
+
 ## [6.31.0](https://github.com/solidSpoon/DashPlayer/compare/v6.30.0...v6.31.0) (2026-12-13)
 
 
