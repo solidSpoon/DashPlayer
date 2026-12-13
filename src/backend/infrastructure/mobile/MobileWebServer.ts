@@ -54,8 +54,8 @@ export interface MobileWebDataSource {
     getWordClips(word: string): Promise<MobileWordClipsDetail>;
     /** 解析词汇学习片段对应的视频文件绝对路径。 */
     resolveClipVideoFile(key: string): Promise<string>;
-    /** 生成或读取词汇学习片段的封面图文件绝对路径。 */
-    getClipThumbnail(key: string): Promise<string>;
+    /** 生成或读取词汇学习片段的封面图文件绝对路径；可传入精确截帧秒数。 */
+    getClipThumbnail(key: string, timestamp?: number): Promise<string>;
     /** 切换指定单词的“已熟悉”状态。 */
     setWordMastered(word: string, mastered: boolean): Promise<MobileWordMasteredResult>;
     /** 列出词表全部单词（含学习中与已掌握及片段数）。 */
@@ -544,7 +544,17 @@ export default class MobileWebServer {
                 }
                 const clipKey = decodeURIComponent(clipMatch[1]);
                 if (clipMatch[2] === 'thumb') {
-                    await this.serveClipThumbnail(request, response, clipKey);
+                    const rawT = url.searchParams.get('t');
+                    let timestamp: number | undefined;
+                    if (rawT !== null && rawT !== '') {
+                        const parsed = Number(rawT);
+                        if (!Number.isFinite(parsed) || parsed < 0) {
+                            this.sendJson(response, 400, { error: '缩略图时间参数非法' });
+                            return;
+                        }
+                        timestamp = parsed;
+                    }
+                    await this.serveClipThumbnail(request, response, clipKey, timestamp);
                 } else {
                     await this.serveVocabularyClip(request, response, clipKey);
                 }
@@ -864,13 +874,15 @@ export default class MobileWebServer {
      * @param request HTTP 请求。
      * @param response HTTP 响应。
      * @param key 片段唯一键。
+     * @param timestamp 可选的精确截帧时间（秒）。
      */
     private async serveClipThumbnail(
         request: IncomingMessage,
         response: ServerResponse,
         key: string,
+        timestamp?: number,
     ): Promise<void> {
-        const filePath = await this.source.getClipThumbnail(key);
+        const filePath = await this.source.getClipThumbnail(key, timestamp);
         const stat = await fs.promises.stat(filePath);
         if (!stat.isFile()) {
             this.sendJson(response, 404, { error: '片段封面不存在' });

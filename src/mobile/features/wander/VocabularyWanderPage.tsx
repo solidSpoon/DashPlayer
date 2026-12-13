@@ -1,11 +1,11 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import {
     CheckCircle2,
     ChevronDown,
     Clock,
     Layers,
-    Loader2,
     Menu,
     MoreHorizontal,
     Play,
@@ -36,11 +36,59 @@ import {
 import WanderWordHeader from './WanderWordHeader';
 import WanderSettingsModal from './WanderSettingsModal';
 
-/** 漫游页跳句预卷提前量（秒），与 Android 端保持一致。 */
+/** 漫游页跳句预卷提前量（秒），与 Android 端及后端封面截帧保持一致。 */
 const WANDER_PREROLL_SEC = 0.08;
 
 /** 历史栈最大深度。 */
 const MAX_WORD_HISTORY = 30;
+
+/**
+ * 将起播时间精确到百分之一秒并钳制为非负数，确保 `<video>` 定位帧与后端封面截帧完全一致。
+ *
+ * @param sec 原始秒数。
+ * @returns 精确到 0.01 秒的非负秒数。
+ */
+const roundClipTime = (sec: number): number => Math.round(Math.max(0, sec) * 100) / 100;
+
+/**
+ * 根据循环模式返回与实际起播首帧对应的封面图地址。
+ *
+ * 后端默认已在 `thumbnailUrl` 中附带主句起播时间 `?t=...`；若处于整段循环模式（从 0 秒起播），
+ * 将查询参数覆写为 `t=0` 以保证封面与整段第一帧精确对齐。
+ *
+ * @param thumbnailUrl 后端返回的默认封面地址。
+ * @param singleLoop 是否为单句模式。
+ * @returns 与实际首帧对齐的封面地址。
+ */
+const resolveClipThumbnailUrl = (
+    thumbnailUrl: string | undefined,
+    singleLoop: boolean,
+): string | undefined => {
+    if (!thumbnailUrl || singleLoop) {
+        return thumbnailUrl;
+    }
+    if (/[?&]t=/.test(thumbnailUrl)) {
+        return thumbnailUrl.replace(/([?&]t=)[^&]*/, '$10');
+    }
+    return `${thumbnailUrl}${thumbnailUrl.includes('?') ? '&' : '?'}t=0`;
+};
+
+/**
+ * 后台预加载并提前解码封面图到显存，避免拖拽首帧因同步解码卡顿或白屏闪烁。
+ *
+ * @param url 封面图地址。
+ */
+const preloadThumbnailImage = (url: string | undefined): void => {
+    if (!url) {
+        return;
+    }
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    if (typeof img.decode === 'function') {
+        void img.decode().catch(() => {});
+    }
+};
 
 /**
  * 洗牌算法，用于在单次漫游会话中不重复地随机抽取单词。
@@ -80,60 +128,94 @@ interface WanderCardPreview {
 }
 
 /**
- * 渲染上下相邻屏的轻量预览卡（与当前屏像素级对齐，保证翻页落位无缝零闪烁）。
+ * 构建指定片段的词形高亮集合，用于在字幕中高亮目标生词。
+ *
+ * @param word 目标基础词。
+ * @param vocabulary 片段关联词汇列表。
+ * @returns 小写词形集合。
  */
-const WanderNeighborCard = ({
+const buildHighlightForms = (
+    word: string,
+    vocabulary: ReadonlyArray<{ word: string; matchedForms: string[] }> | undefined,
+): Set<string> => {
+    const set = new Set<string>();
+    if (word) {
+        set.add(word.toLowerCase());
+    }
+    const matched = vocabulary?.find((v) => word && v.word.toLowerCase() === word.toLowerCase());
+    matched?.matchedForms.forEach((form) => {
+        const clean = form.trim().toLowerCase();
+        if (clean) {
+            set.add(clean);
+        }
+    });
+    return set;
+};
+
+/**
+ * 渲染带生词高亮的英文台词内容。
+ *
+ * @param text 英文台词。
+ * @param highlightForms 需要高亮的小写词形集合。
+ * @returns 渲染节点列表。
+ */
+const renderHighlightedEn = (text: string, highlightForms: Set<string>): React.ReactNode => {
+    const tokens = tokenizeSubtitle(text);
+    return tokens.map((token, tokenIdx) => {
+        if (token.type !== 'word') {
+            return <React.Fragment key={tokenIdx}>{token.value}</React.Fragment>;
+        }
+        const isHighlighted = highlightForms.has(token.value.toLowerCase());
+        return (
+            <span
+                key={tokenIdx}
+                className={isHighlighted ? 'wander-word-hit' : undefined}
+            >
+                {token.value}
+            </span>
+        );
+    });
+};
+
+/**
+ * 渲染上下相邻屏的轻量预览卡（仅包含随卡片滚动的视频封面与左下字幕，顶栏/右侧栏/进度条固定在视口外层）。
+ */
+const WanderNeighborCard = React.memo(({
     preview,
     slot,
     mode,
     highlightNormal,
+    singleLoop,
 }: {
     preview: WanderCardPreview | null;
     slot: 'prev' | 'next';
     mode: ListeningMode;
     highlightNormal: boolean;
+    singleLoop: boolean;
 }) => {
     const blind = mode === 'audio';
     const clip = preview?.detail.clips[preview.clipIndex] ?? null;
     const lines = clip?.clipContent ?? [];
-    const mainIdx = resolveMainSentenceIndex(lines);
+    const mainIdx = singleLoop ? resolveMainSentenceIndex(lines) : 0;
     const mainLine = lines[mainIdx] ?? null;
     const summary = preview && !blind ? formatWordSummary(preview.detail, mode === 'normal') : '';
+    const thumbUrl = resolveClipThumbnailUrl(clip?.thumbnailUrl, singleLoop);
+    const highlightForms = React.useMemo(
+        () => buildHighlightForms(preview?.detail.word ?? '', clip?.vocabulary),
+        [clip?.vocabulary, preview?.detail.word],
+    );
 
     return (
         <div className={`wander-neighbor-slide ${slot}`} aria-hidden="true">
-            {clip?.thumbnailUrl && (
+            {thumbUrl && (
                 <img
                     className="wander-feed-poster"
-                    src={clip.thumbnailUrl}
+                    src={thumbUrl}
                     alt=""
                     decoding="async"
                 />
             )}
-            <div className="wander-scrim-top" />
             <div className="wander-scrim-bottom" />
-
-            <div className="wander-float-topbar">
-                <div className="wander-float-left">
-                    <span className="wander-float-icon-btn">
-                        <Menu size={21} />
-                    </span>
-                    {preview && (
-                        blind ? (
-                            <span className="wander-topbar-blind-btn">
-                                {t('盲听中 · 点此揭晓', 'Blind · Tap to reveal')}
-                            </span>
-                        ) : (
-                            <span className="wander-topbar-word-wrap">
-                                <span className="wander-topbar-word">{preview.detail.word}</span>
-                                <span className="wander-speak-btn">
-                                    <Volume2 size={18} />
-                                </span>
-                            </span>
-                        )
-                    )}
-                </div>
-            </div>
 
             {preview && (
                 <div className="wander-feed-overlay">
@@ -146,18 +228,24 @@ const WanderNeighborCard = ({
                         <div className="wander-feed-slots">
                             {lines[mainIdx - 1] && (
                                 <div className="wander-feed-slot">
-                                    <div className="wander-feed-en">{lines[mainIdx - 1].en}</div>
+                                    <div className="wander-feed-en">
+                                        {renderHighlightedEn(lines[mainIdx - 1].en, highlightForms)}
+                                    </div>
                                 </div>
                             )}
                             <div className="wander-feed-slot center">
-                                <div className="wander-feed-en">{mainLine.en}</div>
+                                <div className="wander-feed-en">
+                                    {renderHighlightedEn(mainLine.en, highlightForms)}
+                                </div>
                                 {highlightNormal && mainLine.zh && (
                                     <div className="wander-feed-zh">{mainLine.zh}</div>
                                 )}
                             </div>
                             {lines[mainIdx + 1] && (
                                 <div className="wander-feed-slot">
-                                    <div className="wander-feed-en">{lines[mainIdx + 1].en}</div>
+                                    <div className="wander-feed-en">
+                                        {renderHighlightedEn(lines[mainIdx + 1].en, highlightForms)}
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -166,7 +254,8 @@ const WanderNeighborCard = ({
             )}
         </div>
     );
-};
+});
+WanderNeighborCard.displayName = 'WanderNeighborCard';
 
 /**
  * 停止浏览器/WebView 正在播放的语音合成。
@@ -206,8 +295,6 @@ const VocabularyWanderPage = () => {
     const [videoReady, setVideoReady] = React.useState(false);
     const [videoError, setVideoError] = React.useState<string | null>(null);
     const [userPaused, setUserPaused] = React.useState(false);
-    const [currentPosSec, setCurrentPosSec] = React.useState(0);
-    const [durationSec, setDurationSec] = React.useState(0);
 
     const [mode, setMode] = React.useState<ListeningMode>('normal');
     const [modeMenuOpen, setModeMenuOpen] = React.useState(false);
@@ -230,24 +317,26 @@ const VocabularyWanderPage = () => {
     const [pressedSlotIdx, setPressedSlotIdx] = React.useState<number | null>(null);
     const [prevPreview, setPrevPreview] = React.useState<WanderCardPreview | null>(null);
     const [nextPreview, setNextPreview] = React.useState<WanderCardPreview | null>(null);
-    const [trackOffsetPx, setTrackOffsetPx] = React.useState(0);
-    const [trackAnimating, setTrackAnimating] = React.useState(false);
     const [pagingDirection, setPagingDirection] = React.useState<'next' | 'prev' | null>(null);
-    const [delayedSpinnerKey, setDelayedSpinnerKey] = React.useState<string | null>(null);
 
     const swipeRef = React.useRef<{
         startX: number;
         startY: number;
-        startTime: number;
+        lockY: number;
         active: boolean;
         deltaY: number;
+        samples: Array<{ y: number; t: number }>;
     } | null>(null);
+    const draggingRef = React.useRef(false);
+    const trackOffsetRef = React.useRef(0);
+    const pendingTrackResetRef = React.useRef(false);
+    const bounceTimerRef = React.useRef<number | null>(null);
+    const finalizePageTransitionRef = React.useRef<(() => void) | null>(null);
     const pageAnimTimerRef = React.useRef<number | null>(null);
-    const loadingSpinnerTimerRef = React.useRef<number | null>(null);
     const pagingRef = React.useRef(false);
     const loadedStreamUrlRef = React.useRef<string | null>(null);
     const soughtStreamUrlRef = React.useRef<string | null>(null);
-    const pendingTransitionRef = React.useRef<{ streamUrl: string; startSec: number } | null>(null);
+    const frameRevealTokenRef = React.useRef(0);
     const suppressNextClickRef = React.useRef(false);
     const prefetchedNextRef = React.useRef<{
         word: string;
@@ -280,6 +369,7 @@ const VocabularyWanderPage = () => {
 
     const videoRef = React.useRef<HTMLVideoElement>(null);
     const stageViewportRef = React.useRef<HTMLDivElement>(null);
+    const trackRef = React.useRef<HTMLDivElement>(null);
     const modeMenuRef = React.useRef<HTMLDivElement>(null);
 
     const busy = loading || switchingWord || markingMastered;
@@ -363,28 +453,38 @@ const VocabularyWanderPage = () => {
     const clipLines = React.useMemo(() => activeClip?.clipContent ?? [], [activeClip]);
     const subtitleTender = React.useMemo(() => new SubtitleTender(clipLines), [clipLines]);
 
+    /**
+     * 直接在 DOM 上更新翻页轨道的位移与过渡样式，拖拽与动画全程零 React 重渲染。
+     *
+     * @param offsetPx 纵向位移像素值。
+     * @param transitionDurationMs 过渡时长（毫秒）；为 null 时关闭过渡并跟手移动。
+     */
+    const applyTrackStyle = React.useCallback((offsetPx: number, transitionDurationMs: number | null): void => {
+        trackOffsetRef.current = offsetPx;
+        const track = trackRef.current;
+        if (!track) {
+            return;
+        }
+        if (transitionDurationMs !== null && transitionDurationMs > 0) {
+            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`;
+            track.style.willChange = 'transform';
+        } else {
+            track.style.transition = 'none';
+            track.style.willChange = offsetPx !== 0 ? 'transform' : '';
+        }
+        track.style.transform = offsetPx !== 0 ? `translate3d(0, ${offsetPx}px, 0)` : '';
+    }, []);
+
     const mainSentenceIndex = React.useMemo(
         () => resolveMainSentenceIndex(clipLines),
         [clipLines],
     );
 
     const detailWord = detail?.word ?? '';
-    const highlightForms = React.useMemo(() => {
-        const set = new Set<string>();
-        if (detailWord) {
-            set.add(detailWord.toLowerCase());
-        }
-        const matched = activeClip?.vocabulary.find(
-            (v) => detailWord && v.word.toLowerCase() === detailWord.toLowerCase(),
-        );
-        matched?.matchedForms.forEach((form) => {
-            const clean = form.trim().toLowerCase();
-            if (clean) {
-                set.add(clean);
-            }
-        });
-        return set;
-    }, [activeClip, detailWord]);
+    const highlightForms = React.useMemo(
+        () => buildHighlightForms(detailWord, activeClip?.vocabulary),
+        [activeClip?.vocabulary, detailWord],
+    );
 
     const cancelAutoPauseTimer = React.useCallback(() => {
         if (autoPauseTimerRef.current !== null) {
@@ -408,27 +508,11 @@ const VocabularyWanderPage = () => {
             if (pageAnimTimerRef.current !== null) {
                 window.clearTimeout(pageAnimTimerRef.current);
             }
-            if (loadingSpinnerTimerRef.current !== null) {
-                window.clearTimeout(loadingSpinnerTimerRef.current);
+            if (bounceTimerRef.current !== null) {
+                window.clearTimeout(bounceTimerRef.current);
             }
         };
     }, []);
-
-    // 仅当同一片段缓冲超过 350ms 仍未出帧时再显示转圈，避免正常切词时在封面图上闪出加载图标
-    React.useEffect(() => {
-        if (loadingSpinnerTimerRef.current !== null) {
-            window.clearTimeout(loadingSpinnerTimerRef.current);
-            loadingSpinnerTimerRef.current = null;
-        }
-        if (videoReady || videoError || userPaused || pagingDirection !== null || !activeClipKey) {
-            return;
-        }
-        const targetKey = `${visit}::${activeClipKey}`;
-        loadingSpinnerTimerRef.current = window.setTimeout(() => {
-            loadingSpinnerTimerRef.current = null;
-            setDelayedSpinnerKey(targetKey);
-        }, 350);
-    }, [activeClipKey, pagingDirection, userPaused, videoError, videoReady, visit]);
 
     // 切词、开始播放或切换听力模式时停止单词朗读
     React.useEffect(() => {
@@ -467,6 +551,7 @@ const VocabularyWanderPage = () => {
         }
         loadedStreamUrlRef.current = streamUrl;
         soughtStreamUrlRef.current = null;
+        frameRevealTokenRef.current += 1;
         video.src = streamUrl;
         return true;
     }, []);
@@ -565,8 +650,6 @@ const VocabularyWanderPage = () => {
         setIteration(1);
         setVideoReady(alreadyDecoded);
         setVideoError(null);
-        setCurrentPosSec(alreadyDecoded && video ? video.currentTime : 0);
-        setDurationSec(alreadyDecoded && video && Number.isFinite(video.duration) ? video.duration : 0);
     }, [cancelAutoPauseTimer]);
 
     /**
@@ -616,11 +699,10 @@ const VocabularyWanderPage = () => {
                     clipIndex: nextClipIdx,
                 };
                 setNextPreview({ detail: res, clipIndex: nextClipIdx });
-                const nextThumb = res.clips[nextClipIdx]?.thumbnailUrl;
-                if (nextThumb) {
-                    const preloader = new Image();
-                    preloader.src = nextThumb;
-                }
+                const nextSingle = planRef.current.enabled ? singleLoopRef.current : true;
+                preloadThumbnailImage(
+                    resolveClipThumbnailUrl(res.clips[nextClipIdx]?.thumbnailUrl, nextSingle),
+                );
             })
             .catch(() => {
                 // 预加载失败不影响主流程，切词时按常规请求兜底。
@@ -644,6 +726,12 @@ const VocabularyWanderPage = () => {
             }
             const top = historyRef.current[historyRef.current.length - 1];
             setPrevPreview(top ? { detail: top.detail, clipIndex: top.clipIndex } : null);
+            if (top) {
+                const nextSingle = planRef.current.enabled ? singleLoopRef.current : true;
+                preloadThumbnailImage(
+                    resolveClipThumbnailUrl(top.detail.clips[top.clipIndex]?.thumbnailUrl, nextSingle),
+                );
+            }
             setCanGoPrevWord(historyRef.current.length > 0);
         }
 
@@ -883,58 +971,93 @@ const VocabularyWanderPage = () => {
         };
     }, [refillBag, resetClipPlaybackState, routeWord, schedulePrefetchNext, syncSessionStats]);
 
-    /**
-     * 计算目标片段进入时的初始起播秒数（用于翻页动画期间提前定位）。
-     */
-    const resolveClipStartSec = React.useCallback((lines: MobileVocabularyClipLine[]): number => {
-        const nextSingle = planRef.current.enabled ? singleLoopRef.current : true;
-        if (!nextSingle || lines.length === 0) {
-            return 0;
+    // 若异步切词在翻页结束后才完成（预加载未命中场景），在 React 提交新词 DOM 后绘制前同步归零轨道。
+    React.useLayoutEffect(() => {
+        if (pendingTrackResetRef.current && !pagingRef.current && !switchingWord) {
+            pendingTrackResetRef.current = false;
+            applyTrackStyle(0, null);
         }
-        const mainIdx = resolveMainSentenceIndex(lines);
-        const line = lines[mainIdx];
-        return line ? Math.max(0, line.start - WANDER_PREROLL_SEC) : 0;
-    }, []);
+    }, [applyTrackStyle, clipIndex, switchingWord, visit]);
 
     /**
-     * 以整屏滑移过渡切换到下一条或上一条词（落位瞬间无缝归零并切入新词）。
+     * 以整屏滑移过渡切换到下一条或上一条词（滑出期间保留上一条视频当前画面，不提前切源黑屏）。
      *
      * @param direction 翻页方向（`next` 上滑切下一条，`prev` 下滑回上一条）。
-     * @param commit 动画结束后执行的切词提交函数。
-     * @param syncTarget 若已命中缓存，在手势同步阶段提前切换复用的 video 源并记录目标起播时间，保住 iOS 自动播放授权且零二次重载。
+     * @param commit 动画结束后执行的切词提交函数；返回 true 表示新词已同步写入状态，可同帧原子归零轨道。
+     * @param flickVelocityPxPerMs 抬手瞬时纵向速度（px/ms）。
      */
     const animatePageTransition = React.useCallback((
         direction: 'next' | 'prev',
-        commit: () => void,
-        syncTarget?: { streamUrl: string; startSec: number } | null,
+        commit: () => boolean,
+        flickVelocityPxPerMs = 0,
     ): void => {
-        if (pageAnimTimerRef.current !== null) {
-            window.clearTimeout(pageAnimTimerRef.current);
-            pageAnimTimerRef.current = null;
+        if (finalizePageTransitionRef.current) {
+            finalizePageTransitionRef.current();
+        }
+        if (bounceTimerRef.current !== null) {
+            window.clearTimeout(bounceTimerRef.current);
+            bounceTimerRef.current = null;
         }
         const viewportH = stageViewportRef.current?.clientHeight || window.innerHeight || 720;
         const targetOffset = direction === 'next' ? -viewportH : viewportH;
+        const remainingPx = Math.abs(targetOffset - trackOffsetRef.current);
+        const remainingRatio = Math.min(1, remainingPx / Math.max(1, viewportH));
+        // 采用更舒缓的 320~520ms 匀速感减速曲线，让后半段平稳滑落到位。
+        const baseMs = 300 + remainingRatio * 220;
+        const speedFactor = Math.min(1.1, Math.max(1, Math.abs(flickVelocityPxPerMs) / 1.6));
+        const durationMs = Math.round(Math.max(320, Math.min(520, baseMs / speedFactor)));
 
         pagingRef.current = true;
-        pendingTransitionRef.current = syncTarget ?? null;
         setPagingDirection(direction);
-        setTrackAnimating(true);
-        setTrackOffsetPx(targetOffset);
 
-        if (syncTarget && videoRef.current) {
-            syncVideoSource(videoRef.current, syncTarget.streamUrl);
-            tryPlayVideo(videoRef.current);
+        // 仅暂停旧视频（保留当前已渲染画面，不提前更换 src），彻底避免滑出过程中旧视频黑屏。
+        videoRef.current?.pause();
+
+        const track = trackRef.current;
+        if (track && trackOffsetRef.current === 0) {
+            // 从静止态触发（如点击右侧“下一个”按钮）时，先写入起点再读一次布局确保 CSS 过渡稳定触发。
+            track.style.transition = 'none';
+            track.style.transform = 'translate3d(0, 0, 0)';
+            void track.offsetHeight;
         }
+        applyTrackStyle(targetOffset, durationMs);
 
-        // CSS 过渡为 220ms，定时 235ms 保证落位完全静止后再原子切换，消除尾帧跳动
-        pageAnimTimerRef.current = window.setTimeout(() => {
-            pageAnimTimerRef.current = null;
+        let settled = false;
+        const handleTransitionEnd = (event: TransitionEvent): void => {
+            if (event.target !== track || event.propertyName !== 'transform') {
+                return;
+            }
+            finalize();
+        };
+
+        const finalize = (): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            if (track) {
+                track.removeEventListener('transitionend', handleTransitionEnd);
+            }
+            if (pageAnimTimerRef.current !== null) {
+                window.clearTimeout(pageAnimTimerRef.current);
+                pageAnimTimerRef.current = null;
+            }
+            finalizePageTransitionRef.current = null;
             pagingRef.current = false;
-            pendingTransitionRef.current = null;
-            setTrackAnimating(false);
-            setTrackOffsetPx(0);
-            setPagingDirection(null);
-            commit();
+
+            // 先通过 flushSync 让 React 同步提交新词 DOM（新封面盖在 video 上），再在同一绘制帧把轨道归零。
+            let committedSync = false;
+            flushSync(() => {
+                setPagingDirection(null);
+                committedSync = commit();
+            });
+            if (committedSync) {
+                pendingTrackResetRef.current = false;
+                applyTrackStyle(0, null);
+            } else {
+                pendingTrackResetRef.current = true;
+            }
+
             const video = videoRef.current;
             if (video && !video.paused) {
                 setIsPlaying(true);
@@ -942,63 +1065,87 @@ const VocabularyWanderPage = () => {
                     playStartedAtRef.current = performance.now();
                 }
             }
-        }, 235);
-    }, [syncVideoSource, tryPlayVideo]);
+        };
+
+        finalizePageTransitionRef.current = finalize;
+        if (track) {
+            track.addEventListener('transitionend', handleTransitionEnd);
+        }
+        // 以 transitionend 为主，超时定时器仅作安全兜底（避免隐藏标签页等场景下事件未派发）。
+        pageAnimTimerRef.current = window.setTimeout(finalize, durationMs + 48);
+    }, [applyTrackStyle]);
 
     /** 触发整屏上滑切到下一个词。 */
-    const triggerPagedNextWord = React.useCallback((recordHistory = true): void => {
-        if (pagingDirection !== null || busy || allWordsRef.current.length === 0) {
+    const triggerPagedNextWord = React.useCallback((recordHistory = true, flickVelocityPxPerMs = 0): void => {
+        if (pagingRef.current || busy || allWordsRef.current.length === 0) {
             return;
         }
-        const prefetched = prefetchedNextRef.current;
-        const nextClip = prefetched?.detail.clips[prefetched.clipIndex];
-        const syncTarget = nextClip?.streamUrl
-            ? { streamUrl: nextClip.streamUrl, startSec: resolveClipStartSec(nextClip.clipContent ?? []) }
-            : null;
         animatePageTransition('next', () => {
-            void pickNextWord(allWordsRef.current, false, recordHistory);
-        }, syncTarget);
-    }, [animatePageTransition, busy, pagingDirection, pickNextWord, resolveClipStartSec]);
+            const pool = allWordsRef.current;
+            const validSet = new Set(pool.map((item) => item.word.toLowerCase()));
+            const cached = prefetchedNextRef.current;
+            if (cached && validSet.has(cached.word.toLowerCase())) {
+                void pickNextWord(pool, false, recordHistory);
+                return true;
+            }
+            void pickNextWord(pool, false, recordHistory);
+            return false;
+        }, flickVelocityPxPerMs);
+    }, [animatePageTransition, busy, pickNextWord]);
 
     /** 触发整屏下滑回到上一个词（直接命中历史缓存，零接口等待）。 */
-    const triggerPagedPrevWord = React.useCallback((): void => {
-        if (pagingDirection !== null || busy || historyRef.current.length === 0) {
+    const triggerPagedPrevWord = React.useCallback((flickVelocityPxPerMs = 0): void => {
+        if (pagingRef.current || busy || historyRef.current.length === 0) {
             return;
         }
-        const prev = historyRef.current[historyRef.current.length - 1];
-        const prevClip = prev.detail.clips[prev.clipIndex];
-        const syncTarget = prevClip?.streamUrl
-            ? { streamUrl: prevClip.streamUrl, startSec: resolveClipStartSec(prevClip.clipContent ?? []) }
-            : null;
         animatePageTransition('prev', () => {
             const popped = historyRef.current.pop();
             const nextTop = historyRef.current[historyRef.current.length - 1];
             setPrevPreview(nextTop ? { detail: nextTop.detail, clipIndex: nextTop.clipIndex } : null);
+            if (nextTop) {
+                const nextSingle = planRef.current.enabled ? singleLoopRef.current : true;
+                preloadThumbnailImage(
+                    resolveClipThumbnailUrl(nextTop.detail.clips[nextTop.clipIndex]?.thumbnailUrl, nextSingle),
+                );
+            }
             setCanGoPrevWord(historyRef.current.length > 0);
             if (popped) {
                 cancelAutoPauseTimer();
                 applyLoadedWordDetail(popped.detail, popped.clipIndex, false);
+                return true;
             }
-        }, syncTarget);
-    }, [animatePageTransition, applyLoadedWordDetail, busy, cancelAutoPauseTimer, pagingDirection, resolveClipStartSec]);
+            return true;
+        }, flickVelocityPxPerMs);
+    }, [animatePageTransition, applyLoadedWordDetail, busy, cancelAutoPauseTimer]);
 
-    // 1:1 真实整屏上下滑动切词手势：上滑推走当前屏、下一屏紧贴底部滑上来；下滑拉出上一屏。
+    // 1:1 真实整屏上下滑动切词手势：DOM 直驱位移（零 React 重渲染）、支持连滑打断与瞬时速度判别。
     const handleStageTouchStart = (event: React.TouchEvent<HTMLDivElement>): void => {
-        if (event.touches.length !== 1 || busy || panelOpen || modeMenuOpen || pagingDirection !== null) {
+        if (event.touches.length !== 1 || busy || panelOpen || modeMenuOpen) {
             return;
         }
         const target = event.target as HTMLElement | null;
         if (target?.closest('button, .wander-mode-dropdown')) {
             return;
         }
+        // 若上一页翻页动画仍在收尾，立即落位提交，保证连续快速刷词不吞手势。
+        if (finalizePageTransitionRef.current) {
+            finalizePageTransitionRef.current();
+        }
+        if (bounceTimerRef.current !== null) {
+            window.clearTimeout(bounceTimerRef.current);
+            bounceTimerRef.current = null;
+        }
         const touch = event.touches[0];
-        setTrackAnimating(false);
+        if (trackOffsetRef.current !== 0) {
+            applyTrackStyle(0, null);
+        }
         swipeRef.current = {
             startX: touch.clientX,
             startY: touch.clientY,
-            startTime: performance.now(),
+            lockY: 0,
             active: false,
             deltaY: 0,
+            samples: [],
         };
     };
 
@@ -1010,29 +1157,43 @@ const VocabularyWanderPage = () => {
         const touch = event.touches[0];
         const dx = touch.clientX - s.startX;
         const dy = touch.clientY - s.startY;
+        const now = performance.now();
+
         if (!s.active) {
-            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
+            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
                 swipeRef.current = null;
                 return;
             }
-            if (Math.abs(dy) > 10) {
+            if (Math.abs(dy) > 8) {
                 s.active = true;
+                // 扣除死区阈值，避免起滑第一帧突然跳变 8px。
+                s.lockY = dy;
+                draggingRef.current = true;
+                setPressedSlotIdx(null);
+                s.samples = [{ y: touch.clientY, t: now }];
             }
         }
         if (s.active) {
             const viewportH = stageViewportRef.current?.clientHeight || window.innerHeight || 720;
+            const rawDy = dy - s.lockY;
             // 无历史词时向下滑加轻阻尼；其余方向 1:1 真实跟手推动整屏。
-            const offset = dy > 0 && !canGoPrevWord
-                ? Math.min(72, dy * 0.18)
-                : Math.max(-viewportH, Math.min(viewportH, dy));
+            const offset = rawDy > 0 && !canGoPrevWord
+                ? Math.min(72, rawDy * 0.18)
+                : Math.max(-viewportH, Math.min(viewportH, rawDy));
             s.deltaY = offset;
-            setTrackOffsetPx(offset);
+            s.samples.push({ y: touch.clientY, t: now });
+            // 仅保留最近 100ms 采样点以计算抬手瞬时速度。
+            while (s.samples.length > 2 && now - s.samples[0].t > 100) {
+                s.samples.shift();
+            }
+            applyTrackStyle(offset, null);
         }
     };
 
     const handleStageTouchEnd = (): void => {
         const s = swipeRef.current;
         swipeRef.current = null;
+        draggingRef.current = false;
         if (!s || !s.active) {
             return;
         }
@@ -1043,24 +1204,37 @@ const VocabularyWanderPage = () => {
         }, 260);
 
         const viewportH = stageViewportRef.current?.clientHeight || window.innerHeight || 720;
-        const elapsed = Math.max(1, performance.now() - s.startTime);
-        const velocity = s.deltaY / elapsed;
-        const threshold = viewportH * 0.18;
+        let velocity = 0;
+        if (s.samples.length >= 2) {
+            const first = s.samples[0];
+            const last = s.samples[s.samples.length - 1];
+            const dt = last.t - first.t;
+            if (dt >= 8) {
+                velocity = (last.y - first.y) / dt;
+            }
+        }
+        const threshold = viewportH * 0.16;
 
-        if (s.deltaY <= -threshold || (s.deltaY <= -36 && velocity <= -0.45)) {
+        if (s.deltaY <= -threshold || (s.deltaY <= -28 && velocity <= -0.35)) {
             tapFeedback();
-            triggerPagedNextWord(true);
+            triggerPagedNextWord(true, velocity);
             return;
         }
-        if (canGoPrevWord && (s.deltaY >= threshold || (s.deltaY >= 36 && velocity >= 0.45))) {
+        if (canGoPrevWord && (s.deltaY >= threshold || (s.deltaY >= 28 && velocity >= 0.35))) {
             tapFeedback();
-            triggerPagedPrevWord();
+            triggerPagedPrevWord(velocity);
             return;
         }
 
-        // 未达翻页阈值，丝滑回弹到原位。
-        setTrackAnimating(true);
-        setTrackOffsetPx(0);
+        // 未达翻页阈值，按偏移比例舒缓回弹到原位，回弹结束后清理合成层属性。
+        const bounceMs = Math.round(Math.max(280, Math.min(380, 260 + (Math.abs(s.deltaY) / Math.max(1, viewportH)) * 220)));
+        applyTrackStyle(0, bounceMs);
+        bounceTimerRef.current = window.setTimeout(() => {
+            bounceTimerRef.current = null;
+            if (!draggingRef.current && !pagingRef.current) {
+                applyTrackStyle(0, null);
+            }
+        }, bounceMs + 30);
     };
 
     /**
@@ -1080,10 +1254,9 @@ const VocabularyWanderPage = () => {
         activeLineIndexRef.current = lineIdx;
         subtitleTender.primeIndex(lineIdx);
         setActiveLineIndex(lineIdx);
-        const startSec = Math.max(0, target.start - WANDER_PREROLL_SEC);
-        setCurrentPosSec(startSec);
-
+        const startSec = roundClipTime(target.start - WANDER_PREROLL_SEC);
         const video = videoRef.current;
+
         if (video) {
             video.playbackRate = speedRef.current;
             video.currentTime = startSec;
@@ -1095,6 +1268,68 @@ const VocabularyWanderPage = () => {
             }
         }
     }, [cancelAutoPauseTimer, clipLines, subtitleTender]);
+
+    /**
+     * 等待浏览器视频合成器真正将目标时间点的首帧上屏后再揭开封面图，
+     * 消除 `onCanPlay` / `onSeeked` 早于 GPU 上屏或 seek 前误吐出 t=0 帧导致的偶发闪烁。
+     *
+     * @param video 当前视频元素。
+     * @param expectedStreamUrl 期望的视频流地址。
+     * @param expectedStartSec 期望的起播时间点（秒）。
+     */
+    const scheduleRevealWhenFramePresented = React.useCallback((
+        video: HTMLVideoElement,
+        expectedStreamUrl: string,
+        expectedStartSec: number,
+    ): void => {
+        const token = frameRevealTokenRef.current + 1;
+        frameRevealTokenRef.current = token;
+
+        const isStillCurrent = (): boolean => (
+            frameRevealTokenRef.current === token
+            && !pagingRef.current
+            && loadedStreamUrlRef.current === expectedStreamUrl
+            && soughtStreamUrlRef.current === expectedStreamUrl
+        );
+
+        const rvfc = (video as HTMLVideoElement & {
+            requestVideoFrameCallback?: (
+                cb: (now: number, metadata: { mediaTime?: number }) => void,
+            ) => number;
+        }).requestVideoFrameCallback;
+
+        if (typeof rvfc === 'function') {
+            let attempts = 0;
+            const onFrame = (_now: number, metadata: { mediaTime?: number }): void => {
+                if (!isStillCurrent()) {
+                    return;
+                }
+                const mediaTime = typeof metadata?.mediaTime === 'number'
+                    ? metadata.mediaTime
+                    : video.currentTime;
+                const reachedTarget = expectedStartSec <= 0.25
+                    || mediaTime >= expectedStartSec - 0.35
+                    || attempts >= 2;
+                if (!reachedTarget || video.seeking) {
+                    attempts += 1;
+                    rvfc.call(video, onFrame);
+                    return;
+                }
+                setVideoReady(true);
+            };
+            rvfc.call(video, onFrame);
+            return;
+        }
+
+        // 不支持 requestVideoFrameCallback 的旧内核兜底：等待两帧绘制后再揭开封面。
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                if (isStillCurrent() && !video.seeking && video.readyState >= 2) {
+                    setVideoReady(true);
+                }
+            });
+        });
+    }, []);
 
     /**
      * 当新片段视频元数据就绪时，定位到主句（单句模式）或开头（整段模式）并按需起播。
@@ -1109,54 +1344,64 @@ const VocabularyWanderPage = () => {
             return;
         }
         initializedVisitClipRef.current = visitClipId;
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-            setDurationSec(video.duration);
-        }
         video.playbackRate = speedRef.current;
 
         const currentStream = activeClip?.streamUrl ?? null;
         const alreadySought = Boolean(currentStream && soughtStreamUrlRef.current === currentStream);
         const startIdx = singleLoopRef.current ? mainSentenceIndex : 0;
         const targetLine = clipLines[startIdx];
+        const targetStartSec = singleLoopRef.current && targetLine
+            ? roundClipTime(targetLine.start - WANDER_PREROLL_SEC)
+            : 0;
 
         if (!alreadySought) {
             if (singleLoopRef.current && targetLine) {
-                const startSec = Math.max(0, targetLine.start - WANDER_PREROLL_SEC);
                 seekTargetRef.current = startIdx;
-                video.currentTime = startSec;
-                setCurrentPosSec(startSec);
+                video.currentTime = targetStartSec;
             } else {
                 seekTargetRef.current = 0;
                 video.currentTime = 0;
-                setCurrentPosSec(0);
             }
             if (currentStream) {
                 soughtStreamUrlRef.current = currentStream;
+                scheduleRevealWhenFramePresented(video, currentStream, targetStartSec);
             }
         } else {
             seekTargetRef.current = null;
-            setCurrentPosSec(video.currentTime);
-            if (video.readyState >= 2 && !video.seeking) {
-                setVideoReady(true);
+            if (currentStream) {
+                scheduleRevealWhenFramePresented(video, currentStream, targetStartSec);
             }
         }
 
         if (!blockedRef.current && !userPausedRef.current) {
             tryPlayVideo(video);
         }
-    }, [activeClip, activeClipKey, clipIndex, clipLines, mainSentenceIndex, tryPlayVideo, visit]);
+    }, [activeClip, activeClipKey, clipIndex, clipLines, mainSentenceIndex, scheduleRevealWhenFramePresented, tryPlayVideo, visit]);
 
     /**
-     * 仅在当前视频已真正解码出可渲染画面（readyState >= 2 且不在 seek 中）时才揭开封面垫图，彻底杜绝黑屏闪烁。
+     * 兜底处理：当视频处于暂停态完成 seek（部分内核暂停时不派发 requestVideoFrameCallback）时，等待两帧绘制后揭开封面。
      */
-    const markVideoFrameReady = React.useCallback((video: HTMLVideoElement): void => {
-        if (pagingRef.current || video.seeking || video.readyState < 2) {
+    const markVideoFrameReadyIfPaused = React.useCallback((video: HTMLVideoElement): void => {
+        if (!video.paused || pagingRef.current || video.seeking || video.readyState < 2) {
             return;
         }
-        if (activeClip?.streamUrl && loadedStreamUrlRef.current !== activeClip.streamUrl) {
+        const expectedStream = activeClip?.streamUrl;
+        if (!expectedStream || loadedStreamUrlRef.current !== expectedStream || soughtStreamUrlRef.current !== expectedStream) {
             return;
         }
-        setVideoReady(true);
+        const token = frameRevealTokenRef.current;
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                if (
+                    frameRevealTokenRef.current === token
+                    && !pagingRef.current
+                    && !video.seeking
+                    && video.readyState >= 2
+                ) {
+                    setVideoReady(true);
+                }
+            });
+        });
     }, [activeClip]);
 
     // 若新片段视频已在缓存或翻页预切阶段就绪，挂载后立即执行初始定位
@@ -1229,29 +1474,24 @@ const VocabularyWanderPage = () => {
             : 0;
         seekTargetRef.current = loopIdx;
         const startSec = isSentenceMode
-            ? Math.max(0, lines[loopIdx].start - WANDER_PREROLL_SEC)
+            ? roundClipTime(lines[loopIdx].start - WANDER_PREROLL_SEC)
             : 0;
         video.playbackRate = speedRef.current;
         video.currentTime = startSec;
-        setCurrentPosSec(startSec);
         void video.play().catch(() => {});
     }, [pickNextWord, resetClipPlaybackState]);
 
-    // 50ms 精确定时器驱动单句边界检测、整段字幕跟踪与自动漫游计数
+    // 50ms 精确定时器驱动单句边界检测与整段字幕跟踪（拖拽或翻页期间跳过）
     React.useEffect(() => {
         if (!activeClipKey || blocked || userPaused) {
             return;
         }
         const timer = window.setInterval(() => {
             const video = videoRef.current;
-            if (!video || waitingRef.current) {
+            if (!video || waitingRef.current || draggingRef.current || pagingRef.current) {
                 return;
             }
-            if (Number.isFinite(video.duration) && video.duration > 0) {
-                setDurationSec(video.duration);
-            }
             const posSec = video.currentTime;
-            setCurrentPosSec(posSec);
 
             const isSentenceMode = singleLoopRef.current && clipLines.length > 0;
             if (isSentenceMode) {
@@ -1511,24 +1751,14 @@ const VocabularyWanderPage = () => {
         }
     };
 
-    const loopProgress = React.useMemo(() => {
-        if (singleSentenceLoop && activeLineIndex >= 0 && activeLineIndex < clipLines.length) {
-            const line = clipLines[activeLineIndex];
-            const span = Math.max(0.2, line.end - line.start);
-            return Math.max(0, Math.min(1, (currentPosSec - line.start) / span));
-        }
-        if (durationSec > 0) {
-            return Math.max(0, Math.min(1, currentPosSec / durationSec));
-        }
-        return 0;
-    }, [activeLineIndex, clipLines, currentPosSec, durationSec, singleSentenceLoop]);
-
     const effectiveWaiting = waiting && !blocked && !userPaused;
     const autoBadgeText = effectiveWaiting
         ? t('即将切换', 'Switching...')
         : plan.enabled
             ? t(`自动 ${iteration}/${plan.repeats}`, `Auto ${iteration}/${plan.repeats}`)
             : null;
+    const neighborSingleLoop = plan.enabled ? singleSentenceLoop : true;
+    const activePosterUrl = resolveClipThumbnailUrl(activeClip?.thumbnailUrl, singleSentenceLoop);
 
     return (
         <div className="view wander-view wander-tiktok">
@@ -1562,12 +1792,8 @@ const VocabularyWanderPage = () => {
                     onTouchCancel={handleStageTouchEnd}
                 >
                     <div
+                        ref={trackRef}
                         className="wander-feed-track"
-                        style={{
-                            transform: trackOffsetPx !== 0 ? `translate3d(0, ${trackOffsetPx}px, 0)` : undefined,
-                            transition: trackAnimating ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
-                            willChange: trackOffsetPx !== 0 || trackAnimating ? 'transform' : undefined,
-                        }}
                     >
                         {/* 上槽：上一个词全屏预览卡（向下滑时从顶部真实拉入） */}
                         {canGoPrevWord && (
@@ -1576,6 +1802,7 @@ const VocabularyWanderPage = () => {
                                 slot="prev"
                                 mode={mode}
                                 highlightNormal={mode === 'normal'}
+                                singleLoop={neighborSingleLoop}
                             />
                         )}
 
@@ -1593,11 +1820,12 @@ const VocabularyWanderPage = () => {
                             </div>
                         ) : (
                             <>
-                                {/* 首帧封面垫图常驻渲染：翻页开始瞬间 0ms 覆盖旧视频，新视频首帧真正解码后再淡出 */}
-                                {activeClip.thumbnailUrl && !videoError && (
+                                {/* 首帧封面垫图常驻渲染：仅在新视频尚未解码出首帧时覆盖，滑出旧视频时保持隐藏以保留旧视频实时画面 */}
+                                {activePosterUrl && !videoError && (
                                     <img
-                                        className={`wander-feed-poster${videoReady && pagingDirection === null ? ' hidden' : ''}`}
-                                        src={activeClip.thumbnailUrl}
+                                        key={activePosterUrl}
+                                        className={`wander-feed-poster${videoReady ? ' hidden' : ''}`}
+                                        src={activePosterUrl}
                                         alt=""
                                         decoding="sync"
                                     />
@@ -1608,25 +1836,15 @@ const VocabularyWanderPage = () => {
                                     ref={videoRef}
                                     className="wander-feed-video"
                                     playsInline
-                                    preload="metadata"
-                                    onLoadedMetadata={(event) => {
-                                        const video = event.currentTarget;
+                                    preload="auto"
+                                    onLoadedMetadata={() => {
                                         if (pagingRef.current) {
-                                            const pending = pendingTransitionRef.current;
-                                            if (pending && loadedStreamUrlRef.current === pending.streamUrl) {
-                                                video.playbackRate = speedRef.current;
-                                                video.currentTime = pending.startSec;
-                                                soughtStreamUrlRef.current = pending.streamUrl;
-                                            }
                                             return;
                                         }
                                         setVideoError(null);
                                         applyInitialClipSeek();
                                     }}
-                                    onLoadedData={(event) => markVideoFrameReady(event.currentTarget)}
-                                    onCanPlay={(event) => markVideoFrameReady(event.currentTarget)}
-                                    onSeeked={(event) => markVideoFrameReady(event.currentTarget)}
-                                    onPlaying={(event) => markVideoFrameReady(event.currentTarget)}
+                                    onSeeked={(event) => markVideoFrameReadyIfPaused(event.currentTarget)}
                                     onError={(event) => {
                                         if (pagingRef.current) {
                                             return;
@@ -1643,11 +1861,10 @@ const VocabularyWanderPage = () => {
                                         setIsPlaying(false);
                                         setVideoError(codeText);
                                     }}
-                                    onPlay={(event) => {
+                                    onPlay={() => {
                                         if (pagingRef.current) {
                                             return;
                                         }
-                                        markVideoFrameReady(event.currentTarget);
                                         setVideoError(null);
                                         setIsPlaying(true);
                                         if (playStartedAtRef.current === null) {
@@ -1679,11 +1896,6 @@ const VocabularyWanderPage = () => {
                                         {t(`无法播放视频：${videoError}`, `Cannot play video: ${videoError}`)}
                                     </div>
                                 )}
-                                {!videoError && !userPaused && !videoReady && pagingDirection === null && delayedSpinnerKey === `${visit}::${activeClipKey ?? ''}` && (
-                                    <div className="wander-loading-indicator" aria-live="polite">
-                                        <Loader2 size={24} className="dl-spin" aria-hidden />
-                                    </div>
-                                )}
                                 {!videoError && pagingDirection === null && userPaused && (
                                     <div className="wander-play-overlay" aria-hidden="true">
                                         <Play size={30} fill="currentColor" />
@@ -1693,11 +1905,79 @@ const VocabularyWanderPage = () => {
                         )}
                     </div>
 
-                    {/* 上下柔和暗幕渐隐，保证叠加文字在任何视频画面上都清晰可读 */}
-                    <div className="wander-scrim-top" aria-hidden="true" />
+                    {/* 底部暗幕渐隐随当前卡片字幕滚动，保证字幕可读性 */}
                     <div className="wander-scrim-bottom" aria-hidden="true" />
 
-                    {/* 悬浮顶栏：菜单 + 当前词 + 朗读 | 听力模式 + 更多 */}
+                    {/* 左下悬浮文案与字幕区（音标释义 + 中心固定三行槽位，随当前视频卡片一起滚动） */}
+                    <div className="wander-feed-overlay">
+                        <WanderWordHeader
+                            detail={detail}
+                            mode={mode}
+                            revealed={revealed}
+                            onToggleReveal={() => setRevealed((prev) => !prev)}
+                        />
+
+                        {blind ? (
+                            <button
+                                type="button"
+                                className="wander-feed-blind-sub"
+                                onClick={() => setRevealed(true)}
+                            >
+                                {t('轻点显示字幕', 'Tap to reveal subtitles')}
+                            </button>
+                        ) : clipLines.length > 0 ? (
+                            <div className="wander-feed-slots">
+                                {[-1, 0, 1].map((offset) => {
+                                    const anchorIdx = activeLineIndex >= 0 && activeLineIndex < clipLines.length
+                                        ? activeLineIndex
+                                        : 0;
+                                    const targetIdx = anchorIdx + offset;
+                                    const line = clipLines[targetIdx];
+                                    const isCenter = offset === 0;
+                                    if (!line) {
+                                        return null;
+                                    }
+                                    return (
+                                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+                                        <div
+                                            key={`slot-${offset}`}
+                                            className={`wander-feed-slot${isCenter ? ' center' : ''}${pressedSlotIdx === targetIdx ? ' pressing' : ''}`}
+                                            onPointerDown={() => setPressedSlotIdx(targetIdx)}
+                                            onPointerUp={() => setPressedSlotIdx(null)}
+                                            onPointerCancel={() => setPressedSlotIdx(null)}
+                                            onPointerLeave={() => setPressedSlotIdx(null)}
+                                            onClick={() => handlePickLine(targetIdx)}
+                                        >
+                                            {line.en && (
+                                                <div className="wander-feed-en">
+                                                    {renderHighlightedEn(line.en, highlightForms)}
+                                                </div>
+                                            )}
+                                            {isCenter && !hideChinese && line.zh && (
+                                                <div className="wander-feed-zh">{line.zh}</div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : null}
+                    </div>
+                        </div>
+
+                        {/* 下槽：下一个预加载词全屏预览卡（向上滑时从底部 1:1 真实滑上来） */}
+                        <WanderNeighborCard
+                            preview={nextPreview}
+                            slot="next"
+                            mode={mode}
+                            highlightNormal={mode === 'normal'}
+                            singleLoop={neighborSingleLoop}
+                        />
+                    </div>
+
+                    {/* 以下为固定在视口上的全局常驻层：顶部暗幕、顶栏与右侧操作栏，不随视频卡片滚动 */}
+                    <div className="wander-scrim-top" aria-hidden="true" />
+
+                    {/* 固定悬浮顶栏：菜单 + 当前词 + 朗读 | 听力模式 + 更多 */}
                     <header className="wander-float-topbar">
                         <div className="wander-float-left">
                             <button
@@ -1781,7 +2061,7 @@ const VocabularyWanderPage = () => {
                         </div>
                     </header>
 
-                    {/* 右侧抖音风竖排悬浮操作栏 */}
+                    {/* 右侧固定抖音风竖排悬浮操作栏 */}
                     <aside className="wander-rail" aria-label={t('快捷操作', 'Quick actions')}>
                         <button
                             type="button"
@@ -1857,93 +2137,6 @@ const VocabularyWanderPage = () => {
                             <span className="wander-rail-label">{t('下一个', 'Next')}</span>
                         </button>
                     </aside>
-
-                    {/* 左下悬浮文案与字幕区（音标释义 + 中心固定三行槽位） */}
-                    <div className="wander-feed-overlay">
-                        <WanderWordHeader
-                            detail={detail}
-                            mode={mode}
-                            revealed={revealed}
-                            onToggleReveal={() => setRevealed((prev) => !prev)}
-                        />
-
-                        {blind ? (
-                            <button
-                                type="button"
-                                className="wander-feed-blind-sub"
-                                onClick={() => setRevealed(true)}
-                            >
-                                {t('轻点显示字幕', 'Tap to reveal subtitles')}
-                            </button>
-                        ) : clipLines.length > 0 ? (
-                            <div className="wander-feed-slots">
-                                {[-1, 0, 1].map((offset) => {
-                                    const anchorIdx = activeLineIndex >= 0 && activeLineIndex < clipLines.length
-                                        ? activeLineIndex
-                                        : 0;
-                                    const targetIdx = anchorIdx + offset;
-                                    const line = clipLines[targetIdx];
-                                    const isCenter = offset === 0;
-                                    if (!line) {
-                                        return null;
-                                    }
-                                    const tokens = tokenizeSubtitle(line.en);
-                                    return (
-                                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-                                        <div
-                                            key={`slot-${offset}`}
-                                            className={`wander-feed-slot${isCenter ? ' center' : ''}${pressedSlotIdx === targetIdx ? ' pressing' : ''}`}
-                                            onPointerDown={() => setPressedSlotIdx(targetIdx)}
-                                            onPointerUp={() => setPressedSlotIdx(null)}
-                                            onPointerCancel={() => setPressedSlotIdx(null)}
-                                            onPointerLeave={() => setPressedSlotIdx(null)}
-                                            onClick={() => handlePickLine(targetIdx)}
-                                        >
-                                            {line.en && (
-                                                <div className="wander-feed-en">
-                                                    {tokens.map((token, tokenIdx) => {
-                                                        if (token.type !== 'word') {
-                                                            return <React.Fragment key={tokenIdx}>{token.value}</React.Fragment>;
-                                                        }
-                                                        const isHighlighted = highlightForms.has(token.value.toLowerCase());
-                                                        return (
-                                                            <span
-                                                                key={tokenIdx}
-                                                                className={isHighlighted ? 'wander-word-hit' : undefined}
-                                                            >
-                                                                {token.value}
-                                                            </span>
-                                                        );
-                                                    })}
-                                                </div>
-                                            )}
-                                            {isCenter && !hideChinese && line.zh && (
-                                                <div className="wander-feed-zh">{line.zh}</div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        ) : null}
-                    </div>
-
-                    {/* 贴底 2px 极细进度条 */}
-                    <div className="wander-feed-progress-track">
-                        <div
-                            className="wander-progress-fill"
-                            style={{ width: `${loopProgress * 100}%` }}
-                        />
-                    </div>
-                        </div>
-
-                        {/* 下槽：下一个预加载词全屏预览卡（向上滑时从底部 1:1 真实滑上来） */}
-                        <WanderNeighborCard
-                            preview={nextPreview}
-                            slot="next"
-                            mode={mode}
-                            highlightNormal={mode === 'normal'}
-                        />
-                    </div>
                 </div>
             ) : null}
 
