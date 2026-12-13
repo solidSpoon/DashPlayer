@@ -1,5 +1,6 @@
 package com.dashplayer.mobile.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,12 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,20 +26,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,8 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,17 +59,16 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,10 +98,8 @@ import kotlin.math.max
 private const val WANDER_PREROLL_SEC = 0.08
 
 /**
- * 词汇工坊“随机漫游”沉浸式学习页，对齐桌面端 `VideoPlayerPane` 与 `useClipPlayerSync` 行为：
- * - 极简无边框舞台，字幕行统一左对齐无竖线，以柔和底色区分激活句；
- * - 默认开启**单句循环**，精准循环播放包含目标词的核心句子；点击非目标句上下文切入**整段循环**；
- * - 支持接收从独立词汇表页跳转来的指定单词（[initialWord]），以及带**二次点击确认**与撤销提示的“已熟悉”标记。
+ * 从指定单词或随机词开始本次漫游，支持分级盲听、延后复习和按播放次数自动切换。
+ * 会话状态随页面退出释放，只有熟悉标记写回电脑端。
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -152,8 +141,18 @@ fun VocabularyWanderScreen(
     var durationSec by remember { mutableDoubleStateOf(0.0) }
     var seekTargetIndex by remember { mutableStateOf<Int?>(null) }
 
-    var hideChinese by remember { mutableStateOf(false) }
-    var peekChinese by remember { mutableStateOf(false) }
+    val session = remember(serverUrl) { WanderSession() }
+    var mode by remember { mutableStateOf(ListeningMode.NORMAL) }
+    var revealed by remember { mutableStateOf(false) }
+    var plan by remember { mutableStateOf(WanderPlan()) }
+    var panel by remember { mutableStateOf(false) }
+    var visit by remember { mutableIntStateOf(0) }
+    var clipNumber by remember { mutableIntStateOf(1) }
+    var iteration by remember { mutableIntStateOf(1) }
+    var waiting by remember { mutableStateOf(false) }
+    var restart by remember { mutableIntStateOf(0) }
+    val busy = loading || switchingWord || markingMastered
+    val blind = mode == ListeningMode.AUDIO && !revealed
 
     var dictWord by remember { mutableStateOf<String?>(null) }
     var dictResult by remember { mutableStateOf<DictionaryResult?>(null) }
@@ -169,19 +168,19 @@ fun VocabularyWanderScreen(
     }
 
     val activeClip: MobileVocabularyClipItem? = currentDetail?.clips?.getOrNull(clipIndex)
-    val mainSentenceIndex = remember(activeClip?.key) {
+    val mainSentenceIndex = remember(activeClip) {
         val lines = activeClip?.clipContent.orEmpty()
         if (lines.isEmpty()) 0
         else lines.indexOfFirst { it.isClip }.let { if (it >= 0) it else lines.size / 2 }
     }
 
-    val subtitleIndex = remember(activeClip?.key) {
+    val subtitleIndex = remember(activeClip) {
         val lines = activeClip?.clipContent.orEmpty()
         SubtitleTimeIndex(lines.map { it.start to it.end })
     }
 
     // 播放及循环缓冲期间可靠保持屏幕常亮
-    KeepScreenOnEffect(keepOn = isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING))
+    KeepScreenOnEffect(keepOn = waiting || isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING))
 
     // 切词或超时 3 秒未二次点击时重置“已熟悉”确认态
     LaunchedEffect(currentDetail?.word) {
@@ -198,14 +197,17 @@ fun VocabularyWanderScreen(
         exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
     }
 
+    /** 用户主动跳句时取消尚未完成的自动切换。 */
     fun seekToClipLine(lineIdx: Int, autoPlay: Boolean) {
         val lines = activeClip?.clipContent.orEmpty()
         if (lineIdx !in lines.indices) return
+        restart++
         seekTargetIndex = lineIdx
         activeLineIndex = lineIdx
         val targetMs = (max(0.0, subtitleIndex.startOf(lineIdx) - WANDER_PREROLL_SEC) * 1000).toLong()
         exoPlayer.seekTo(targetMs)
         if (autoPlay) {
+            confirmMastered = false
             userPaused = false
             exoPlayer.play()
         }
@@ -221,22 +223,13 @@ fun VocabularyWanderScreen(
                 playWhenReady = ready
             }
 
+            /** 只同步状态，播放结束统一交由当前片段的循环处理。 */
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = state
                 if (state == Player.STATE_READY) {
                     val durMs = exoPlayer.duration
                     if (durMs > 0 && durMs != C.TIME_UNSET) {
                         durationSec = durMs / 1000.0
-                    }
-                } else if (state == Player.STATE_ENDED) {
-                    val lines = activeClip?.clipContent.orEmpty()
-                    if (lines.isNotEmpty() && !userPaused) {
-                        val loopIdx = if (singleSentenceLoop) {
-                            activeLineIndex.coerceIn(0, lines.lastIndex)
-                        } else {
-                            0
-                        }
-                        seekToClipLine(loopIdx, autoPlay = true)
                     }
                 }
             }
@@ -260,6 +253,7 @@ fun VocabularyWanderScreen(
         shuffleBag.addAll(shuffled)
     }
 
+    /** 成功载入后开始新一轮播放，即使新旧单词引用同一片段也重新定位。 */
     suspend fun loadWordDetail(
         word: String,
         preferredClipIndex: Int?,
@@ -268,18 +262,23 @@ fun VocabularyWanderScreen(
     ) {
         val prevWord = currentDetail?.word
         val prevClipIdx = clipIndex
-        if (recordHistory && prevWord != null && !prevWord.equals(word, ignoreCase = true)) {
-            wordHistory.add(prevWord to prevClipIdx)
-            if (wordHistory.size > 30) {
-                wordHistory.removeAt(0)
-            }
-        }
+        exoPlayer.pause()
         if (initialLoad) loading = true else switchingWord = true
         error = null
         runCatching { api.getWordClips(word) }
             .onSuccess { detail ->
+                if (recordHistory && prevWord != null && !prevWord.equals(word, ignoreCase = true)) {
+                    wordHistory.add(prevWord to prevClipIdx)
+                    if (wordHistory.size > 30) {
+                        wordHistory.removeAt(0)
+                    }
+                }
                 currentDetail = detail
-                peekChinese = false
+                revealed = false
+                visit++
+                clipNumber = 1
+                session.visited(detail.word)
+                shuffleBag.remove(detail.word)
                 confirmMastered = false
                 clipIndex = when {
                     detail.clips.isEmpty() -> 0
@@ -287,12 +286,19 @@ fun VocabularyWanderScreen(
                     else -> detail.clips.indices.random()
                 }
             }
-            .onFailure { error = it.message ?: "加载词汇片段失败" }
+            .onFailure {
+                val message = it.message ?: "加载词汇片段失败"
+                error = message
+                userPaused = true
+                plan = plan.copy(enabled = false)
+                if (currentDetail != null) scope.launch { snackbarHostState.showSnackbar(message) }
+            }
         loading = false
         switchingWord = false
     }
 
-    suspend fun pickNextWord(initialLoad: Boolean = false) {
+    /** 优先复习到期单词，标记熟悉后不将该词记入回退历史。 */
+    suspend fun pickNextWord(initialLoad: Boolean = false, history: Boolean = true) {
         if (allWords.isEmpty()) {
             currentDetail = null
             loading = false
@@ -301,27 +307,33 @@ fun VocabularyWanderScreen(
         if (shuffleBag.isEmpty()) {
             refillBag(currentDetail?.word)
         }
-        val nextWord = shuffleBag.removeAt(0)
+        if (shuffleBag.size == 1 && shuffleBag.first() == currentDetail?.word && allWords.size > 1) {
+            refillBag(currentDetail?.word)
+        }
+        val nextWord = session.draw(shuffleBag, currentDetail?.word)
         loadWordDetail(
             word = nextWord,
             preferredClipIndex = null,
-            recordHistory = !initialLoad,
+            recordHistory = history && !initialLoad,
             initialLoad = initialLoad,
         )
     }
 
+    /** 仅在成功返回历史单词后移除对应记录。 */
     fun pickPreviousWord() {
         if (wordHistory.isEmpty() || switchingWord) return
-        val (prevWord, prevClipIdx) = wordHistory.removeAt(wordHistory.lastIndex)
+        val (prevWord, prevClipIdx) = wordHistory.last()
         scope.launch {
             loadWordDetail(
                 word = prevWord,
                 preferredClipIndex = prevClipIdx,
                 recordHistory = false,
             )
+            if (error == null && wordHistory.isNotEmpty()) wordHistory.removeAt(wordHistory.lastIndex)
         }
     }
 
+    /** 写入成功后清除复习安排，撤销时同步恢复本次统计和原片段。 */
     fun markCurrentWordMastered() {
         val detail = currentDetail ?: return
         if (markingMastered || switchingWord) return
@@ -337,19 +349,9 @@ fun VocabularyWanderScreen(
                     shuffleBag.removeAll { it.equals(targetWord, ignoreCase = true) }
                     wordHistory.removeAll { it.first.equals(targetWord, ignoreCase = true) }
 
-                    if (allWords.isNotEmpty()) {
-                        if (shuffleBag.isEmpty()) {
-                            refillBag(targetWord)
-                        }
-                        val nextWord = shuffleBag.removeAt(0)
-                        loadWordDetail(
-                            word = nextWord,
-                            preferredClipIndex = null,
-                            recordHistory = false,
-                        )
-                    } else {
-                        currentDetail = null
-                    }
+                    session.mastered.add(targetWord)
+                    session.forgetReminder(targetWord)
+                    pickNextWord(history = false)
                     markingMastered = false
 
                     val result = snackbarHostState.showSnackbar(
@@ -358,8 +360,10 @@ fun VocabularyWanderScreen(
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
+                        markingMastered = true
                         runCatching { api.setWordMastered(targetWord, mastered = false) }
                             .onSuccess {
+                                session.mastered.remove(targetWord)
                                 if (allWords.none { it.word.equals(targetWord, ignoreCase = true) }) {
                                     allWords = allWords + MobileWanderWordItem(
                                         word = targetWord,
@@ -373,8 +377,10 @@ fun VocabularyWanderScreen(
                                 )
                             }
                             .onFailure { err ->
+                                markingMastered = false
                                 snackbarHostState.showSnackbar(err.message ?: "撤销失败")
                             }
+                        markingMastered = false
                     }
                 }
                 .onFailure { err ->
@@ -396,13 +402,16 @@ fun VocabularyWanderScreen(
         }
     }
 
+    /** 刷新可用词库，保留当次学习统计。 */
     fun reloadAll(preferredInitialWord: String? = null) {
         scope.launch {
+            exoPlayer.pause()
             loading = true
             error = null
             wordHistory.clear()
             runCatching { api.listWanderWords() }
                 .onSuccess { list ->
+                    session.retainWords(list.map { it.word }.toSet())
                     allWords = list
                     shuffleBag.clear()
                     val target = preferredInitialWord?.trim()?.takeIf { it.isNotEmpty() }
@@ -422,7 +431,10 @@ fun VocabularyWanderScreen(
                     }
                 }
                 .onFailure {
-                    error = it.message ?: "无法加载词汇列表"
+                    val message = it.message ?: "无法加载词汇列表"
+                    error = message
+                    userPaused = true
+                    if (currentDetail != null) scope.launch { snackbarHostState.showSnackbar(message) }
                     loading = false
                 }
         }
@@ -449,9 +461,20 @@ fun VocabularyWanderScreen(
         }
     }
 
-    LaunchedEffect(activeClip?.key) {
+    /** 手动选择片段后重新计算本词自动播放的片段数。 */
+    fun selectClip(index: Int) {
+        confirmMastered = false
+        clipNumber = 1
+        clipIndex = index
+    }
+
+    LaunchedEffect(visit, clipIndex, activeClip?.key) {
         val clip = activeClip
         if (clip == null) {
+            if (currentDetail != null && plan.enabled) {
+                plan = plan.copy(enabled = false)
+                scope.launch { snackbarHostState.showSnackbar("没有可播放片段，已停止自动漫游") }
+            }
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             currentPosSec = 0.0
@@ -460,81 +483,120 @@ fun VocabularyWanderScreen(
         }
 
         val lines = clip.clipContent
-        val targetMainIdx = lines.indexOfFirst { it.isClip }.let {
-            if (it >= 0) it else (lines.size / 2).coerceAtLeast(0)
-        }
-        singleSentenceLoop = true
-        activeLineIndex = targetMainIdx
-        seekTargetIndex = targetMainIdx
+        if (!plan.enabled) singleSentenceLoop = true
+        val startIndex = if (singleSentenceLoop) mainSentenceIndex else 0
+        activeLineIndex = startIndex
+        seekTargetIndex = startIndex
+        iteration = 1
         durationSec = 0.0
 
         exoPlayer.setMediaItem(MediaItem.fromUri(api.resolveUrl(clip.streamUrl)))
         exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
         exoPlayer.prepare()
-        if (targetMainIdx in lines.indices) {
-            val startMs = (max(0.0, subtitleIndex.startOf(targetMainIdx) - WANDER_PREROLL_SEC) * 1000).toLong()
+        if (singleSentenceLoop && startIndex in lines.indices) {
+            val startMs = (max(0.0, subtitleIndex.startOf(startIndex) - WANDER_PREROLL_SEC) * 1000).toLong()
             exoPlayer.seekTo(startMs)
             currentPosSec = startMs / 1000.0
-            subtitleListState.scrollToItem(max(0, targetMainIdx - 1))
         }
-        exoPlayer.playWhenReady = !userPaused
     }
 
-    LaunchedEffect(activeClip?.key, singleSentenceLoop) {
+    // 盲听时没有字幕列表，滚动等待不能阻塞播放或切词。
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(blind, visit, clipIndex, activeLineIndex, landscape) {
+        if (!blind && !activeClip?.clipContent.isNullOrEmpty()) {
+            subtitleListState.scrollToItem(if (landscape) activeLineIndex else max(0, activeLineIndex - 1))
+        }
+    }
+
+    val blocked = busy || panel || dictWord != null || confirmMastered
+    LaunchedEffect(blocked, userPaused, visit, clipIndex) {
+        if (blocked || userPaused) exoPlayer.pause()
+        else if (activeClip != null) exoPlayer.play()
+    }
+
+    LaunchedEffect(isPlaying, visit, clipIndex) {
+        if (!isPlaying) return@LaunchedEffect
+        val word = currentDetail?.word ?: return@LaunchedEffect
+        val clip = activeClip ?: return@LaunchedEffect
+        session.played.add(word to clip.key)
+        val start = android.os.SystemClock.elapsedRealtime()
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            session.elapsedMs += android.os.SystemClock.elapsedRealtime() - start
+        }
+    }
+
+    // 单句边界和媒体结束共用同一个计数入口，避免末句重复计数。
+    LaunchedEffect(visit, clipIndex, singleSentenceLoop, plan, restart, blocked, userPaused) {
+        waiting = false
+        if (blocked || userPaused) return@LaunchedEffect
         val clip = activeClip ?: return@LaunchedEffect
         val lines = clip.clipContent
-        if (lines.isEmpty()) return@LaunchedEffect
-
+        val clips = currentDetail?.clips ?: return@LaunchedEffect
         while (isActive) {
-            val durMs = exoPlayer.duration
-            if (durMs > 0 && durMs != C.TIME_UNSET) {
-                durationSec = durMs / 1000.0
+            val pos = exoPlayer.currentPosition / 1000.0
+            currentPosSec = pos
+            val sentence = singleSentenceLoop && lines.isNotEmpty()
+            var finished = exoPlayer.playbackState == Player.STATE_ENDED
+            if (sentence) {
+                val line = activeLineIndex.coerceIn(0, lines.lastIndex)
+                if (pos >= subtitleIndex.startOf(line)) seekTargetIndex = null
+                if (exoPlayer.isPlaying && seekTargetIndex == null && pos >= subtitleIndex.endOf(line) - 0.05) {
+                    finished = true
+                }
+            } else if (lines.isNotEmpty()) {
+                val (idx, guard) = subtitleIndex.resolveWithSeekGuard(pos, seekTargetIndex)
+                seekTargetIndex = guard
+                if (idx >= 0 && idx != activeLineIndex) {
+                    activeLineIndex = idx
+                }
             }
-            val posSec = exoPlayer.currentPosition / 1000.0
-            currentPosSec = posSec
-
-            if (singleSentenceLoop) {
-                val loopIdx = activeLineIndex.coerceIn(0, lines.lastIndex)
-                val targetStart = subtitleIndex.startOf(loopIdx)
-                val targetEnd = subtitleIndex.endOf(loopIdx)
-
-                if (seekTargetIndex != null && posSec >= targetStart) {
-                    seekTargetIndex = null
+            if (finished && !userPaused && !panel && !switchingWord && !markingMastered) {
+                if (plan.enabled && iteration >= plan.repeats) {
+                    exoPlayer.pause()
+                    waiting = true
+                    delay(plan.pauseSeconds * 1000L)
+                    waiting = false
+                    if (userPaused || panel || switchingWord || markingMastered || confirmMastered || dictWord != null) {
+                        return@LaunchedEffect
+                    }
+                    if (clipNumber < minOf(plan.clips ?: clips.size, clips.size)) {
+                        clipNumber++
+                        clipIndex = (clipIndex + 1) % clips.size
+                    } else {
+                        scope.launch { pickNextWord() }
+                    }
+                    return@LaunchedEffect
                 }
-
-                if (exoPlayer.isPlaying && seekTargetIndex == null && posSec >= targetEnd - 0.05) {
-                    seekTargetIndex = loopIdx
-                    val seekMs = (max(0.0, targetStart - WANDER_PREROLL_SEC) * 1000).toLong()
-                    exoPlayer.seekTo(seekMs)
-                }
-            } else {
-                val (resolvedIdx, nextGuard) = subtitleIndex.resolveWithSeekGuard(posSec, seekTargetIndex)
-                seekTargetIndex = nextGuard
-                if (resolvedIdx >= 0 && resolvedIdx != activeLineIndex) {
-                    activeLineIndex = resolvedIdx
-                    subtitleListState.animateScrollToItem(max(0, resolvedIdx - 1))
-                }
+                if (plan.enabled) iteration++
+                val index = if (sentence) activeLineIndex else 0
+                seekTargetIndex = index
+                val start = if (sentence) max(0.0, subtitleIndex.startOf(index) - WANDER_PREROLL_SEC) else 0.0
+                exoPlayer.seekTo((start * 1000).toLong())
+                exoPlayer.play()
             }
             delay(50L)
         }
     }
 
+    /** 点击字幕行定位并开始一轮新的重复计数。 */
     fun handlePickLine(idx: Int) {
         val lines = activeClip?.clipContent.orEmpty()
         if (idx !in lines.indices) return
+        iteration = 1
         singleSentenceLoop = (idx == mainSentenceIndex)
         seekToClipLine(idx, autoPlay = true)
     }
 
+    /** 切换循环范围时从头计数。 */
     fun handleToggleLoopMode() {
+        iteration = 1
         val lines = activeClip?.clipContent.orEmpty()
         if (lines.isEmpty()) return
         if (singleSentenceLoop) {
             singleSentenceLoop = false
-            if (!exoPlayer.isPlaying) {
-                userPaused = false
-                exoPlayer.play()
-            }
+            seekToClipLine(0, autoPlay = true)
         } else {
             singleSentenceLoop = true
             seekToClipLine(mainSentenceIndex, autoPlay = true)
@@ -562,17 +624,18 @@ fun VocabularyWanderScreen(
             .background(colors.bg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 极简顶栏：菜单键 + 标题，右侧盲听切换 + 刷新
+            // 顶栏保留模式入口，低频操作收进更多菜单。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     IconButton(onClick = onOpenDrawer) {
                         Icon(
@@ -584,51 +647,42 @@ fun VocabularyWanderScreen(
                     }
                     Text(
                         text = "词汇漫游",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,
                     )
+                    Text(
+                        when {
+                            waiting -> "即将切换"
+                            plan.enabled -> "自动 $iteration/${plan.repeats}"
+                            else -> "本次 ${session.seen.size} 词"
+                        },
+                        color = if (plan.enabled) colors.accent else colors.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (hideChinese) colors.accentSoft else Color.Transparent)
-                            .clickable {
-                                hideChinese = !hideChinese
-                                peekChinese = false
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (hideChinese) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (hideChinese) "关闭盲听" else "开启盲听",
-                            tint = if (hideChinese) colors.accent else colors.muted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "盲听",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (hideChinese) colors.accent else colors.muted,
-                        )
-                    }
-
-                    IconButton(onClick = { reloadAll() }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "刷新词库",
-                            tint = colors.muted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                WanderMenu(
+                    mode = mode,
+                    onMode = { mode = it; revealed = false },
+                    plan = plan,
+                    onPlan = {
+                        if (it.enabled && !plan.enabled && activeClip != null) {
+                            userPaused = false
+                            val index = if (singleSentenceLoop) activeLineIndex else 0
+                            seekToClipLine(index, autoPlay = false)
+                        }
+                        plan = it
+                        iteration = 1
+                        clipNumber = 1
+                    },
+                    session = session,
+                    canRefresh = !busy && serverUrl.isNotBlank(),
+                    onRefresh = { reloadAll() },
+                    onPanel = { panel = it },
+                    panel = panel,
+                )
             }
 
             when {
@@ -705,17 +759,17 @@ fun VocabularyWanderScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        WanderWordHeaderCard(
+                        WanderWordHeader(
                             detail = detail,
-                            hideChinese = hideChinese,
-                            peekChinese = peekChinese,
-                            confirmMastered = confirmMastered,
-                            markingMastered = markingMastered,
-                            onTogglePeek = { peekChinese = !peekChinese },
-                            onMarkMasteredClick = { handleMasteredClick() },
+                            mode = mode,
+                            revealed = revealed,
+                            onReveal = { revealed = !revealed },
+                            onPause = { userPaused = true; exoPlayer.pause() },
+                            onError = { scope.launch { snackbarHostState.showSnackbar(it) } },
+                            playing = isPlaying,
                         )
 
                         BoxWithConstraints(
@@ -723,103 +777,56 @@ fun VocabularyWanderScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                         ) {
-                            val isWide = maxWidth >= 700.dp
+                            val isWide = maxWidth >= 700.dp || maxWidth > maxHeight * 1.6f
 
+                            val video: @Composable (Modifier) -> Unit = { layout ->
+                                WanderVideoCard(
+                                    exoPlayer = exoPlayer,
+                                    hasClip = activeClip != null,
+                                    isPlaying = isPlaying || waiting,
+                                    loopProgress = loopProgress,
+                                    modifier = layout,
+                                    onTogglePlay = {
+                                        confirmMastered = false
+                                        userPaused = exoPlayer.playWhenReady || waiting
+                                        if (userPaused) exoPlayer.pause() else exoPlayer.play()
+                                    },
+                                )
+                            }
+                            val subtitles: @Composable (Modifier) -> Unit = { layout ->
+                                WanderSubtitleSection(
+                                    clip = activeClip,
+                                    activeLineIndex = activeLineIndex,
+                                    mainSentenceIndex = mainSentenceIndex,
+                                    singleSentenceLoop = singleSentenceLoop,
+                                    playbackSpeed = playbackSpeed,
+                                    hideChinese = mode != ListeningMode.NORMAL && !revealed,
+                                    blind = blind,
+                                    onReveal = { revealed = true },
+                                    clipIndex = clipIndex,
+                                    clipCount = clips.size,
+                                    onSelectClip = { if (!busy) selectClip(it) },
+                                    highlightForms = highlightForms,
+                                    listState = subtitleListState,
+                                    onToggleLoopMode = { handleToggleLoopMode() },
+                                    onToggleSpeed = {
+                                        playbackSpeed = if (playbackSpeed == 1.0f) 0.75f else 1.0f
+                                    },
+                                    onLineClick = { handlePickLine(it) },
+                                    onWordClick = { openDictionary(it) },
+                                    modifier = layout,
+                                )
+                            }
                             if (isWide) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1.08f)
-                                            .fillMaxHeight(),
-                                        contentAlignment = Alignment.TopCenter,
-                                    ) {
-                                        WanderVideoCard(
-                                            exoPlayer = exoPlayer,
-                                            hasClip = activeClip != null,
-                                            isPlaying = isPlaying,
-                                            loopProgress = loopProgress,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(16f / 9f),
-                                            onTogglePlay = {
-                                                if (exoPlayer.isPlaying) {
-                                                    userPaused = true
-                                                    exoPlayer.pause()
-                                                } else {
-                                                    userPaused = false
-                                                    exoPlayer.play()
-                                                }
-                                            },
-                                        )
-                                    }
-
-                                    WanderSubtitleSection(
-                                        clip = activeClip,
-                                        activeLineIndex = activeLineIndex,
-                                        mainSentenceIndex = mainSentenceIndex,
-                                        singleSentenceLoop = singleSentenceLoop,
-                                        playbackSpeed = playbackSpeed,
-                                        hideChinese = hideChinese && !peekChinese,
-                                        highlightForms = highlightForms,
-                                        listState = subtitleListState,
-                                        onToggleLoopMode = { handleToggleLoopMode() },
-                                        onToggleSpeed = {
-                                            playbackSpeed = if (playbackSpeed == 1.0f) 0.75f else 1.0f
-                                        },
-                                        onLineClick = { handlePickLine(it) },
-                                        onWordClick = { openDictionary(it) },
-                                        modifier = Modifier
-                                            .weight(0.95f)
-                                            .fillMaxHeight(),
-                                    )
+                                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    video(Modifier.weight(1.08f).fillMaxHeight())
+                                    subtitles(Modifier.weight(1f).fillMaxHeight())
                                 }
                             } else {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    WanderVideoCard(
-                                        exoPlayer = exoPlayer,
-                                        hasClip = activeClip != null,
-                                        isPlaying = isPlaying,
-                                        loopProgress = loopProgress,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(16f / 9f)
-                                            .heightIn(max = 260.dp),
-                                        onTogglePlay = {
-                                            if (exoPlayer.isPlaying) {
-                                                userPaused = true
-                                                exoPlayer.pause()
-                                            } else {
-                                                userPaused = false
-                                                exoPlayer.play()
-                                            }
-                                        },
-                                    )
-
-                                    WanderSubtitleSection(
-                                        clip = activeClip,
-                                        activeLineIndex = activeLineIndex,
-                                        mainSentenceIndex = mainSentenceIndex,
-                                        singleSentenceLoop = singleSentenceLoop,
-                                        playbackSpeed = playbackSpeed,
-                                        hideChinese = hideChinese && !peekChinese,
-                                        highlightForms = highlightForms,
-                                        listState = subtitleListState,
-                                        onToggleLoopMode = { handleToggleLoopMode() },
-                                        onToggleSpeed = {
-                                            playbackSpeed = if (playbackSpeed == 1.0f) 0.75f else 1.0f
-                                        },
-                                        onLineClick = { handlePickLine(it) },
-                                        onWordClick = { openDictionary(it) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth(),
-                                    )
+                                val videoHeight = minOf(260.dp, maxHeight * 0.53f, maxWidth * 9 / 16)
+                                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    video(Modifier.fillMaxWidth().height(videoHeight))
+                                    subtitles(Modifier.weight(1f).fillMaxWidth())
                                 }
                             }
                         }
@@ -827,21 +834,19 @@ fun VocabularyWanderScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 14.dp),
+                                .padding(bottom = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             WanderBottomBar(
-                                canGoPrevWord = wordHistory.isNotEmpty() && !switchingWord,
-                                clipIndex = clipIndex,
-                                clipCount = clips.size,
-                                hasLines = !activeClip?.clipContent.isNullOrEmpty(),
-                                switchingWord = switchingWord,
+                                canGoPrevWord = wordHistory.isNotEmpty(),
+                                busy = busy,
+                                confirm = confirmMastered,
+                                canRevisit = allWords.size > 1,
                                 onPrevWord = { pickPreviousWord() },
-                                onPrevClip = { if (clipIndex > 0) clipIndex -= 1 },
-                                onNextClip = { if (clipIndex < clips.lastIndex) clipIndex += 1 },
-                                onReplayLine = {
-                                    val target = activeLineIndex.coerceIn(0, (activeClip?.clipContent?.lastIndex ?: 0).coerceAtLeast(0))
-                                    seekToClipLine(target, autoPlay = true)
+                                onMastered = { handleMasteredClick() },
+                                onLater = {
+                                    session.revisit(detail.word, allWords.size)
+                                    scope.launch { pickNextWord() }
                                 },
                                 onNextWord = { scope.launch { pickNextWord() } },
                             )
@@ -887,129 +892,6 @@ fun VocabularyWanderScreen(
             error = dictError,
             onDismiss = { dictWord = null },
         )
-    }
-}
-
-/**
- * 无边框极简单词头卡：左侧展示目标词、音标与精简释义，右侧“已熟悉”支持二次点击确认防误触。
- */
-@Composable
-private fun WanderWordHeaderCard(
-    detail: MobileWordClipsDetail,
-    hideChinese: Boolean,
-    peekChinese: Boolean,
-    confirmMastered: Boolean,
-    markingMastered: Boolean,
-    onTogglePeek: () -> Unit,
-    onMarkMasteredClick: () -> Unit,
-) {
-    val colors = LocalDashColors.current
-    val phonetic = detail.definition?.phonetic.orEmpty()
-    val definitions = detail.definition?.definitions.orEmpty()
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = detail.word,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.accent,
-                    letterSpacing = (-0.5).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (phonetic.isNotBlank()) {
-                    Text(
-                        text = "/$phonetic/",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.muted,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            if (hideChinese && !peekChinese) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surface)
-                        .clickable(onClick = onTogglePeek)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Visibility,
-                        contentDescription = null,
-                        tint = colors.muted,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "盲听中 · 轻点偷看释义",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.muted,
-                    )
-                }
-            } else if (definitions.isNotEmpty()) {
-                val summary = definitions.take(2).joinToString("；") { def ->
-                    if (def.partOfSpeech.isNotBlank()) "${def.partOfSpeech} ${def.meaning}" else def.meaning
-                }
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.text.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (hideChinese) Modifier.clickable(onClick = onTogglePeek) else Modifier,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (confirmMastered) colors.accentSoft else colors.surface)
-                .clickable(enabled = !markingMastered, onClick = onMarkMasteredClick)
-                .padding(horizontal = 13.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (markingMastered) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.accent,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircleOutline,
-                    contentDescription = if (confirmMastered) "再次点击确认已熟悉" else "标记为已熟悉",
-                    tint = if (confirmMastered) colors.accent else colors.text.copy(alpha = 0.85f),
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-            Text(
-                text = if (confirmMastered) "再次点击确认" else "已熟悉",
-                fontSize = 13.sp,
-                fontWeight = if (confirmMastered) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (confirmMastered) colors.accent else colors.text.copy(alpha = 0.9f),
-            )
-        }
     }
 }
 
@@ -1097,7 +979,7 @@ private fun WanderVideoCard(
 }
 
 /**
- * 无边框上下文字幕区：柔和底板，头部仅保留循环模式与语速两个轻量胶囊，字幕行统一左对齐无竖线。
+ * 字幕区提供片段选择和循环控制，纯盲听时用揭晓按钮替代字幕。
  */
 @Composable
 private fun WanderSubtitleSection(
@@ -1107,6 +989,11 @@ private fun WanderSubtitleSection(
     singleSentenceLoop: Boolean,
     playbackSpeed: Float,
     hideChinese: Boolean,
+    blind: Boolean,
+    onReveal: () -> Unit,
+    clipIndex: Int,
+    clipCount: Int,
+    onSelectClip: (Int) -> Unit,
     highlightForms: Set<String>,
     listState: LazyListState,
     onToggleLoopMode: () -> Unit,
@@ -1122,21 +1009,52 @@ private fun WanderSubtitleSection(
         modifier = modifier,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // 翻页和播放设置分别靠左、靠右，页码位数和倍速文案不参与按钮定位。
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().height(48.dp).padding(start = 4.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    if (clipCount > 0) {
+                        val arrowSize = if (maxWidth < 130.dp) 32.dp else 40.dp
+                        Row(
+                            Modifier.widthIn(max = 150.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = { onSelectClip(clipIndex - 1) },
+                                modifier = Modifier.size(arrowSize),
+                                enabled = clipIndex > 0,
+                            ) {
+                                Icon(Icons.Rounded.ChevronLeft, "上一个片段")
+                            }
+                            Text(
+                                text = "${clipIndex + 1} / $clipCount",
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                color = colors.text,
+                            )
+                            IconButton(
+                                onClick = { onSelectClip(clipIndex + 1) },
+                                modifier = Modifier.size(arrowSize),
+                                enabled = clipIndex < clipCount - 1,
+                            ) {
+                                Icon(Icons.Rounded.ChevronRight, "下一个片段")
+                            }
+                        }
+                    }
+                }
+                val pill = RoundedCornerShape(16.dp)
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                    modifier = Modifier.width(92.dp).height(32.dp)
+                        .clip(pill)
                         .background(if (singleSentenceLoop) colors.accentSoft else colors.surfaceElevated)
-                        .clickable(onClick = onToggleLoopMode)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                        .clickable(onClick = onToggleLoopMode),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
                     Icon(
                         imageVector = if (singleSentenceLoop) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -1147,36 +1065,33 @@ private fun WanderSubtitleSection(
                     Text(
                         text = if (singleSentenceLoop) "单句循环" else "整段循环",
                         fontSize = 12.sp,
+                        maxLines = 1,
                         fontWeight = FontWeight.Medium,
                         color = if (singleSentenceLoop) colors.accent else colors.text,
                     )
                 }
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                Box(
+                    modifier = Modifier.width(56.dp).height(32.dp)
+                        .clip(pill)
                         .background(if (playbackSpeed != 1.0f) colors.accentSoft else colors.surfaceElevated)
-                        .clickable(onClick = onToggleSpeed)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .clickable(onClick = onToggleSpeed),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = if (playbackSpeed != 1.0f) colors.accent else colors.muted,
-                        modifier = Modifier.size(14.dp),
-                    )
                     Text(
-                        text = "${playbackSpeed}x",
+                        text = "${playbackSpeed}×",
                         fontSize = 12.sp,
+                        maxLines = 1,
                         fontWeight = FontWeight.Medium,
                         color = if (playbackSpeed != 1.0f) colors.accent else colors.text,
                     )
                 }
             }
 
-            if (clip == null || clip.clipContent.isEmpty()) {
+            if (blind) {
+                Box(Modifier.fillMaxSize().clickable(onClick = onReveal), contentAlignment = Alignment.Center) {
+                    Text("轻点显示字幕", color = colors.muted)
+                }
+            } else if (clip == null || clip.clipContent.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("该片段暂无字幕上下文", color = colors.muted)
                 }
@@ -1278,136 +1193,59 @@ private fun WanderSubtitleRow(
     }
 }
 
-/**
- * 轻盈漫游底部操作栏：无硬边框与重阴影；仅多片段时才显示 `< 1 / N >` 片段切换器。
- */
+
+
+/** 两端同宽的文字按钮用于前后换词，中间固定保留复习操作。 */
 @Composable
 private fun WanderBottomBar(
     canGoPrevWord: Boolean,
-    clipIndex: Int,
-    clipCount: Int,
-    hasLines: Boolean,
-    switchingWord: Boolean,
+    busy: Boolean,
+    confirm: Boolean,
+    canRevisit: Boolean,
     onPrevWord: () -> Unit,
-    onPrevClip: () -> Unit,
-    onNextClip: () -> Unit,
-    onReplayLine: () -> Unit,
+    onMastered: () -> Unit,
+    onLater: () -> Unit,
     onNextWord: () -> Unit,
 ) {
     val colors = LocalDashColors.current
-    val haptic = LocalHapticFeedback.current
-    val dockShape = RoundedCornerShape(999.dp)
-
     Row(
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .shadow(4.dp, dockShape)
-            .clip(dockShape)
-            .background(colors.surface)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.widthIn(max = 560.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onPrevWord()
-                },
-                enabled = canGoPrevWord,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = "上一个词",
-                    tint = if (canGoPrevWord) colors.text else colors.muted.copy(alpha = 0.35f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            if (clipCount > 1) {
-                IconButton(
-                    onClick = onPrevClip,
-                    enabled = clipIndex > 0,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = "上一个片段",
-                        tint = if (clipIndex > 0) colors.text else colors.muted.copy(alpha = 0.35f),
-                    )
-                }
-                Text(
-                    text = "${clipIndex + 1} / $clipCount",
-                    color = colors.muted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-                IconButton(
-                    onClick = onNextClip,
-                    enabled = clipIndex < clipCount - 1,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "下一个片段",
-                        tint = if (clipIndex < clipCount - 1) colors.text else colors.muted.copy(alpha = 0.35f),
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onReplayLine()
-                },
-                enabled = hasLines,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Replay,
-                    contentDescription = "重播当前句",
-                    tint = if (hasLines) colors.text else colors.muted.copy(alpha = 0.35f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        val activeFg = if (colors.isDark) Color(0xFF141103) else Color.White
+        val cell = Modifier.weight(1f)
+        val padding = PaddingValues(horizontal = 2.dp)
         Button(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onNextWord()
-            },
-            enabled = !switchingWord,
-            shape = RoundedCornerShape(999.dp),
+            onClick = onPrevWord,
+            modifier = cell,
+            enabled = canGoPrevWord && !busy,
+            contentPadding = padding,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.surfaceElevated,
+                contentColor = colors.text,
+                disabledContainerColor = colors.surface,
+                disabledContentColor = colors.muted,
+            ),
+        ) {
+            Text("上一个", maxLines = 1, fontWeight = FontWeight.Bold)
+        }
+        TextButton(onLater, cell, enabled = canRevisit && !busy, contentPadding = padding) {
+            Text("稍后再看", fontSize = 13.sp, maxLines = 1)
+        }
+        TextButton(onMastered, cell, enabled = !busy, contentPadding = padding) {
+            Text(if (confirm) "确认？" else "已熟悉", color = if (confirm) colors.accent else colors.text, maxLines = 1)
+        }
+        Button(
+            onClick = onNextWord,
+            modifier = cell,
+            enabled = !busy,
+            contentPadding = padding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
-                contentColor = activeFg,
+                contentColor = if (colors.isDark) Color.Black else Color.White,
             ),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-            modifier = Modifier.height(46.dp),
         ) {
-            if (switchingWord) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = activeFg,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("换一个词", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("下一个", maxLines = 1, fontWeight = FontWeight.Bold)
         }
     }
 }
