@@ -47,17 +47,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dashplayer.mobile.data.AppPreferences
 import com.dashplayer.mobile.data.DashPlayerApi
+import com.dashplayer.mobile.BuildConfig
+import com.dashplayer.mobile.data.VersionStatus
 import com.dashplayer.mobile.data.SettingsRepository
 import com.dashplayer.mobile.ui.theme.LocalDashColors
 import kotlinx.coroutines.launch
 
 /**
- * 客户端设置页：配置桌面端连接地址与外观主题，统一顶栏抽屉入口并支持横屏/软键盘弹出时滚动。
+ * 客户端设置页展示当前连接的版本检查结果，配置桌面端连接地址与外观主题，统一顶栏抽屉入口并支持横屏/软键盘弹出时滚动。
  */
 @Composable
 fun SettingsScreen(
     api: DashPlayerApi,
     prefs: AppPreferences,
+    version: VersionStatus,
     settingsRepository: SettingsRepository,
     onOpenDrawer: () -> Unit,
     onConnected: () -> Unit = {},
@@ -75,6 +78,7 @@ fun SettingsScreen(
         }
     }
 
+    /** 测试输入地址，成功保存后通知主页面刷新版本。 */
     fun testAndSave() {
         val normalized = SettingsRepository.normalizeServerUrl(urlInput)
         if (normalized.isBlank()) {
@@ -214,6 +218,29 @@ fun SettingsScreen(
                             Text(
                                 text = statusMessage!!,
                                 color = if (isError) MaterialTheme.colorScheme.error else colors.accent,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surface,
+                    modifier = Modifier.fillMaxWidth()
+                        .border(1.dp, colors.border, RoundedCornerShape(18.dp)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("版本信息", color = colors.text, fontWeight = FontWeight.SemiBold)
+                        Text("手机端    ${BuildConfig.VERSION_NAME}", color = colors.text)
+                        Text("电脑端    ${version.desktop}", color = colors.text)
+                        if (version.message.isNotEmpty()) {
+                            Text(
+                                version.message,
+                                color = if (version.showBadge) MaterialTheme.colorScheme.error else colors.muted,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

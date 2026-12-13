@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Badge
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,7 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dashplayer.mobile.data.AppPreferences
+import com.dashplayer.mobile.data.VersionStatus
+import com.dashplayer.mobile.data.checkVersion
 import com.dashplayer.mobile.ui.components.SafeAreaPadding
 import com.dashplayer.mobile.ui.components.rememberSafeSystemAndCutoutPadding
 import com.dashplayer.mobile.ui.screens.DownloadScreen
@@ -184,6 +190,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 管理页面导航和当前地址的版本检查，回到前台或重新连接时刷新。 */
 @Composable
 private fun DashPlayerRoot(
     app: DashPlayerApp,
@@ -195,6 +202,18 @@ private fun DashPlayerRoot(
     val colors = LocalDashColors.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var reconnect by remember { mutableStateOf(0) }
+    var version by remember(prefs.serverUrl) {
+        mutableStateOf(VersionStatus(if (prefs.serverUrl.isBlank()) "未连接" else "查询中", ""))
+    }
+    LaunchedEffect(lifecycle, prefs.serverUrl, reconnect) {
+        if (prefs.serverUrl.isBlank()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            version = app.api.checkVersion(prefs.serverUrl)
+        }
+    }
 
     var activeVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var autoStartTranscription by rememberSaveable { mutableStateOf(false) }
@@ -251,6 +270,7 @@ private fun DashPlayerRoot(
         gesturesEnabled = activeVideoId == null,
         drawerContent = {
             DashDrawerContent(
+                showVersionBadge = version.showBadge,
                 currentTab = currentTab,
                 serverUrl = prefs.serverUrl,
                 darkTheme = prefs.darkTheme,
@@ -351,7 +371,11 @@ private fun DashPlayerRoot(
                         prefs = prefs,
                         settingsRepository = app.settingsRepository,
                         onOpenDrawer = openDrawer,
-                        onConnected = { currentTab = MainTab.RECENT },
+                        version = version,
+                        onConnected = {
+                            reconnect++
+                            currentTab = MainTab.RECENT
+                        },
                     )
                 }
             }
@@ -360,10 +384,11 @@ private fun DashPlayerRoot(
 }
 
 /**
- * 折叠侧边抽屉菜单内容：展示品牌与连接状态、主页面切换项和快捷外观开关，显式避开横屏挖孔边距。
+ * 需要核对版本时在设置入口标红。折叠侧边抽屉菜单内容：展示品牌与连接状态、主页面切换项和快捷外观开关，显式避开横屏挖孔边距。
  */
 @Composable
 private fun DashDrawerContent(
+    showVersionBadge: Boolean,
     currentTab: MainTab,
     serverUrl: String,
     darkTheme: Boolean,
@@ -455,12 +480,21 @@ private fun DashDrawerContent(
                                 .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) colors.accent else colors.muted,
-                                modifier = Modifier.size(21.dp),
-                            )
+                            val warn = tab == MainTab.SETTINGS && showVersionBadge
+                            Box {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = if (warn) "请检查两端版本" else tab.label,
+                                    tint = if (selected) colors.accent else colors.muted,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                                if (warn) {
+                                    Badge(
+                                        modifier = Modifier.align(Alignment.TopEnd).size(8.dp),
+                                        containerColor = Color(0xFFEF4444),
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = tab.label,
