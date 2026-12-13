@@ -200,6 +200,10 @@ export class VideoLearningServiceImpl implements VideoLearningService {
     private readonly clipTaskQueue: VideoLearningClipTaskQueue;
     private readonly triggerRegistry: AutoClipTriggerRegistry;
     private readonly statusTracker: VideoLearningClipStatusTracker;
+    /** 已确认满足 8bit H.264 兼容编码的片段路径集合，避免重复 ffprobe。 */
+    private readonly verifiedH264Clips = new Set<string>();
+    /** 正在执行兼容转码的片段 Promise 映射，防止浏览器并发 Range 请求重复触发转码。 */
+    private readonly transcodingH264Clips = new Map<string, Promise<string>>();
 
     public constructor(
         @inject(TYPES.VideoLearningOssService)
@@ -1037,7 +1041,76 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         if (!clip || StrUtil.isBlank(clip.clip_file) || StrUtil.isBlank(clip.baseDir)) {
             throw new Error(`学习片段不存在或文件缺失：${key}`);
         }
-        return path.join(clip.baseDir, clip.clip_file);
+        const clipPath = path.join(clip.baseDir, clip.clip_file);
+        return await this.ensureClipH264Compatible(key, clipPath);
+    }
+
+    /**
+     * 确保 MP4 学习片段为 iOS Safari / 全平台兼容的 8bit H.264 编码；
+     * 若检测到历史存量片段为 HEVC（libx265）等非 H.264 编码，自动转码为 8bit H.264 + AAC 并原地替换原文件。
+     *
+     * @param key 片段唯一键。
+     * @param clipPath 片段文件绝对路径。
+     * @returns 兼容编码就绪后的原文件路径。
+     */
+    private async ensureClipH264Compatible(key: string, clipPath: string): Promise<string> {
+        if (path.extname(clipPath).toLowerCase() !== '.mp4' || this.verifiedH264Clips.has(clipPath)) {
+            return clipPath;
+        }
+        const inFlight = this.transcodingH264Clips.get(clipPath);
+        if (inFlight) {
+            return await inFlight;
+        }
+
+        const task = (async (): Promise<string> => {
+            const info = await this.ffmpegService.getVideoInfo(clipPath);
+            const codec = info.videoCodec?.trim().toLowerCase() ?? '';
+            const pixFmt = info.videoPixFmt?.trim().toLowerCase() ?? '';
+            const is8BitH264 = codec === 'h264' && !pixFmt.includes('10');
+
+            // 已是 8bit H.264、纯音频或无有效时长时直接放行并缓存，不再重复探测。
+            if (!codec || is8BitH264 || !Number.isFinite(info.duration) || info.duration <= 0) {
+                this.verifiedH264Clips.add(clipPath);
+                return clipPath;
+            }
+
+            const tmpPath = path.join(
+                path.dirname(clipPath),
+                `.${path.basename(clipPath)}.h264.tmp.mp4`,
+            );
+            const job = `clip-h264:${key}`;
+            this.logger.info('transcoding legacy clip to h264', { job, clipPath, codec, pixFmt });
+            try {
+                await this.ffmpegService.trimVideo(
+                    clipPath,
+                    0,
+                    info.duration,
+                    tmpPath,
+                    job,
+                    undefined,
+                    'compact',
+                );
+                await this.fileSystemGateway.moveFile(tmpPath, clipPath);
+                this.verifiedH264Clips.add(clipPath);
+                this.logger.info('legacy clip replaced with h264', { job, clipPath });
+                return clipPath;
+            } catch (error) {
+                await this.fileSystemGateway.removeFileIfExists(tmpPath).catch(() => {});
+                this.logger.warn('failed to transcode legacy clip to h264', {
+                    job,
+                    clipPath,
+                    error: error instanceof Error ? error.message : String(error),
+                });
+                throw error;
+            }
+        })();
+
+        this.transcodingH264Clips.set(clipPath, task);
+        try {
+            return await task;
+        } finally {
+            this.transcodingH264Clips.delete(clipPath);
+        }
     }
 
     /**

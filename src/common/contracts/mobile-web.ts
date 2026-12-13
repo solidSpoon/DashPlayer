@@ -104,6 +104,8 @@ export interface MobileVocabularyClipItem {
     videoName: string;
     /** 片段视频流地址，支持 Range 请求。 */
     streamUrl: string;
+    /** 片段首帧封面图地址（JPG，用于翻页过渡与开播前垫图）。 */
+    thumbnailUrl: string;
     /** 片段上下文双语字幕行。 */
     clipContent: MobileVocabularyClipLine[];
     /** 片段关联的生词及命中的词形列表。 */

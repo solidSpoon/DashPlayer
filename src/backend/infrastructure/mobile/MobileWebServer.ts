@@ -52,6 +52,8 @@ export interface MobileWebDataSource {
     getWordClips(word: string): Promise<MobileWordClipsDetail>;
     /** 解析词汇学习片段对应的视频文件绝对路径。 */
     resolveClipVideoFile(key: string): Promise<string>;
+    /** 生成或读取词汇学习片段的封面图文件绝对路径。 */
+    getClipThumbnail(key: string): Promise<string>;
     /** 切换指定单词的“已熟悉”状态。 */
     setWordMastered(word: string, mastered: boolean): Promise<MobileWordMasteredResult>;
     /** 列出词表全部单词（含学习中与已掌握及片段数）。 */
@@ -359,6 +361,22 @@ export default class MobileWebServer {
     private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         response.setHeader('X-Content-Type-Options', 'nosniff');
 
+        const origin = request.headers.origin;
+        if (typeof origin === 'string' && origin.length > 0) {
+            // 允许 Capacitor 等本地 WebView 客户端跨域访问局域网手机端接口。
+            response.setHeader('Access-Control-Allow-Origin', origin);
+            response.setHeader('Vary', 'Origin');
+            response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+            response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+            response.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+        }
+
+        if (request.method === 'OPTIONS') {
+            response.writeHead(204);
+            response.end();
+            return;
+        }
+
         try {
             const url = new URL(request.url ?? '/', 'http://127.0.0.1');
             const pathname = decodeURIComponent(url.pathname);
@@ -507,13 +525,18 @@ export default class MobileWebServer {
                 return;
             }
 
-            const clipMatch = /^\/api\/vocabulary\/clips\/([^/]+)\/stream$/.exec(pathname);
+            const clipMatch = /^\/api\/vocabulary\/clips\/([^/]+)\/(stream|thumb)$/.exec(pathname);
             if (clipMatch !== null) {
                 if (request.method !== 'GET' && request.method !== 'HEAD') {
                     this.sendJson(response, 405, { error: '只支持 GET' });
                     return;
                 }
-                await this.serveVocabularyClip(request, response, decodeURIComponent(clipMatch[1]));
+                const clipKey = decodeURIComponent(clipMatch[1]);
+                if (clipMatch[2] === 'thumb') {
+                    await this.serveClipThumbnail(request, response, clipKey);
+                } else {
+                    await this.serveVocabularyClip(request, response, clipKey);
+                }
                 return;
             }
 
@@ -816,6 +839,37 @@ export default class MobileWebServer {
             'Content-Type': 'image/jpeg',
             'Content-Length': stat.size,
             'Cache-Control': 'public, max-age=3600',
+        });
+        if (request.method === 'HEAD') {
+            response.end();
+            return;
+        }
+        this.pipeFile(response, filePath, undefined, undefined);
+    }
+
+    /**
+     * 输出词汇学习片段的封面图（JPEG）。
+     *
+     * @param request HTTP 请求。
+     * @param response HTTP 响应。
+     * @param key 片段唯一键。
+     */
+    private async serveClipThumbnail(
+        request: IncomingMessage,
+        response: ServerResponse,
+        key: string,
+    ): Promise<void> {
+        const filePath = await this.source.getClipThumbnail(key);
+        const stat = await fs.promises.stat(filePath);
+        if (!stat.isFile()) {
+            this.sendJson(response, 404, { error: '片段封面不存在' });
+            return;
+        }
+
+        response.writeHead(200, {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': stat.size,
+            'Cache-Control': 'public, max-age=86400',
         });
         if (request.method === 'HEAD') {
             response.end();
