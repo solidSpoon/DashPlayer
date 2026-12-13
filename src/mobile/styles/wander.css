@@ -774,7 +774,8 @@
     object-fit: contain;
     object-position: center 36%;
     background: #000000;
-    opacity: 1;
+    /* 避免全屏纯不透明触发 Chromium / Android WebView 遮挡剔除，让底层 <video> 在撤封面之前就完成硬件纹理合成。 */
+    opacity: 0.996;
     transition: none;
     pointer-events: none;
 }
