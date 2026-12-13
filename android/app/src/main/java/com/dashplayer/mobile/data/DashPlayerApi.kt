@@ -105,6 +105,14 @@ class DashPlayerApi {
         return "$root$path"
     }
 
+    /** 根据已保存的地址查询电脑端版本，避免切换地址时读到上一个服务。 */
+    suspend fun getDesktopVersion(serverUrl: String): String =
+        getJson<VersionResponse>(requireBaseUrl(serverUrl) + "/api/version").version
+
+    /** 电脑端返回的应用版本，字段缺失时拒绝解析。 */
+    @kotlinx.serialization.Serializable
+    private data class VersionResponse(val version: String)
+
     /** 拉取最近播放列表，并可用于测试服务连通性。 */
     suspend fun listRecent(overrideBaseUrl: String? = null): List<MobileRecentItem> {
         val root = overrideBaseUrl?.let { SettingsRepository.normalizeServerUrl(it) } ?: baseUrl
