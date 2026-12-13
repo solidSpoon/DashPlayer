@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.31.0](https://github.com/solidSpoon/DashPlayer/compare/v6.30.0...v6.31.0) (2026-12-13)
+
+
+### Features
+
+* **android:** 优化词汇漫游布局并支持盲听、自动漫游和延后复习 ([3e97999](https://github.com/solidSpoon/DashPlayer/commit/3e9799931fe90671644b147d5d943742047a30f3))
+* **android:** 在侧边栏和设置页提醒手机与电脑端版本不一致 ([2f6e8ff](https://github.com/solidSpoon/DashPlayer/commit/2f6e8ffbec4cb5e20352c333790f32fae16f13b5))
+* **android:** 在侧边栏和设置页提醒手机与电脑端版本不一致 ([fbdef63](https://github.com/solidSpoon/DashPlayer/commit/fbdef63a5d59abeccc6f0e780f2ea0a83a9997dc))
+* **backend:** 支持词汇片段 H.264 兼容转码、封面缩略图接口与移动端跨域 ([83fc1d6](https://github.com/solidSpoon/DashPlayer/commit/83fc1d6a292fee6d8298fe664ca0221f379d6ab7))
+* **mobile-web:** 重构手机网页端架构并升级播放页与抖音式全屏词汇漫游 ([411b5d7](https://github.com/solidSpoon/DashPlayer/commit/411b5d70cf784a94743f5b7e7dbe85b09ebfac43))
+* **mobile:** 统一手机网页端与安卓远程外壳，重构播放页与抖音式全屏词汇漫游 ([93f54c6](https://github.com/solidSpoon/DashPlayer/commit/93f54c6c7baba424406d2153b1992d415208dc38))
+
 ## [6.30.0](https://github.com/solidSpoon/DashPlayer/compare/v6.29.2...v6.30.0) (2026-12-12)
 
 
