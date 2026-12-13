@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -300,7 +301,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     }
 
     /**
-     * 创建并启动服务实例。
+     * 创建并启动手机访问服务，向客户端提供当前应用版本。
      *
      * @param port 监听端口。
      */
@@ -315,6 +316,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         const server = new MobileWebServer({
             staticDirectory,
             source: {
+                getVersion: () => app.getVersion(),
                 listRecent: () => this.listRecent(),
                 getWatchDetail: (id) => this.getWatchDetail(id),
                 resolveVideoFile: (id) => this.watchHistoryService.videoPath(id),

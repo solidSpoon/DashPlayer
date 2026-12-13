@@ -30,6 +30,8 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
  * 字幕解析和查词逻辑塞进 HTTP 层。
  */
 export interface MobileWebDataSource {
+    /** 返回当前电脑端应用版本。 */
+    getVersion(): string;
     /** 读取最近播放列表。 */
     listRecent(): Promise<MobileRecentItem[]>;
     /** 读取一条播放详情（含字幕）。 */
@@ -353,7 +355,7 @@ export default class MobileWebServer {
     }
 
     /**
-     * 处理单个 HTTP 请求。
+     * 处理手机端请求，版本查询只允许读取。
      *
      * @param request HTTP 请求。
      * @param response HTTP 响应。
@@ -386,6 +388,15 @@ export default class MobileWebServer {
                 // 这里只是兜住仍然按老规矩探测根路径的浏览器，回 204 而不是 404，免得刷错误日志。
                 response.writeHead(204);
                 response.end();
+                return;
+            }
+
+            if (pathname === '/api/version') {
+                if (request.method !== 'GET') {
+                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    return;
+                }
+                this.sendJson(response, 200, { version: this.source.getVersion() });
                 return;
             }
 
