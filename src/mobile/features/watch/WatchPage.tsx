@@ -1,20 +1,30 @@
 import React from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
+import { Headphones, Loader2, MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
-import type { PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
-import { mobileApi } from './api';
-import DictionaryBar from './DictionaryBar';
+import { createDefaultPlaybackModePresets, type PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
+import { mobileApi } from '../../shared/api';
+import DictionaryBar from '../../shared/DictionaryBar';
 import MainSubtitle from './MainSubtitle';
 import PauseMenu from './PauseMenu';
-import SettingsSheet, { getMobilePresetDisplayName } from './SettingsSheet';
+import {
+    type ActivePlaybackMode,
+    DEFAULT_ACTIVE_PLAYBACK_MODE,
+    generateAutoPresetName,
+    getMobilePresetDisplayName,
+    presetToActiveMode,
+} from './playbackMode';
+import SettingsSheet from './SettingsSheet';
 import VideoBar from './VideoBar';
-import { t, tapFeedback, tokenizeSubtitle } from './lib';
+import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
 import { useWatchPlayer } from './useWatchPlayer';
 
-/** 固定槽位单行高度（px）与行间距（px），与 Android 端保持一致。 */
-const FIXED_SLOT_HEIGHT = 58;
-const FIXED_SLOT_GAP = 6;
+/** 固定槽位单行高度（px）与行间距（px），紧凑排布以便手机竖屏展示 5~7 行。 */
+const FIXED_SLOT_HEIGHT = 48;
+const FIXED_SLOT_GAP = 4;
+
+/** 透明 1x1 像素占位图，用于屏蔽 Android WebView 在视频首帧前默认绘制的灰色大播放三角。 */
+const TRANSPARENT_VIDEO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /**
  * 播放页主体：视频、字幕列表、底部三键和设置面板。
@@ -39,16 +49,17 @@ const WatchPlayer = ({
 }) => {
     const [transcription, setTranscription] = React.useState<MobileVideoTranscriptionStatus | null>(null);
     const [transcriptionNotice, setTranscriptionNotice] = React.useState<string | null>(null);
-    const [presets, setPresets] = React.useState<PlaybackModePresetDTO[]>([]);
-    const [activePresetId, setActivePresetId] = React.useState<string | null>(null);
-    const [replayPulse, setReplayPulse] = React.useState(false);
+    const [presets, setPresets] = React.useState<PlaybackModePresetDTO[]>(() => createDefaultPlaybackModePresets());
+    const [activeMode, setActiveMode] = React.useState<ActivePlaybackMode>(DEFAULT_ACTIVE_PLAYBACK_MODE);
+    const [pressedSlotIdx, setPressedSlotIdx] = React.useState<number | null>(null);
+    const [videoReady, setVideoReady] = React.useState(false);
     const [sideSlots, setSideSlots] = React.useState(2);
     const [isFullscreen, setIsFullscreen] = React.useState(false);
     const [fsOverlayOpen, setFsOverlayOpen] = React.useState(false);
     const autoStartedRef = React.useRef(false);
     const slotsContainerRef = React.useRef<HTMLDivElement>(null);
+    const watchRootRef = React.useRef<HTMLDivElement>(null);
     const playerContainerRef = React.useRef<HTMLDivElement>(null);
-    const pulseTimerRef = React.useRef<number | null>(null);
     const fsOverlayTimerRef = React.useRef<number | null>(null);
     const fsGestureRef = React.useRef<{
         pointerId: number;
@@ -168,7 +179,8 @@ const WatchPlayer = ({
         }
         setIsFullscreen(true);
         setFsOverlayOpen(paused);
-        const container = playerContainerRef.current;
+        // 对整个播放页根节点申请全屏，确保全屏模式下 SettingsSheet 与 DictionaryBar 仍处于同一 Top Layer 内可见。
+        const container = watchRootRef.current ?? playerContainerRef.current;
         if (container && typeof container.requestFullscreen === 'function') {
             void container.requestFullscreen().catch(() => {});
         }
@@ -308,7 +320,7 @@ const WatchPlayer = ({
             if (avail <= 0) {
                 return;
             }
-            const next = Math.max(1, Math.min(3, Math.floor(((avail - FIXED_SLOT_HEIGHT - 16) / 2) / (FIXED_SLOT_HEIGHT + FIXED_SLOT_GAP))));
+            const next = Math.max(1, Math.min(3, Math.floor(((avail - FIXED_SLOT_HEIGHT - 12) / 2) / (FIXED_SLOT_HEIGHT + FIXED_SLOT_GAP))));
             setSideSlots(next);
         };
         updateSlots();
@@ -317,24 +329,7 @@ const WatchPlayer = ({
         return () => observer.disconnect();
     }, []);
 
-    React.useEffect(() => {
-        return () => {
-            if (pulseTimerRef.current !== null) {
-                window.clearTimeout(pulseTimerRef.current);
-            }
-        };
-    }, []);
-
     const handleSlotClick = (targetIdx: number): void => {
-        if (targetIdx === currentIndex) {
-            setReplayPulse(true);
-            if (pulseTimerRef.current !== null) {
-                window.clearTimeout(pulseTimerRef.current);
-            }
-            pulseTimerRef.current = window.setTimeout(() => {
-                setReplayPulse(false);
-            }, 180);
-        }
         seekLine(targetIdx, true);
     };
 
@@ -379,6 +374,10 @@ const WatchPlayer = ({
             .then((cfg) => {
                 if (!cancelled && cfg.presets.length > 0) {
                     setPresets(cfg.presets);
+                    const matched = cfg.presets.find((p) => p.id === cfg.activePresetId) ?? cfg.presets[0];
+                    if (matched) {
+                        setActiveMode(presetToActiveMode(matched));
+                    }
                 }
             })
             .catch(() => {});
@@ -464,23 +463,110 @@ const WatchPlayer = ({
         return () => document.removeEventListener('visibilitychange', handleVisibility);
     }, [detail.id, videoRef]);
 
-    const handleSelectPreset = (preset: PlaybackModePresetDTO): void => {
-        setActivePresetId(preset.id);
-        const targetRate = preset.speed.mode === 'progressive'
-            ? (preset.speed.rates[0] ?? 1.0)
-            : preset.speed.rate;
+    /** 将当前实时模式参数同步到播放器引擎。 */
+    const applyActiveModeToPlayer = React.useCallback((next: ActivePlaybackMode): void => {
+        const targetRate = next.speed.mode === 'progressive'
+            ? (next.speed.rates[0] ?? 1.0)
+            : next.speed.rate;
         changeSpeed(targetRate);
-        const wantRepeat = preset.repeat.type === 'infinite' || (preset.repeat.type === 'count' && preset.repeat.times > 1);
+        const wantRepeat = next.repeat.type === 'infinite' || (next.repeat.type === 'count' && next.repeat.times > 1);
         if (wantRepeat !== repeatOn) {
             toggleRepeat();
         }
-        const wantAutoPause = preset.gap.mode === 'manual';
+        const wantAutoPause = next.gap.mode === 'manual';
         if (wantAutoPause !== autoPauseOn) {
             toggleAutoPause();
         }
+    }, [autoPauseOn, changeSpeed, repeatOn, toggleAutoPause, toggleRepeat]);
+
+    /** 持久化预设列表到电脑端共享配置。 */
+    const persistPresetsToDesktop = React.useCallback((nextPresets: PlaybackModePresetDTO[], nextActiveId: string): void => {
+        void mobileApi.savePlaybackModes({
+            presets: nextPresets,
+            activePresetId: nextActiveId,
+            initialized: true,
+        }).catch(() => {});
+    }, []);
+
+    const handleSelectPreset = (preset: PlaybackModePresetDTO): void => {
+        const nextMode = presetToActiveMode(preset);
+        setActiveMode(nextMode);
+        applyActiveModeToPlayer(nextMode);
+        persistPresetsToDesktop(presets, preset.id);
     };
 
-    const activePreset = presets.find((p) => p.id === activePresetId);
+    const handleUpdateActiveMode = (updater: (cur: ActivePlaybackMode) => ActivePlaybackMode): void => {
+        setActiveMode((cur) => {
+            const next = updater(cur);
+            applyActiveModeToPlayer(next);
+            return next;
+        });
+    };
+
+    const handleUpdateCurrentPreset = (presetId: string): void => {
+        const nextPresets = presets.map((p) => (p.id === presetId
+            ? {
+                ...p,
+                speed: activeMode.speed,
+                repeat: activeMode.repeat,
+                gap: activeMode.gap,
+                skipGap: activeMode.skipGap,
+                rewindOnResume: activeMode.rewindOnResume,
+            }
+            : p));
+        setPresets(nextPresets);
+        persistPresetsToDesktop(nextPresets, presetId);
+    };
+
+    const handleSaveAsNewPreset = (rawName: string): void => {
+        const name = rawName.trim() || generateAutoPresetName(activeMode);
+        const newPreset: PlaybackModePresetDTO = {
+            id: `custom-${Date.now()}`,
+            name,
+            builtin: false,
+            speed: activeMode.speed,
+            repeat: activeMode.repeat,
+            gap: activeMode.gap,
+            skipGap: activeMode.skipGap,
+            rewindOnResume: activeMode.rewindOnResume,
+            inCycle: true,
+        };
+        const nextPresets = [...presets, newPreset];
+        setPresets(nextPresets);
+        setActiveMode((cur) => ({ ...cur, activePresetId: newPreset.id }));
+        persistPresetsToDesktop(nextPresets, newPreset.id);
+    };
+
+    const handleDeletePreset = (presetId: string): void => {
+        if (presetId === 'normal') {
+            return;
+        }
+        const nextPresets = presets.filter((p) => p.id !== presetId);
+        const fallback = nextPresets.find((p) => p.id === 'normal') ?? nextPresets[0];
+        setPresets(nextPresets);
+        if (activeMode.activePresetId === presetId && fallback) {
+            const nextMode = presetToActiveMode(fallback);
+            setActiveMode(nextMode);
+            applyActiveModeToPlayer(nextMode);
+            persistPresetsToDesktop(nextPresets, fallback.id);
+        } else {
+            persistPresetsToDesktop(nextPresets, activeMode.activePresetId);
+        }
+    };
+
+    const handleRestoreBuiltinPresets = (): void => {
+        const defaults = createDefaultPlaybackModePresets();
+        const customPresets = presets.filter((p) => !p.builtin && !defaults.some((d) => d.id === p.id));
+        const nextPresets = [...defaults, ...customPresets];
+        const nextActive = nextPresets.find((p) => p.id === activeMode.activePresetId) ?? defaults[0];
+        setPresets(nextPresets);
+        const nextMode = presetToActiveMode(nextActive);
+        setActiveMode(nextMode);
+        applyActiveModeToPlayer(nextMode);
+        persistPresetsToDesktop(nextPresets, nextActive.id);
+    };
+
+    const activePreset = presets.find((p) => p.id === activeMode.activePresetId);
     const modeLabel = activePreset
         ? getMobilePresetDisplayName(activePreset)
         : repeatOn
@@ -518,7 +604,7 @@ const WatchPlayer = ({
     };
 
     return (
-        <div className="view watch">
+        <div className="view watch" ref={watchRootRef}>
             <div className="watch-layout">
                 <div className="watch-primary">
                     {/* 点视频切播放/暂停是触屏习惯；键盘和读屏用户走 VideoBar 里的播放键（有 aria-label）。 */}
@@ -540,8 +626,12 @@ const WatchPlayer = ({
                             ref={videoRef}
                             playsInline
                             preload="metadata"
+                            poster={TRANSPARENT_VIDEO_POSTER}
                             src={detail.streamUrl}
-                            onLoadedMetadata={handleLoadedMetadata}
+                            onLoadedMetadata={() => {
+                                setVideoReady(true);
+                                handleLoadedMetadata();
+                            }}
                             onTimeUpdate={handleTimeUpdate}
                             onSeeking={handleSeeking}
                             onSeeked={handleSeeked}
@@ -549,8 +639,32 @@ const WatchPlayer = ({
                             onPlay={handlePlay}
                             onEnded={handleEnded}
                             onError={handleError}
-                            onLoadedData={handleLoadedData}
+                            onCanPlay={() => setVideoReady(true)}
+                            onPlaying={() => setVideoReady(true)}
+                            onLoadedData={() => {
+                                setVideoReady(true);
+                                handleLoadedData();
+                            }}
                         />
+                        {detail.isAudio && !videoError && (
+                            <div className="audio-stage" aria-hidden="true">
+                                <div className="audio-stage-badge">
+                                    <Headphones size={26} strokeWidth={1.9} />
+                                </div>
+                                <div className="audio-stage-bars">
+                                    <span className={paused ? '' : 'playing'} />
+                                    <span className={paused ? '' : 'playing'} />
+                                    <span className={paused ? '' : 'playing'} />
+                                    <span className={paused ? '' : 'playing'} />
+                                </div>
+                            </div>
+                        )}
+                        {!detail.isAudio && !videoReady && !videoError && (
+                            <div className="video-loading-overlay" aria-live="polite">
+                                <Loader2 size={24} className="dl-spin" aria-hidden />
+                                <span>{t('正在加载视频…', 'Loading video…')}</span>
+                            </div>
+                        )}
                         {videoError && (
                             <div className="video-note">
                                 <div className="video-note-title">
@@ -590,7 +704,7 @@ const WatchPlayer = ({
                             onSettings={openSettings}
                             onHome={isFullscreen ? handleToggleFullscreen : () => navigate('/', { replace: true })}
                         />
-                        {pauseMenuOpen && (
+                        {pauseMenuOpen && (detail.isAudio || videoReady) && (
                             <button
                                 type="button"
                                 className="player-center-play"
@@ -730,7 +844,11 @@ const WatchPlayer = ({
                                         <button
                                             key={`slot-${offset}`}
                                             type="button"
-                                            className={`fixed-slot${isCenter ? ' center' : ''}${isCenter && replayPulse ? ' pulse' : ''}`}
+                                            className={`fixed-slot${isCenter ? ' center' : ''}${pressedSlotIdx === targetIdx ? ' pressing' : ''}`}
+                                            onPointerDown={() => setPressedSlotIdx(targetIdx)}
+                                            onPointerUp={() => setPressedSlotIdx(null)}
+                                            onPointerCancel={() => setPressedSlotIdx(null)}
+                                            onPointerLeave={() => setPressedSlotIdx(null)}
                                             onClick={() => handleSlotClick(targetIdx)}
                                         >
                                             <span className="fixed-slot-text">{line.en}</span>
@@ -747,8 +865,13 @@ const WatchPlayer = ({
                 open={settingsOpen}
                 onClose={closeSettings}
                 presets={presets}
-                activePresetId={activePresetId}
+                activeMode={activeMode}
                 onSelectPreset={handleSelectPreset}
+                onUpdateActiveMode={handleUpdateActiveMode}
+                onUpdateCurrentPreset={handleUpdateCurrentPreset}
+                onSaveAsNewPreset={handleSaveAsNewPreset}
+                onDeletePreset={handleDeletePreset}
+                onRestoreBuiltinPresets={handleRestoreBuiltinPresets}
                 isTranscribing={isTranscribing}
                 hasSubtitles={effectiveDetail.subtitles.length > 0}
                 onStartTranscription={() => void startTranscription()}
@@ -757,12 +880,6 @@ const WatchPlayer = ({
                 showTranslation={showTranslation}
                 onToggleEnglish={toggleEnglish}
                 onToggleTranslation={toggleTranslation}
-                repeatOn={repeatOn}
-                onToggleRepeat={toggleRepeat}
-                autoPauseOn={autoPauseOn}
-                onToggleAutoPause={toggleAutoPause}
-                speed={speed}
-                onChangeSpeed={changeSpeed}
                 theme={theme}
                 onChangeTheme={changeTheme}
             />
@@ -845,7 +962,8 @@ const WatchDetailLoader = ({
         return (
             <div className="view watch">
                 <div className="state">
-                    <div className="state-title">{t('正在加载…', 'Loading…')}</div>
+                    <Loader2 size={26} className="dl-spin" aria-hidden />
+                    <div className="state-text">{t('正在加载…', 'Loading…')}</div>
                 </div>
             </div>
         );

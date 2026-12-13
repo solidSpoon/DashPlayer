@@ -1,10 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, Menu } from 'lucide-react';
+import { Headphones, Menu } from 'lucide-react';
 import type { MobileRecentItem } from '@/common/contracts/mobile-web';
-import { mobileApi } from './api';
-import { formatClock, formatRelative, t } from './lib';
-import MobileDrawer from './MobileDrawer';
+import { mobileApi } from '../../shared/api';
+import { useMobileDrawer } from '../../shared/DrawerContext';
+import { formatClock, formatRelative, t, tapFeedback } from '../../shared/lib';
 
 /**
  * 最近播放卡片。
@@ -32,7 +32,16 @@ const RecentCard = ({ item }: { item: MobileRecentItem }) => {
                         onError={() => setThumbFailed(true)}
                     />
                 )}
-                <div className="item-fallback" />
+                <div className="item-fallback">
+                    {item.isAudio && (
+                        <>
+                            <span className="item-audio-tag">{t('音频', 'AUDIO')}</span>
+                            <div className="item-audio-emblem">
+                                <Headphones size={26} strokeWidth={1.8} aria-hidden />
+                            </div>
+                        </>
+                    )}
+                </div>
                 {item.position > 0 && (
                     <div className="item-pos">
                         {t(
@@ -63,12 +72,13 @@ const RecentPage = () => {
     const [error, setError] = React.useState<string | null>(null);
     const [isInitialLoading, setIsInitialLoading] = React.useState(true);
     const [reloadToken, setReloadToken] = React.useState(0);
-    const [drawerOpen, setDrawerOpen] = React.useState(false);
+    const { openDrawer } = useMobileDrawer();
 
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const contentRef = React.useRef<HTMLDivElement>(null);
     const indicatorRef = React.useRef<HTMLDivElement>(null);
-    const spinnerRef = React.useRef<SVGSVGElement>(null);
+    const ringRef = React.useRef<SVGCircleElement>(null);
+    const pullLabelRef = React.useRef<HTMLSpanElement>(null);
 
     const lastFetchedTimeRef = React.useRef(0);
     const isFetchingRef = React.useRef(false);
@@ -178,23 +188,26 @@ const RecentPage = () => {
         const scroller = scrollRef.current;
         const content = contentRef.current;
         const indicator = indicatorRef.current;
-        const spinner = spinnerRef.current;
-        if (!scroller || !content || !indicator || !spinner) {
+        const ring = ringRef.current;
+        const pullLabel = pullLabelRef.current;
+        if (!scroller || !content || !indicator || !ring || !pullLabel) {
             return;
         }
 
+        const RING_CIRCUMFERENCE = 2 * Math.PI * 7;
         let startY = 0;
         let startX = 0;
         let identifier = -1;
         let pulling = false;
+        let armed = false;
         let currentPull = 0;
 
         const setTransform = (pull: number, animate = false): void => {
             currentPull = pull;
             const easeCurve = 'cubic-bezier(0.18, 0.9, 0.28, 1)';
             if (animate) {
-                content.style.transition = `transform 0.36s ${easeCurve}`;
-                indicator.style.transition = 'opacity 0.22s ease';
+                content.style.transition = `transform 0.34s ${easeCurve}`;
+                indicator.style.transition = 'opacity 0.2s ease';
             } else {
                 content.style.transition = 'none';
                 indicator.style.transition = 'none';
@@ -204,12 +217,26 @@ const RecentPage = () => {
 
             if (pull <= 0) {
                 indicator.style.opacity = '0';
-                spinner.style.transform = '';
+                indicator.classList.remove('armed');
+                ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
+                armed = false;
             } else {
-                const progress = Math.min(1, Math.max(0, (pull - 8) / 40));
+                const progress = Math.min(1, Math.max(0, (pull - 6) / 42));
                 indicator.style.opacity = `${progress}`;
                 if (!isRefreshingRef.current) {
-                    spinner.style.transform = `rotate(${pull * 6.5}deg)`;
+                    const offset = RING_CIRCUMFERENCE * (1 - progress * 0.92);
+                    ring.style.strokeDashoffset = `${offset}`;
+                    const nextArmed = pull >= 48;
+                    if (nextArmed !== armed) {
+                        armed = nextArmed;
+                        indicator.classList.toggle('armed', armed);
+                        pullLabel.textContent = armed
+                            ? t('松手立即同步', 'Release to refresh')
+                            : t('下拉刷新', 'Pull to refresh');
+                        if (armed) {
+                            tapFeedback();
+                        }
+                    }
                 }
             }
         };
@@ -275,17 +302,21 @@ const RecentPage = () => {
 
             if (currentPull >= 48) {
                 isRefreshingRef.current = true;
+                indicator.classList.remove('armed');
                 indicator.classList.add('refreshing');
-                setTransform(48, true);
+                pullLabel.textContent = t('正在同步…', 'Syncing…');
+                ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE * 0.28}`;
+                setTransform(46, true);
 
                 void fetchList(true).finally(() => {
                     setTimeout(() => {
                         setTransform(0, true);
                         setTimeout(() => {
                             indicator.classList.remove('refreshing');
+                            pullLabel.textContent = t('下拉刷新', 'Pull to refresh');
                             isRefreshingRef.current = false;
-                        }, 360);
-                    }, 200);
+                        }, 340);
+                    }, 180);
                 });
             } else {
                 setTransform(0, true);
@@ -311,9 +342,9 @@ const RecentPage = () => {
                 <div className="home-head-left">
                     <button
                         type="button"
-                        className="dl-icon-btn"
+                        className="mobile-icon-btn"
                         aria-label={t('打开菜单', 'Open menu')}
-                        onClick={() => setDrawerOpen(true)}
+                        onClick={openDrawer}
                     >
                         <Menu size={22} strokeWidth={2.1} aria-hidden />
                     </button>
@@ -327,19 +358,27 @@ const RecentPage = () => {
                     </div>
                 </div>
             </header>
-            <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
             <div className="home-scroll" ref={scrollRef}>
                 <div className="home-scroll-inner" ref={contentRef}>
-                    {/* 下拉刷新指示器：居于列表上方，随着下拉自然展露在留白区，始终在视频卡片上方 */}
+                    {/* 极简线性下拉刷新提示：细巧进度弧 + 状态微字，无多余圆框与阴影 */}
                     <div className="home-pull-shelf" ref={indicatorRef} aria-hidden="true">
-                        <div className="home-pull-badge">
-                            <Loader2
-                                ref={spinnerRef}
-                                className="pull-spinner"
-                                size={18}
-                                strokeWidth={2.4}
-                            />
+                        <div className="home-pull-inline">
+                            <svg className="pull-ring-svg" viewBox="0 0 18 18" width="17" height="17">
+                                <circle className="pull-ring-track" cx="9" cy="9" r="7" />
+                                <circle
+                                    ref={ringRef}
+                                    className="pull-ring-arc"
+                                    cx="9"
+                                    cy="9"
+                                    r="7"
+                                    strokeDasharray={2 * Math.PI * 7}
+                                    strokeDashoffset={2 * Math.PI * 7}
+                                />
+                            </svg>
+                            <span ref={pullLabelRef} className="home-pull-label">
+                                {t('下拉刷新', 'Pull to refresh')}
+                            </span>
                         </div>
                     </div>
 

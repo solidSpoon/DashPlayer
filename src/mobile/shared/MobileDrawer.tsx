@@ -1,8 +1,19 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Download, List, Moon, PlayCircle, Shuffle, Sun } from 'lucide-react';
-import { t } from './lib';
+import { Download, Globe, List, Moon, PlayCircle, Server, Shuffle, Sun } from 'lucide-react';
+import { type MobileLanguage, readLanguage, saveLanguage, t } from './lib';
 import { applyTheme, readTheme, saveTheme } from './theme';
+
+/** Android 远程加载壳可选注入的极简原生桥接口。 */
+interface DashPlayerNativeBridge {
+    /** 打开原生服务器地址配置页。 */
+    openServerConfig?: () => void;
+}
+
+/** 读取 Android 远程加载壳注入的原生桥；普通浏览器中为 undefined。 */
+const getNativeBridge = (): DashPlayerNativeBridge | undefined => {
+    return (window as unknown as { DashPlayerNative?: DashPlayerNativeBridge }).DashPlayerNative;
+};
 
 interface MobileDrawerProps {
     /** 抽屉是否展开。 */
@@ -25,10 +36,7 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const [theme, setTheme] = React.useState(() => readTheme());
-
-    if (!open) {
-        return null;
-    }
+    const [language, setLanguage] = React.useState<MobileLanguage>(() => readLanguage());
 
     const isSelected = (itemPath: string): boolean => {
         if (itemPath === '/') {
@@ -44,8 +52,19 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
         saveTheme(next);
     };
 
+    const handleLanguageChange = (next: MobileLanguage): void => {
+        setLanguage(next);
+        saveLanguage(next);
+    };
+
     return (
-        <div className="drawer-layer" role="dialog" aria-modal="true" aria-label={t('导航菜单', 'Navigation menu')}>
+        <div
+            className={`drawer-layer${open ? ' open' : ''}`}
+            role="dialog"
+            aria-modal={open}
+            aria-hidden={!open}
+            aria-label={t('导航菜单', 'Navigation menu')}
+        >
             <button
                 type="button"
                 className="drawer-backdrop"
@@ -83,11 +102,47 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
                                 </button>
                             );
                         })}
+                        {getNativeBridge()?.openServerConfig && (
+                            <button
+                                type="button"
+                                className="drawer-item"
+                                onClick={() => {
+                                    onClose();
+                                    getNativeBridge()?.openServerConfig?.();
+                                }}
+                            >
+                                <Server size={20} strokeWidth={2} aria-hidden />
+                                <span>{t('切换服务器', 'Switch server')}</span>
+                            </button>
+                        )}
                     </nav>
                 </div>
 
                 <div className="drawer-bottom">
                     <div className="drawer-divider" />
+                    <div className="drawer-lang-row">
+                        <span className="drawer-theme-left">
+                            <Globe size={18} aria-hidden />
+                            <span>{t('语言', 'Language')}</span>
+                        </span>
+                        <div className="drawer-lang-group" role="group" aria-label={t('语言切换', 'Language')}>
+                            {([
+                                { value: 'auto', label: t('自动', 'Auto') },
+                                { value: 'zh', label: '中文' },
+                                { value: 'en', label: 'EN' },
+                            ] as const).map((opt) => (
+                                <button
+                                    key={opt.value}
+                                    type="button"
+                                    className={`drawer-lang-btn${language === opt.value ? ' active' : ''}`}
+                                    aria-pressed={language === opt.value}
+                                    onClick={() => handleLanguageChange(opt.value)}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                     <button
                         type="button"
                         className="drawer-theme-row"

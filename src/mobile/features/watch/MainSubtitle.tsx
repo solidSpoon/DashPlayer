@@ -1,6 +1,6 @@
 import React from 'react';
 import type { MobileSubtitleLine } from '@/common/contracts/mobile-web';
-import { t, tapFeedback, tokenizeSubtitle } from './lib';
+import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
 
 interface MainSubtitleProps {
     /** 当前播放句；没有字幕时为 null。 */
@@ -21,6 +21,27 @@ interface MainSubtitleProps {
 const LONG_PRESS_MS = 550;
 
 /**
+ * 主字幕自适应字阶档位（从大到小排列）：
+ * - 平板/宽屏（容器宽度 >= 560px）从 22px 起步，舒展清晰；
+ * - 手机竖屏（容器宽度 < 560px）从 18.5px 起步，避免窄屏下字号过大显撑。
+ */
+const WIDE_FONT_TIERS: ReadonlyArray<{ en: number; zh: number; enLine: number; zhLine: number }> = [
+    { en: 22, zh: 15, enLine: 1.36, zhLine: 1.42 },
+    { en: 20, zh: 14.5, enLine: 1.35, zhLine: 1.4 },
+    { en: 18.5, zh: 14, enLine: 1.34, zhLine: 1.38 },
+    { en: 17, zh: 13.5, enLine: 1.32, zhLine: 1.36 },
+    { en: 15.5, zh: 13, enLine: 1.28, zhLine: 1.34 },
+    { en: 14, zh: 12.5, enLine: 1.25, zhLine: 1.3 },
+];
+
+const COMPACT_FONT_TIERS: ReadonlyArray<{ en: number; zh: number; enLine: number; zhLine: number }> = [
+    { en: 18.5, zh: 13.5, enLine: 1.36, zhLine: 1.4 },
+    { en: 17, zh: 13, enLine: 1.34, zhLine: 1.38 },
+    { en: 15.5, zh: 12.5, enLine: 1.3, zhLine: 1.34 },
+    { en: 14, zh: 12, enLine: 1.26, zhLine: 1.3 },
+];
+
+/**
  * 主字幕区。
  *
  * 当前句放大并居中显示，只有这里的英文单词可以点按查词；长按空白或文字
@@ -37,6 +58,52 @@ const MainSubtitle = React.memo(({
     const tokens = React.useMemo(() => (line ? tokenizeSubtitle(line.en) : []), [line]);
     const english = showEnglish && line ? line.en : '';
     const translated = showTranslation ? translation : '';
+
+    const containerRef = React.useRef<HTMLDivElement>(null);
+    const enRef = React.useRef<HTMLDivElement>(null);
+    const zhRef = React.useRef<HTMLDivElement>(null);
+    const [resizeTick, setResizeTick] = React.useState(0);
+
+    // 监听容器尺寸变化（横竖屏旋转、折叠屏展开/合上），触发重新测量最优字号。
+    React.useEffect(() => {
+        const el = containerRef.current;
+        if (!el) {
+            return;
+        }
+        const observer = new ResizeObserver(() => {
+            setResizeTick((prev) => prev + 1);
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+
+    // 绘制前同步测量真实容器溢出情况，从当前屏宽对应最大字号往下探测直至整句完整呈现。
+    React.useLayoutEffect(() => {
+        const container = containerRef.current;
+        if (!container) {
+            return;
+        }
+        const enEl = enRef.current;
+        const zhEl = zhRef.current;
+        if (!enEl && !zhEl) {
+            return;
+        }
+        const tiers = container.clientWidth >= 560 ? WIDE_FONT_TIERS : COMPACT_FONT_TIERS;
+        for (let i = 0; i < tiers.length; i += 1) {
+            const tier = tiers[i];
+            if (enEl) {
+                enEl.style.fontSize = `${tier.en}px`;
+                enEl.style.lineHeight = String(tier.enLine);
+            }
+            if (zhEl) {
+                zhEl.style.fontSize = `${tier.zh}px`;
+                zhEl.style.lineHeight = String(tier.zhLine);
+            }
+            if (container.scrollHeight <= container.clientHeight + 1) {
+                break;
+            }
+        }
+    }, [english, translated, resizeTick]);
 
     const longPressTimerRef = React.useRef<number | null>(null);
     const suppressTimerRef = React.useRef<number | null>(null);
@@ -146,6 +213,7 @@ const MainSubtitle = React.memo(({
 
     return (
         <div
+            ref={containerRef}
             className="main-sub"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -162,7 +230,7 @@ const MainSubtitle = React.memo(({
             ) : (
                 <>
                     {english !== '' && (
-                        <div className="main-sub-en">
+                        <div ref={enRef} className="main-sub-en">
                             {tokens.map((token, tokenIndex) => (
                                 token.type === 'word' ? (
                                     <button
@@ -180,7 +248,7 @@ const MainSubtitle = React.memo(({
                             ))}
                         </div>
                     )}
-                    {translated !== '' && <div className="main-sub-zh">{translated}</div>}
+                    {translated !== '' && <div ref={zhRef} className="main-sub-zh">{translated}</div>}
                 </>
             )}
         </div>

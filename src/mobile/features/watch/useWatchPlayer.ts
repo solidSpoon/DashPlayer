@@ -2,16 +2,16 @@ import React from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { MobileSubtitleLine, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
-import { mobileApi } from './api';
+import { mobileApi } from '../../shared/api';
 import SubtitleTender from './subtitleTender';
-import { type AppTheme, applyTheme, readTheme, saveTheme } from './theme';
+import { type AppTheme, applyTheme, readTheme, saveTheme } from '../../shared/theme';
 import {
     PREF_KEYS,
     loadBoolPref,
     loadSpeedPref,
     savePref,
     tapFeedback,
-} from './lib';
+} from '../../shared/lib';
 
 /** 顶部查词条的数据。 */
 export interface DictionaryState {

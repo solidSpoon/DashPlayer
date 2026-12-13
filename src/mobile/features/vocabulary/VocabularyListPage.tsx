@@ -4,7 +4,6 @@ import {
     BookOpen,
     CheckCircle2,
     Loader2,
-    Menu,
     Play,
     RefreshCw,
     Search,
@@ -12,11 +11,11 @@ import {
     X,
 } from 'lucide-react';
 import type { MobileVocabularyWordItem } from '@/common/contracts/mobile-web';
-import { mobileApi } from './api';
-import DictionaryBar from './DictionaryBar';
-import { t } from './lib';
-import MobileDrawer from './MobileDrawer';
-import type { DictionaryState } from './useWatchPlayer';
+import { mobileApi } from '../../shared/api';
+import DictionaryBar from '../../shared/DictionaryBar';
+import { t } from '../../shared/lib';
+import { MobileTopBar } from '../../shared/PageShell';
+import type { DictionaryState } from '../watch/useWatchPlayer';
 
 type VocabTab = 'learning' | 'mastered';
 
@@ -40,7 +39,6 @@ interface VocabToastState {
  */
 const VocabularyListPage = () => {
     const navigate = useNavigate();
-    const [drawerOpen, setDrawerOpen] = React.useState(false);
     const [words, setWords] = React.useState<MobileVocabularyWordItem[]>([]);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState<string | null>(null);
@@ -258,28 +256,19 @@ const VocabularyListPage = () => {
 
     return (
         <div className="view vocab-view">
-            <header className="wander-topbar">
-                <div className="wander-topbar-left">
+            <MobileTopBar
+                title={t('词汇表', 'Vocabulary')}
+                right={(
                     <button
                         type="button"
-                        className="dl-icon-btn"
-                        aria-label={t('打开菜单', 'Open menu')}
-                        onClick={() => setDrawerOpen(true)}
+                        className="mobile-icon-btn"
+                        aria-label={t('刷新词表', 'Refresh vocabulary')}
+                        onClick={() => void loadWords()}
                     >
-                        <Menu size={21} />
+                        <RefreshCw size={18} />
                     </button>
-                    <h1 className="wander-page-title">{t('词汇表', 'Vocabulary')}</h1>
-                </div>
-
-                <button
-                    type="button"
-                    className="dl-icon-btn"
-                    aria-label={t('刷新词表', 'Refresh vocabulary')}
-                    onClick={() => void loadWords()}
-                >
-                    <RefreshCw size={18} />
-                </button>
-            </header>
+                )}
+            />
 
             {error && <div className="dl-error-bar">{error}</div>}
 
@@ -441,7 +430,6 @@ const VocabularyListPage = () => {
             )}
 
             <DictionaryBar ref={dictRef} dict={dict} />
-            <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
         </div>
     );
 };

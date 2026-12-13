@@ -48,16 +48,85 @@ export const ensureListHistory = (): void => {
 /** 可选的播放倍速。 */
 export const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5] as const;
 
+/** 手机页语言偏好：跟随系统、强制中文或强制英文。 */
+export type MobileLanguage = 'auto' | 'zh' | 'en';
+
+/** 手机页语言偏好存储键。 */
+const LANGUAGE_STORAGE_KEY = 'dashplayer.mobile.language';
+
+/** 语言变更订阅集合。 */
+const languageListeners = new Set<() => void>();
+
 /**
- * 按手机语言选择中英文文案。
+ * 读取当前保存的手机页语言偏好。
+ *
+ * @returns 语言偏好（`auto` | `zh` | `en`）。
+ */
+export const readLanguage = (): MobileLanguage => {
+    try {
+        const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        if (raw === 'zh' || raw === 'en' || raw === 'auto') {
+            return raw;
+        }
+    } catch {
+        // 隐私模式下 localStorage 不可用时回退跟随系统。
+    }
+    return 'auto';
+};
+
+/**
+ * 保存手机页语言偏好并通知所有订阅者立即刷新界面文案。
+ *
+ * @param lang 目标语言偏好。
+ */
+export const saveLanguage = (lang: MobileLanguage): void => {
+    try {
+        window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+    } catch {
+        // 忽略隐私模式写入失败。
+    }
+    languageListeners.forEach((listener) => listener());
+};
+
+/**
+ * 订阅语言偏好变更事件。
+ *
+ * @param listener 变更回调。
+ * @returns 取消订阅函数。
+ */
+export const subscribeLanguage = (listener: () => void): (() => void) => {
+    languageListeners.add(listener);
+    return () => {
+        languageListeners.delete(listener);
+    };
+};
+
+/**
+ * 解析当前生效的展示语言是否为中文。
+ *
+ * @returns 中文环境返回 true，英文环境返回 false。
+ */
+export const isChineseLanguage = (): boolean => {
+    const pref = readLanguage();
+    if (pref === 'zh') {
+        return true;
+    }
+    if (pref === 'en') {
+        return false;
+    }
+    const language = (navigator.language || '').toLowerCase();
+    return language.startsWith('zh');
+};
+
+/**
+ * 按当前语言偏好（或系统语言）选择中英文文案。
  *
  * @param zh 中文文案。
  * @param en 英文文案。
  * @returns 当前语言下的文案。
  */
 export const t = (zh: string, en: string): string => {
-    const language = (navigator.language || '').toLowerCase();
-    return language.startsWith('zh') ? zh : en;
+    return isChineseLanguage() ? zh : en;
 };
 
 /**

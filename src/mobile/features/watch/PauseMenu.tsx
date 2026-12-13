@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronLeft, Loader2, Settings } from 'lucide-react';
-import { t } from './lib';
+import { t } from '../../shared/lib';
 
 interface PauseMenuProps {
     /** 是否显示；视频暂停且没有播放错误时才展开。 */

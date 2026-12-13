@@ -1,6 +1,6 @@
 import React from 'react';
 import { Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { formatClock, t } from './lib';
+import { formatClock, t } from '../../shared/lib';
 
 interface VideoBarProps {
     /** 视频当前是否暂停。 */

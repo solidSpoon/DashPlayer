@@ -24,9 +24,9 @@ import type {
     MobileDownloadTimelineItem,
 } from '@/common/contracts/mobile-web';
 import type { PiDownloadChoiceCardInfo } from '@/common/contracts/pi-download';
-import { mobileApi } from './api';
-import { t } from './lib';
-import MobileDrawer from './MobileDrawer';
+import { mobileApi } from '../../shared/api';
+import { useMobileDrawer } from '../../shared/DrawerContext';
+import { t } from '../../shared/lib';
 
 type RenderBlock =
     | { key: string; kind: 'item'; item: Exclude<MobileDownloadTimelineItem, { kind: 'tool' }> }
@@ -309,7 +309,7 @@ const DownloadPage = () => {
     const [openingItemId, setOpeningItemId] = React.useState<string | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [expandedPrompts, setExpandedPrompts] = React.useState<Record<string, boolean>>({});
-    const [drawerOpen, setDrawerOpen] = React.useState(false);
+    const { openDrawer } = useMobileDrawer();
     const listEndRef = React.useRef<HTMLDivElement>(null);
 
     const refreshOverview = React.useCallback(async () => {
@@ -500,7 +500,7 @@ const DownloadPage = () => {
                 {activeSessionId ? (
                     <button
                         type="button"
-                        className="dl-icon-btn"
+                        className="mobile-icon-btn"
                         aria-label={t('返回下载列表', 'Back to downloads')}
                         onClick={() => {
                             setActiveSessionId(null);
@@ -513,9 +513,9 @@ const DownloadPage = () => {
                 ) : (
                     <button
                         type="button"
-                        className="dl-icon-btn"
+                        className="mobile-icon-btn"
                         aria-label={t('打开菜单', 'Open menu')}
-                        onClick={() => setDrawerOpen(true)}
+                        onClick={openDrawer}
                     >
                         <Menu size={21} />
                     </button>
@@ -533,7 +533,7 @@ const DownloadPage = () => {
                 {activeSessionId && (
                     <button
                         type="button"
-                        className="dl-icon-btn"
+                        className="mobile-icon-btn"
                         aria-label={t('新建下载', 'New download')}
                         onClick={() => {
                             setActiveSessionId(null);
@@ -738,7 +738,6 @@ const DownloadPage = () => {
                     </form>
                 </>
             )}
-            <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
         </div>
     );
 };

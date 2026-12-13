@@ -1,4 +1,10 @@
-import type { MobileSubtitleLine } from '@/common/contracts/mobile-web';
+/** 仅依赖起止时间的字幕行最小结构（兼容观看页与词汇漫游页）。 */
+export interface TimedSubtitleLike {
+    /** 起始时间（秒）。 */
+    start: number;
+    /** 结束时间（秒）。 */
+    end: number;
+}
 
 /** 时间桶宽度，与桌面端 SrtTender 保持一致。 */
 const GROUP_SECONDS = 10;
@@ -11,7 +17,7 @@ const GROUP_SECONDS = 10;
  * 应用过用户的时间轴调整，这里直接使用 start/end，不再处理 adjusted 字段。
  */
 export default class SubtitleTender {
-    private readonly lines: MobileSubtitleLine[];
+    private readonly lines: readonly TimedSubtitleLike[];
     private readonly buckets = new Map<number, number[]>();
     /** 上一次命中的下标，连续 timeupdate 时可直接复用。 */
     private cacheIndex: number | null = null;
@@ -23,7 +29,7 @@ export default class SubtitleTender {
      *
      * @param lines 已按时间排序的字幕行。
      */
-    public constructor(lines: MobileSubtitleLine[]) {
+    public constructor(lines: readonly TimedSubtitleLike[]) {
         this.lines = lines;
         for (let index = 0; index < lines.length; index += 1) {
             const minBucket = Math.floor(Math.min(this.start(index), this.nextStart(index)) / GROUP_SECONDS);
@@ -34,6 +40,18 @@ export default class SubtitleTender {
                 group.unshift(index);
                 this.buckets.set(bucket, group);
             }
+        }
+    }
+
+    /**
+     * 显式将命中缓存对齐到用户刚点击跳转的目标句，避免 seek 瞬间的微弱时间偏差反咬上一句。
+     *
+     * @param index 目标字幕下标。
+     */
+    public primeIndex(index: number): void {
+        if (index >= 0 && index < this.lines.length) {
+            this.cacheIndex = index;
+            this.backupIndex = index;
         }
     }
 

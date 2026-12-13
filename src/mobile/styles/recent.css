@@ -1,0 +1,313 @@
+/* ---------- 最近播放页（一体化 iOS 风格） ---------- */
+
+.home-view {
+    position: relative;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+/*
+ * 顶部一体化渐隐导航栏：
+ * 绝无任何生硬的 1px 底边分割线！通过向下的线性渐隐遮罩（mask-image）和毛玻璃，
+ * 让列表卡片向上滑行时平滑雾化消融在背景光晕中，营造浑然一体的现代 iOS 质感。
+ */
+.home-head {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 10;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: calc(var(--safe-top) + 16px) calc(20px + var(--safe-right)) 24px calc(20px + var(--safe-left));
+    background: linear-gradient(
+        to bottom,
+        var(--bg) 0%,
+        var(--bg) 45%,
+        var(--bg-fade) 78%,
+        transparent 100%
+    );
+    -webkit-backdrop-filter: blur(24px) saturate(190%);
+    backdrop-filter: blur(24px) saturate(190%);
+    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
+    mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
+    pointer-events: none;
+}
+
+.home-title {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--text);
+    line-height: 1.15;
+}
+
+/* 顶部明暗模式切换：高透玻璃质感圆形图标按钮 */
+.theme-icon-btn {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface-glass);
+    color: var(--text);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    pointer-events: auto;
+    transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), background 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.theme-icon-btn:active {
+    background: var(--surface-press);
+    transform: scale(0.9);
+}
+
+/* 列表滚动容器：全屏贯穿，顶部为渐隐 Header 预留充足空间，禁止网页弹性晃动 */
+.home-scroll {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    padding: calc(var(--safe-top) + 84px) calc(18px + var(--safe-right)) calc(var(--safe-bottom) + 36px) calc(18px + var(--safe-left));
+}
+
+/* 下拉刷新内部包裹层：随手势位移 */
+.home-scroll-inner {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    will-change: transform;
+}
+
+/* 下拉刷新指示器架子：居于列表正上方，通过负 margin 隐于上沿，下拉时整体推开列表，绝不遮挡视频卡片 */
+.home-pull-shelf {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+    margin-top: -48px;
+    padding-bottom: 8px;
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity;
+}
+
+/* 极简线性下拉刷新提示：细巧 SVG 进度弧 + 低调微字 */
+.home-pull-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    transition: color 0.16s ease;
+}
+
+.pull-ring-svg {
+    transform: rotate(-90deg);
+    flex: none;
+}
+
+.pull-ring-track {
+    fill: none;
+    stroke: var(--line-strong);
+    stroke-width: 1.8;
+}
+
+.pull-ring-arc {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    transition: stroke 0.16s ease;
+}
+
+.home-pull-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+.home-pull-shelf.armed .home-pull-inline,
+.home-pull-shelf.refreshing .home-pull-inline {
+    color: var(--accent);
+}
+
+.home-pull-shelf.armed .pull-ring-arc,
+.home-pull-shelf.refreshing .pull-ring-arc {
+    stroke: var(--accent);
+}
+
+.home-pull-shelf.refreshing .pull-ring-svg {
+    animation: home-pull-spin 0.72s linear infinite;
+}
+
+@keyframes home-pull-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+@media (min-width: 600px) {
+    .list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 20px 16px;
+    }
+}
+
+.item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: inherit;
+    text-decoration: none;
+    transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.item:active {
+    opacity: 0.85;
+    transform: scale(0.985);
+}
+
+.item-media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--media-bg);
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+}
+
+.item-media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.item-media.audio {
+    aspect-ratio: 16 / 9;
+    background: linear-gradient(135deg, #211d15 0%, #161618 55%, #1d1b18 100%);
+    border: 1px solid var(--line);
+}
+
+:root[data-theme='light'] .item-media.audio {
+    background: linear-gradient(135deg, #f1ece1 0%, #e7e2d7 58%, #ede8dc 100%);
+}
+
+.item-media.fallback img {
+    display: none;
+}
+
+.item-fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+.item-media.audio .item-fallback,
+.item-media.fallback .item-fallback {
+    display: flex;
+}
+
+.item-media.video .item-fallback::before {
+    width: 0;
+    height: 0;
+    margin-left: 5px;
+    border-top: 10px solid transparent;
+    border-bottom: 10px solid transparent;
+    border-left: 16px solid var(--muted-2);
+    content: "";
+}
+
+.item-audio-tag {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.item-audio-emblem {
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.item-pos {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.68);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.item-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 2px;
+}
+
+.item-title {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.item-sub {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.item-meta {
+    color: var(--muted-2);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+}

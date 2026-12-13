@@ -1,5 +1,5 @@
 import React from 'react';
-import type { DictionaryState } from './useWatchPlayer';
+import type { DictionaryState } from '../features/watch/useWatchPlayer';
 import { t } from './lib';
 
 interface DictionaryBarProps {
