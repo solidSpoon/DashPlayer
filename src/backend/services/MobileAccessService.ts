@@ -42,6 +42,29 @@ import { buildSentenceStorageKey } from '@/backend/services/subtitle-translation
 /** 最近播放列表最多返回的条数；手机页不需要加载完整历史。 */
 const RECENT_LIMIT = 50;
 
+/** 词汇漫游页跳句预卷提前量（秒），用于让封面图截帧时间与实际起播首帧精确对齐。 */
+const WANDER_CLIP_PREROLL_SEC = 0.08;
+
+/**
+ * 计算词汇片段默认起播时间（单位秒，保留两位小数），与漫游页单句模式初始 seek 位置保持一致。
+ *
+ * @param lines 片段双语字幕行列表。
+ * @returns 精确到百分之一秒的默认起播时间；无字幕行时返回 0。
+ */
+const resolveClipThumbnailStartSec = (
+    lines: ReadonlyArray<{ start: number; isClip: boolean }>,
+): number => {
+    if (lines.length === 0) {
+        return 0;
+    }
+    const found = lines.findIndex((line) => line.isClip);
+    const mainLine = lines[found >= 0 ? found : Math.floor(lines.length / 2)];
+    if (!mainLine || !Number.isFinite(mainLine.start)) {
+        return 0;
+    }
+    return Math.round(Math.max(0, mainLine.start - WANDER_CLIP_PREROLL_SEC) * 100) / 100;
+};
+
 /**
  * 手机访问设置与 HTTP 服务的生命周期。
  */
@@ -328,7 +351,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 listWanderWords: () => this.listWanderWords(),
                 getWordClips: (word) => this.getWordClips(word),
                 resolveClipVideoFile: (key) => this.videoLearningService.getClipVideoPath(key),
-                getClipThumbnail: (key) => this.getClipThumbnail(key),
+                getClipThumbnail: (key, timestamp) => this.getClipThumbnail(key, timestamp),
                 setWordMastered: (word, mastered) => this.setWordMastered(word, mastered),
                 listAllWords: () => this.listAllWords(),
                 getDownloadContext: () => this.downloadAdapter.getContext(),
@@ -439,17 +462,19 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     }
 
     /**
-     * 生成或读取词汇学习片段的封面图（用于抖音式翻页时直接带视频画面滑出）。
+     * 生成或读取词汇学习片段的精确时间封面图（用于抖音式翻页时与视频起播首帧无缝对齐）。
      *
      * @param key 片段唯一键。
+     * @param timestamp 可选的精确截帧时间（秒）；未提供时默认取第 0 秒首帧。
      * @returns 缩略图文件的绝对路径。
      */
-    private async getClipThumbnail(key: string): Promise<string> {
+    private async getClipThumbnail(key: string, timestamp?: number): Promise<string> {
         const filePath = await this.videoLearningService.getClipVideoPath(key);
-        return this.mediaService.thumbnail(filePath, undefined, {
+        return this.mediaService.thumbnail(filePath, timestamp ?? 0, {
             quality: 'medium',
             width: 640,
             format: 'jpg',
+            exact: true,
         });
     }
 
@@ -651,21 +676,24 @@ export class MobileAccessServiceImpl implements MobileAccessService {
 
         const clips = page.items
             .filter((item) => item.sourceType === 'oss' && !item.disliked)
-            .map((item) => ({
-                key: item.key,
-                videoName: stripExtension(path.basename(item.videoName)),
-                streamUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/stream`,
-                thumbnailUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/thumb`,
-                clipContent: item.clipContent.map((line) => ({
-                    index: line.index,
-                    start: line.start,
-                    end: line.end,
-                    en: line.contentEn,
-                    zh: line.contentZh,
-                    isClip: line.isClip,
-                })),
-                vocabulary: item.vocabulary,
-            }));
+            .map((item) => {
+                const startSec = resolveClipThumbnailStartSec(item.clipContent);
+                return {
+                    key: item.key,
+                    videoName: stripExtension(path.basename(item.videoName)),
+                    streamUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/stream`,
+                    thumbnailUrl: `/api/vocabulary/clips/${encodeURIComponent(item.key)}/thumb?t=${startSec}`,
+                    clipContent: item.clipContent.map((line) => ({
+                        index: line.index,
+                        start: line.start,
+                        end: line.end,
+                        en: line.contentEn,
+                        zh: line.contentZh,
+                        isClip: line.isClip,
+                    })),
+                    vocabulary: item.vocabulary,
+                };
+            });
 
         return {
             word,

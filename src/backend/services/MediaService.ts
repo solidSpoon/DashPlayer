@@ -20,6 +20,8 @@ export interface ThumbnailOptions {
     width?: number;
     /** 输出图片格式。 */
     format?: 'jpg' | 'png';
+    /** 是否按传入时间精确截帧（跳过 15 秒区间对齐），用于让片段封面与起播帧对齐。 */
+    exact?: boolean;
 }/**
  * MediaService 的业务契约。
  */
@@ -84,7 +86,9 @@ export class MediaServiceImpl implements MediaService {
     ): Promise<string> {
         await this.assertSourceFileExists(sourceFilePath);
         const duration = await this.readPositiveDuration(sourceFilePath);
-        const adjustedTimestamp = calculateThumbnailTimestamp(timestamp, duration);
+        const adjustedTimestamp = options.exact && timestamp !== undefined
+            ? this.clampExactTimestamp(timestamp, duration)
+            : calculateThumbnailTimestamp(timestamp, duration);
         const tempDirectory = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.TEMP);
         const thumbnailPath = this.buildThumbnailPath(
             tempDirectory,
@@ -163,6 +167,22 @@ export class MediaServiceImpl implements MediaService {
     }
 
     /**
+     * 将精确截帧时间钳制在视频有效范围内并保留两位小数，兼顾帧对齐与磁盘缓存复用。
+     *
+     * @param timestamp 请求的截图时间，单位为秒。
+     * @param duration 媒体总时长，单位为秒。
+     * @returns 钳制后的截图时间，单位为秒。
+     */
+    private clampExactTimestamp(timestamp: number, duration: number): number {
+        if (!Number.isFinite(timestamp)) {
+            throw new Error('缩略图时间必须是有限数字');
+        }
+        const maxSafe = Math.max(duration - 0.05, 0);
+        const clamped = Math.min(Math.max(timestamp, 0), maxSafe);
+        return Math.round(clamped * 100) / 100;
+    }
+
+    /**
      * 生成稳定的缩略图缓存路径。
      * @param tempDirectory 临时目录绝对路径。
      * @param sourceFilePath 媒体文件绝对路径。
@@ -176,11 +196,12 @@ export class MediaServiceImpl implements MediaService {
         timestamp: number,
         options: ThumbnailOptions,
     ): string {
+        const exactSuffix = options.exact ? '-exact' : '';
         const quality = options.quality ?? 'medium';
         const qualitySuffix = quality === 'medium' ? '' : `-${quality}`;
         const widthSuffix = options.width === undefined ? '' : `-w${options.width}`;
         const extension = options.format === 'png' ? '.png' : '.jpg';
-        const fileName = `${ObjUtil.hash(sourceFilePath)}-${timestamp}${qualitySuffix}${widthSuffix}${extension}`;
+        const fileName = `${ObjUtil.hash(sourceFilePath)}-${timestamp}${exactSuffix}${qualitySuffix}${widthSuffix}${extension}`;
         return path.join(tempDirectory, fileName);
     }
 }
