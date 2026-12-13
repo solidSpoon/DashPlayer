@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.32.1](https://github.com/solidSpoon/DashPlayer/compare/v6.32.0...v6.32.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **mobile-web:** 修复 Android WebView 封面切视频首帧偶发黑闪 ([5226132](https://github.com/solidSpoon/DashPlayer/commit/5226132533ef096a8a95efde4eb49c43011d03ca))
+* **mobile-web:** 修复 Android WebView 封面切视频首帧偶发黑闪 ([ad1a22c](https://github.com/solidSpoon/DashPlayer/commit/ad1a22cc69f1bc1c70efe2d44c2204ec87506aef))
+
 ## [6.32.0](https://github.com/solidSpoon/DashPlayer/compare/v6.31.0...v6.32.0) (2026-12-13)
 
 
