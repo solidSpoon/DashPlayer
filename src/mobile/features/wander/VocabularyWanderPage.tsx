@@ -502,7 +502,7 @@ const VocabularyWanderPage = () => {
             return;
         }
         if (transitionDurationMs !== null && transitionDurationMs > 0) {
-            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`;
+            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.22, 0.55, 0.32, 1)`;
             track.style.willChange = 'transform';
         } else {
             track.style.transition = 'none';
@@ -1038,10 +1038,9 @@ const VocabularyWanderPage = () => {
         const targetOffset = direction === 'next' ? -viewportH : viewportH;
         const remainingPx = Math.abs(targetOffset - trackOffsetRef.current);
         const remainingRatio = Math.min(1, remainingPx / Math.max(1, viewportH));
-        // 采用更舒缓的 320~520ms 匀速感减速曲线，让后半段平稳滑落到位。
-        const baseMs = 300 + remainingRatio * 220;
-        const speedFactor = Math.min(1.1, Math.max(1, Math.abs(flickVelocityPxPerMs) / 1.6));
-        const durationMs = Math.round(Math.max(320, Math.min(520, baseMs / speedFactor)));
+        // 剩余距离越短、沿翻页方向甩动越快，松手后越快落位。
+        const forwardSpeed = Math.max(0, direction === 'next' ? -flickVelocityPxPerMs : flickVelocityPxPerMs);
+        const durationMs = Math.round(220 + remainingRatio * (220 - Math.min(110, forwardSpeed * 65)));
 
         pagingRef.current = true;
         setPagingDirection(direction);
@@ -1226,6 +1225,7 @@ const VocabularyWanderPage = () => {
         }
     };
 
+    /** 按拖动距离和松手前的有效速度决定翻页或回弹，停住后不沿用早先的甩动速度。 */
     const handleStageTouchEnd = (): void => {
         const s = swipeRef.current;
         swipeRef.current = null;
@@ -1245,7 +1245,7 @@ const VocabularyWanderPage = () => {
             const first = s.samples[0];
             const last = s.samples[s.samples.length - 1];
             const dt = last.t - first.t;
-            if (dt >= 8) {
+            if (dt >= 8 && performance.now() - last.t <= 100) {
                 velocity = (last.y - first.y) / dt;
             }
         }
@@ -1263,7 +1263,7 @@ const VocabularyWanderPage = () => {
         }
 
         // 未达翻页阈值，按偏移比例舒缓回弹到原位，回弹结束后清理合成层属性。
-        const bounceMs = Math.round(Math.max(280, Math.min(380, 260 + (Math.abs(s.deltaY) / Math.max(1, viewportH)) * 220)));
+        const bounceMs = Math.round(190 + Math.min(60, Math.abs(s.deltaY) / viewportH * 360));
         applyTrackStyle(0, bounceMs);
         bounceTimerRef.current = window.setTimeout(() => {
             bounceTimerRef.current = null;

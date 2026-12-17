@@ -693,9 +693,16 @@
 /* ---------- 抖音式全屏沉浸刷词舞台 ---------- */
 
 .wander-tiktok {
+    --wander-bottom: clamp(40px, 6dvh, 60px);
     background: #000000;
     color: #ffffff;
     overflow: hidden;
+}
+
+@media (orientation: landscape) {
+    .wander-tiktok {
+        --wander-bottom: 24px;
+    }
 }
 
 .wander-feed-viewport {
@@ -873,7 +880,7 @@
 .wander-rail {
     position: absolute;
     right: calc(10px + var(--safe-right));
-    bottom: calc(20px + var(--safe-bottom));
+    bottom: calc(var(--wander-bottom) + 4px + var(--safe-bottom));
     z-index: 10;
     display: flex;
     flex-direction: column;
@@ -947,7 +954,7 @@
     position: absolute;
     left: calc(14px + var(--safe-left));
     right: calc(68px + var(--safe-right));
-    bottom: calc(16px + var(--safe-bottom));
+    bottom: calc(var(--wander-bottom) + var(--safe-bottom));
     z-index: 9;
     display: flex;
     flex-direction: column;
