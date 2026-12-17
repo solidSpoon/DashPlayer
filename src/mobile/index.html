@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0b0b" />
+    <meta name="theme-color" content="#111216" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- 这里不写 apple-mobile-web-app-status-bar-style，任何取值都要出事：
          black-translucent 让页面画到状态栏底下，iOS 26 把那条做成毛玻璃，而且 CSS 量到的视口比实际绘制区
@@ -36,7 +36,7 @@
                 }
                 var meta = document.querySelector('meta[name="theme-color"]');
                 if (meta) {
-                    meta.setAttribute('content', isWatch ? '#000000' : (theme === 'light' ? '#f5f4f0' : '#0b0b0b'));
+                    meta.setAttribute('content', isWatch ? '#000000' : (theme === 'light' ? '#f7f6f2' : '#111216'));
                 }
             } catch (error) {
                 // 隐私模式下 localStorage 不可用，保持默认深色。

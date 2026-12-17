@@ -1,6 +1,7 @@
+import { BrandStar } from '../../shared/BrandStar';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Headphones, Menu } from 'lucide-react';
+import { Headphones, Menu, Play } from 'lucide-react';
 import type { MobileRecentItem } from '@/common/contracts/mobile-web';
 import { mobileApi } from '../../shared/api';
 import { useMobileDrawer } from '../../shared/DrawerContext';
@@ -10,8 +11,9 @@ import { formatClock, formatRelative, t, tapFeedback } from '../../shared/lib';
  * 最近播放卡片。
  *
  * @param item 最近播放条目。
+ * @param latest 首项有实际进度时突出续播入口。
  */
-const RecentCard = ({ item }: { item: MobileRecentItem }) => {
+const RecentCard = ({ item, latest }: { item: MobileRecentItem; latest: boolean }) => {
     const [thumbFailed, setThumbFailed] = React.useState(false);
     const showImage = !item.isAudio && !thumbFailed;
     const mediaClass = [
@@ -42,6 +44,12 @@ const RecentCard = ({ item }: { item: MobileRecentItem }) => {
                         </>
                     )}
                 </div>
+                {latest && item.position > 0 && (
+                    <span className="item-resume">
+                        <Play size={12} fill="currentColor" aria-hidden />
+                        {t('继续学习', 'Resume')}
+                    </span>
+                )}
                 {item.position > 0 && (
                     <div className="item-pos">
                         {t(
@@ -64,21 +72,20 @@ const RecentCard = ({ item }: { item: MobileRecentItem }) => {
  * 手机版最近播放页：
  * - 顶栏一体化模糊渐隐；
  * - 支持切回前台自动静默刷新；
- * - 纯 GPU 硬件加速的 120fps 原生手感下拉刷新；
- * - 刷新指示器置于列表上方内衬中，随手势整体推开内容，绝不遮挡任何视频卡片。
+ * - 下拉时星星跟随手势放大，跨过封面上沿，松手后收回。
  */
 const RecentPage = () => {
     const [items, setItems] = React.useState<MobileRecentItem[] | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+    const [refreshing, setRefreshing] = React.useState(false);
     const [reloadToken, setReloadToken] = React.useState(0);
     const { openDrawer } = useMobileDrawer();
 
+    const headerRef = React.useRef<HTMLElement>(null);
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const contentRef = React.useRef<HTMLDivElement>(null);
     const indicatorRef = React.useRef<HTMLDivElement>(null);
-    const ringRef = React.useRef<SVGCircleElement>(null);
-    const pullLabelRef = React.useRef<HTMLSpanElement>(null);
 
     const lastFetchedTimeRef = React.useRef(0);
     const isFetchingRef = React.useRef(false);
@@ -102,7 +109,7 @@ const RecentPage = () => {
     const fetchList = React.useCallback(async (silent = false): Promise<void> => {
         const now = Date.now();
         // 静默刷新做 3 秒节流，防止频繁切换窗口反复请求
-        if (silent && (isFetchingRef.current || now - lastFetchedTimeRef.current < 3000)) {
+        if (isFetchingRef.current || (silent && now - lastFetchedTimeRef.current < 3000)) {
             return;
         }
         isFetchingRef.current = true;
@@ -114,7 +121,7 @@ const RecentPage = () => {
             lastFetchedTimeRef.current = Date.now();
         } catch (reason: unknown) {
             const message = reason instanceof Error ? reason.message : String(reason);
-            // 只有当前页面还没有数据时才展示全屏错误，已有列表时静默保留旧列表
+            // 手动刷新明确反馈失败，后台同步失败时保留已有记录。
             if (!silent || itemsRef.current === null) {
                 setError(message);
             }
@@ -183,18 +190,34 @@ const RecentPage = () => {
         };
     }, [fetchList]);
 
-    // 下拉刷新触控手势处理：直接操作 DOM 驱动 GPU 合成层，全程 0 次 React 重渲染
+    // 只在封面进入顶栏的前一段距离内更新透明度，列表滚动不触发组件重绘。
+    React.useLayoutEffect(() => {
+        const header = headerRef.current;
+        const list = scrollRef.current;
+        if (!header || !list) return;
+        let previous = -1;
+        /** 顶部完全清透，滚过标题下方的留白后进入稳定的磨砂状态。 */
+        const syncHeader = () => {
+            const progress = Math.min(1, Math.max(0, list.scrollTop / 28));
+            if (progress === previous) return;
+            previous = progress;
+            header.style.setProperty('--frost', String(progress));
+            header.classList.toggle('scrolled', progress > 0);
+        };
+        syncHeader();
+        list.addEventListener('scroll', syncHeader, { passive: true });
+        return () => list.removeEventListener('scroll', syncHeader);
+    }, []);
+
+    // 拖动时只写合成属性，松手才切换刷新素材。
     React.useEffect(() => {
         const scroller = scrollRef.current;
         const content = contentRef.current;
         const indicator = indicatorRef.current;
-        const ring = ringRef.current;
-        const pullLabel = pullLabelRef.current;
-        if (!scroller || !content || !indicator || !ring || !pullLabel) {
-            return;
-        }
+        if (!scroller || !content || !indicator) return;
 
-        const RING_CIRCUMFERENCE = 2 * Math.PI * 7;
+        const threshold = 78;
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         let startY = 0;
         let startX = 0;
         let identifier = -1;
@@ -202,10 +225,15 @@ const RecentPage = () => {
         let armed = false;
         let currentPull = 0;
 
+        /** 按手势距离移动内容，仅在松手时使用回弹过渡。 */
         const setTransform = (pull: number, animate = false): void => {
             currentPull = pull;
             const easeCurve = 'cubic-bezier(0.18, 0.9, 0.28, 1)';
-            if (animate) {
+            const reveal = Math.min(1, pull / threshold);
+            indicator.style.setProperty('--star-scale', String(reduceMotion.matches ? 1 : .34 + .66 * reveal + Math.max(0, pull - threshold) / 230));
+            indicator.style.setProperty('--star-turn', reduceMotion.matches ? '0deg' : `${(reveal - 1) * 38 + (pull - threshold) * .18}deg`);
+            indicator.classList.toggle('settling', animate);
+            if (animate && !reduceMotion.matches) {
                 content.style.transition = `transform 0.34s ${easeCurve}`;
                 indicator.style.transition = 'opacity 0.2s ease';
             } else {
@@ -215,29 +243,12 @@ const RecentPage = () => {
 
             content.style.transform = pull > 0 ? `translate3d(0, ${pull}px, 0)` : '';
 
-            if (pull <= 0) {
-                indicator.style.opacity = '0';
-                indicator.classList.remove('armed');
-                ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
-                armed = false;
-            } else {
-                const progress = Math.min(1, Math.max(0, (pull - 6) / 42));
-                indicator.style.opacity = `${progress}`;
-                if (!isRefreshingRef.current) {
-                    const offset = RING_CIRCUMFERENCE * (1 - progress * 0.92);
-                    ring.style.strokeDashoffset = `${offset}`;
-                    const nextArmed = pull >= 48;
-                    if (nextArmed !== armed) {
-                        armed = nextArmed;
-                        indicator.classList.toggle('armed', armed);
-                        pullLabel.textContent = armed
-                            ? t('松手立即同步', 'Release to refresh')
-                            : t('下拉刷新', 'Pull to refresh');
-                        if (armed) {
-                            tapFeedback();
-                        }
-                    }
-                }
+            indicator.style.opacity = String(Math.min(1, Math.max(0, (pull - 6) / (threshold - 6))));
+            const nextArmed = !isRefreshingRef.current && pull >= threshold;
+            if (nextArmed !== armed) {
+                armed = nextArmed;
+                indicator.classList.toggle('armed', armed);
+                if (armed) tapFeedback();
             }
         };
 
@@ -284,15 +295,15 @@ const RecentPage = () => {
                 if (event.cancelable) {
                     event.preventDefault();
                 }
-                // 原生 iOS 分段平滑阻尼：初期 0.44 高度跟手，超过阈值后 0.18 柔和阻尼，封顶 76px
-                const pull = deltaY <= 120
-                    ? deltaY * 0.44
-                    : 120 * 0.44 + (deltaY - 120) * 0.18;
-                setTransform(Math.min(pull, 76), false);
+                // 越过刷新阈值后逐渐加重阻尼，继续下拉仍能放大星星。
+                const distance = Math.max(0, deltaY);
+                const pull = distance <= 120 ? distance * .65 : threshold + (distance - 120) * .28;
+                setTransform(Math.min(pull, 144));
             }
         };
 
-        const finishPull = (): void => {
+        /** 松手达到阈值后同步数据，保留短暂的动作反馈。 */
+        const finishPull = (event: TouchEvent): void => {
             if (!pulling) {
                 identifier = -1;
                 return;
@@ -300,23 +311,21 @@ const RecentPage = () => {
             pulling = false;
             identifier = -1;
 
-            if (currentPull >= 48) {
+            if (event.type === 'touchend' && currentPull >= threshold) {
                 isRefreshingRef.current = true;
-                indicator.classList.remove('armed');
-                indicator.classList.add('refreshing');
-                pullLabel.textContent = t('正在同步…', 'Syncing…');
-                ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE * 0.28}`;
-                setTransform(46, true);
+                setRefreshing(true);
+                setTransform(96, true);
 
-                void fetchList(true).finally(() => {
+                const started = performance.now();
+                void fetchList(false).finally(() => {
+                    const remaining = reduceMotion.matches ? 0 : Math.max(0, 830 - (performance.now() - started));
                     setTimeout(() => {
                         setTransform(0, true);
                         setTimeout(() => {
-                            indicator.classList.remove('refreshing');
-                            pullLabel.textContent = t('下拉刷新', 'Pull to refresh');
                             isRefreshingRef.current = false;
+                            setRefreshing(false);
                         }, 340);
-                    }, 180);
+                    }, remaining);
                 });
             } else {
                 setTransform(0, true);
@@ -338,7 +347,7 @@ const RecentPage = () => {
 
     return (
         <div className="view home-view">
-            <header className="home-head">
+            <header className="home-head" ref={headerRef}>
                 <div className="home-head-left">
                     <button
                         type="button"
@@ -359,31 +368,15 @@ const RecentPage = () => {
                 </div>
             </header>
 
-            <div className="home-scroll" ref={scrollRef}>
+            <div className="home-scroll" ref={scrollRef} aria-busy={refreshing}>
                 <div className="home-scroll-inner" ref={contentRef}>
-                    {/* 极简线性下拉刷新提示：细巧进度弧 + 状态微字，无多余圆框与阴影 */}
                     <div className="home-pull-shelf" ref={indicatorRef} aria-hidden="true">
-                        <div className="home-pull-inline">
-                            <svg className="pull-ring-svg" viewBox="0 0 18 18" width="17" height="17">
-                                <circle className="pull-ring-track" cx="9" cy="9" r="7" />
-                                <circle
-                                    ref={ringRef}
-                                    className="pull-ring-arc"
-                                    cx="9"
-                                    cy="9"
-                                    r="7"
-                                    strokeDasharray={2 * Math.PI * 7}
-                                    strokeDashoffset={2 * Math.PI * 7}
-                                />
-                            </svg>
-                            <span ref={pullLabelRef} className="home-pull-label">
-                                {t('下拉刷新', 'Pull to refresh')}
-                            </span>
-                        </div>
+                        <BrandStar pose={refreshing ? 'refresh' : 'idle'} size={224} />
                     </div>
 
                     {error !== null && (
                         <div className="state">
+                            <BrandStar pose="error" />
                             <div className="state-title">{t('加载失败', 'Failed to load')}</div>
                             <div className="state-text">{error}</div>
                             <button
@@ -410,6 +403,7 @@ const RecentPage = () => {
 
                     {error === null && !isInitialLoading && items !== null && items.length === 0 && (
                         <div className="state">
+                            <BrandStar pose="blink" />
                             <div className="state-title">{t('还没有播放记录', 'No recent plays yet')}</div>
                             <div className="state-text">
                                 {t(
@@ -422,8 +416,8 @@ const RecentPage = () => {
 
                     {error === null && items !== null && items.length > 0 && (
                         <div className="list">
-                            {items.map((item) => (
-                                <RecentCard key={item.id} item={item} />
+                            {items.map((item, index) => (
+                                <RecentCard key={item.id} item={item} latest={index === 0} />
                             ))}
                         </div>
                     )}
