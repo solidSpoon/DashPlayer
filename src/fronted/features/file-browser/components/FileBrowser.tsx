@@ -20,6 +20,7 @@ import { repairApi } from '@/fronted/features/repair/repairApi';
 import { useTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('FileBrowser');
+/** 展示播放侧栏的文件与目录，按窗口高度决定是否显示标题。 */
 const FileBrowser = () => {
     const navigate = useNavigate();
     const { t } = useTranslation('common');
@@ -98,7 +99,7 @@ const FileBrowser = () => {
             onClick={(e) => {
                 e.stopPropagation();
             }}
-            className={cn('h-full w-full flex flex-col rounded-2xl border border-border/70 bg-card shadow-2xs overflow-hidden')}
+            className="workspace-surface h-full w-full flex flex-col rounded-2xl overflow-hidden"
         >
             {showTitle && (
                 <CardHeader className="pb-3.5 pt-4 px-4 shrink-0">

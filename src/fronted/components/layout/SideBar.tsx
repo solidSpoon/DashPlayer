@@ -1,7 +1,8 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import React, { cloneElement, type ReactElement } from 'react';
+import React, { type ReactElement } from 'react';
 import { cn } from '@/fronted/lib/utils';
 import BrandDuet from './BrandDuet';
+import './SideBar.css';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import { AudioLines, BookOpen, Captions, Download, Rotate3D, Settings, Star, Video } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
@@ -17,6 +18,7 @@ const SideBar = ({ compact }: SideBarProps) => {
     const navigate = useNavigate();
     const location = useLocation();
     const videoId = useFile((s) => s.videoId);
+    /** 导航图标在窄窗口保留可访问名称，当前页沿用播放器的子路由判断。 */
     const item = (
         text: string,
         path: string,
@@ -38,36 +40,21 @@ const SideBar = ({ compact }: SideBarProps) => {
                         navigate(path);
                     }
                 }}
-                className={cn(
-                    'w-full px-2 flex justify-start items-center gap-2 rounded-xl h-10 transition-all',
-                    isActive
-                        ? 'bg-white dark:bg-neutral-900 shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-none text-foreground font-medium'
-                        : 'text-foreground/80 hover:bg-black/5 dark:hover:bg-white/5',
-                    compact && 'justify-center'
-                )}
+                className="workspace-link"
+                aria-label={text}
+                aria-current={isActive ? 'page' : undefined}
+                title={compact ? text : undefined}
             >
-                {cloneElement(icon as ReactElement<{ className?: string }>, {
-                    className: cn('w-5 h-5 text-yellow-600 text-yellow-500 flex-shrink-0')
-                })}
-                {!compact && (
-                    <div className={cn('text-base text-foreground  truncate w-0 flex-1')}>
-                        {text}
-                    </div>
-                )}
+                {icon}
+                {!compact && <span>{text}</span>}
             </div>
         );
     };
 
     return (
-        <div className={cn('w-full h-full flex flex-col text-black ')}>
-            <div
-                className={cn(
-                    'flex-1 flex items-center justify-center min-h-fit py-10'
-                )}
-            >
-                <BrandDuet className={compact ? 'w-16' : 'w-36'} />
-            </div>
-            <div className={cn('basis-3/4 flex flex-col p-3 gap-1')}>
+        <nav className={cn('workspace-nav', compact && 'is-compact')}>
+            <BrandDuet className={compact ? 'w-16' : 'w-36'} />
+            <div className="workspace-links">
                 {item(
                     t('playbackLab'),
                     `/player/${videoId}?sideBarAnimation=false`,
@@ -112,12 +99,8 @@ const SideBar = ({ compact }: SideBarProps) => {
                 )}
                 {item(t('settingsCenter'), '/settings', 'settings', <Settings />)}
             </div>
-        </div>
+        </nav>
     );
-};
-
-SideBar.defaultProps = {
-    compact: false
 };
 
 export default SideBar;

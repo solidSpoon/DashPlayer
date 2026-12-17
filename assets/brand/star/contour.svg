@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 840" preserveAspectRatio="none" fill="none">
+    <defs>
+        <linearGradient id="ink" x1="0" y1="1" x2=".6" y2="0">
+            <stop stop-color="#e99816" stop-opacity=".72"/>
+            <stop offset=".62" stop-color="#f6ae20" stop-opacity=".52"/>
+            <stop offset="1" stop-color="#ffd975" stop-opacity=".18"/>
+        </linearGradient>
+        <!-- 放大星星右侧的圆角和内凹处，让弧线自然延伸到窗口之外。 -->
+        <path id="tip" d="M-86 467 C10 476 3 574 77 591 C112 600 162 586 183 630 C213 692 133 704 147 769 C160 828 212 861 196 919 L-86 929Z"/>
+    </defs>
+    <use href="#tip" stroke="url(#ink)" stroke-width="1.8" transform="translate(16 -19)"/>
+    <use href="#tip" stroke="url(#ink)" opacity=".52" stroke-width="1.2" transform="translate(31 -38)"/>
+    <use href="#tip" stroke="url(#ink)" opacity=".3" transform="translate(49 -56)"/>
+</svg>

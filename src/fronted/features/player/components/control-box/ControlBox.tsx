@@ -164,7 +164,7 @@ export default function ControlBox() {
   }, [autoPlayNextSetting]);
 
   return (
-    <Card className={cn('w-full flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xs')}>
+    <Card className="workspace-surface w-full flex flex-col overflow-hidden rounded-2xl">
       <CardHeader className="shrink-0 px-4 pt-4 pb-3.5">
         <CardTitle className="text-base font-semibold tracking-tight text-foreground">
           {t('controlBox.title')}
@@ -178,7 +178,7 @@ export default function ControlBox() {
           'scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-thumb-rounded scrollbar-track-transparent'
         )}
       >
-        <div className="grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
+        <div className="playback-controls-grid grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
           {/* 字幕轨道：单一扁平网格内按公约数跨列（6 列占 3、10 列占 5，与侧栏 1:1 均分首行） */}
           <div
             data-testid="controlbar-track-group"
