@@ -36,6 +36,8 @@ export interface MobileWebDataSource {
     listRecent(): Promise<MobileRecentItem[]>;
     /** 读取一条播放详情（含字幕）。 */
     getWatchDetail(id: string): Promise<MobileWatchDetail>;
+    /** 按观看记录和电脑端设置尝试自动裁切生词片段。 */
+    tryAutoClipOnWatch(id: string): Promise<boolean>;
     /** 解析观看记录对应的视频文件绝对路径。 */
     resolveVideoFile(id: string): Promise<string>;
     /** 生成或读取观看记录的大图，返回图片文件的绝对路径。 */
@@ -667,10 +669,18 @@ export default class MobileWebServer {
                 return;
             }
 
-            const videoMatch = /^\/api\/videos\/([^/]+)(\/stream|\/progress|\/thumb|\/transcription|\/transcription\/cancel)?$/.exec(pathname);
+            const videoMatch = /^\/api\/videos\/([^/]+)(\/stream|\/auto-clip|\/progress|\/thumb|\/transcription|\/transcription\/cancel)?$/.exec(pathname);
             if (videoMatch !== null) {
                 const id = videoMatch[1];
                 const action = videoMatch[2];
+                if (action === '/auto-clip') {
+                    if (request.method !== 'POST') {
+                        this.sendJson(response, 405, { error: '只支持 POST' });
+                        return;
+                    }
+                    this.sendJson(response, 200, { triggered: await this.source.tryAutoClipOnWatch(id) });
+                    return;
+                }
                 if (action === '/transcription') {
                     if (request.method === 'GET') {
                         const rawPos = url.searchParams.get('position');

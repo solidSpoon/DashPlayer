@@ -18,6 +18,8 @@ import SettingsSheet from './SettingsSheet';
 import VideoBar from './VideoBar';
 import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
 import { detectChineseOnlySubtitle } from '@/common/utils/detectChineseOnlySubtitle';
+import { Snackbar, useSnackbar } from '../../shared/Snackbar';
+import { computeAutoClipWatchThresholdSeconds, isNaturalPlayback } from '@/common/utils/autoClipWatch';
 import { useWatchPlayer } from './useWatchPlayer';
 
 /** 固定槽位单行高度（px）与行间距（px），紧凑排布以便手机竖屏展示 5~7 行。 */
@@ -72,6 +74,9 @@ const WatchPlayer = ({
         return issues;
     }, [detail.subtitles, detail.subtitleMismatchSuspected]);
     const showSubtitlePrompt = command === 'idle' && !dismissed && subtitleIssues.length > 0;
+    const { snackbar, show, dismiss } = useSnackbar();
+    const [watchThresholdReached, setWatchThresholdReached] = React.useState(false);
+    const clipChecked = React.useRef(false);
     const slotsContainerRef = React.useRef<HTMLDivElement>(null);
     const watchRootRef = React.useRef<HTMLDivElement>(null);
     const playerContainerRef = React.useRef<HTMLDivElement>(null);
@@ -442,6 +447,48 @@ const WatchPlayer = ({
             window.clearTimeout(timer);
         };
     }, [command, detail.id, detail.currentPosition, onRefreshSubtitles, videoRef]);
+
+    // 观看时长独立于转录进度。即使达标后暂停，也能在正式字幕就绪时触发。
+    React.useEffect(() => {
+        const video = videoRef.current;
+        if (!video) {
+            return;
+        }
+        let watchedSeconds = 0;
+        let lastTime = performance.now();
+        let lastPosition = video.currentTime;
+        const timer = window.setInterval(() => {
+            const now = performance.now();
+            const elapsed = (now - lastTime) / 1000;
+            const delta = video.currentTime - lastPosition;
+            lastTime = now;
+            lastPosition = video.currentTime;
+            if (document.visibilityState !== 'visible' || video.paused || video.seeking
+                || !isNaturalPlayback(elapsed, delta, video.playbackRate)) {
+                return;
+            }
+            watchedSeconds += elapsed;
+            if (watchedSeconds >= computeAutoClipWatchThresholdSeconds(video.duration)) {
+                window.clearInterval(timer);
+                setWatchThresholdReached(true);
+            }
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [videoRef]);
+
+    React.useEffect(() => {
+        if (!watchThresholdReached || command !== 'idle' || !detail.subtitles.length || clipChecked.current) {
+            return;
+        }
+        clipChecked.current = true;
+        void mobileApi.tryAutoClipOnWatch(detail.id).then(({ triggered }) => {
+            if (triggered) {
+                show({ message: t('已开始自动裁切生词片段', 'Started clipping vocabulary examples') });
+            }
+        }).catch((err: unknown) => {
+            show({ message: err instanceof Error ? err.message : String(err) });
+        });
+    }, [command, detail.id, detail.subtitles.length, show, watchThresholdReached]);
 
     // 切回前台且当前暂停时，静默同步电脑端最新进度（不改变暂停状态）
     React.useEffect(() => {
@@ -895,6 +942,7 @@ const WatchPlayer = ({
                 onChangeTheme={changeTheme}
             />
 
+            <Snackbar state={snackbar} onDismiss={dismiss} />
             <DictionaryBar ref={dictRef} dict={dict} />
         </div>
     );

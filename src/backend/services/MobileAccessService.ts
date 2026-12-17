@@ -342,6 +342,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 getVersion: () => app.getVersion(),
                 listRecent: () => this.listRecent(),
                 getWatchDetail: (id) => this.getWatchDetail(id),
+                tryAutoClipOnWatch: (id) => this.tryAutoClipOnWatch(id),
                 resolveVideoFile: (id) => this.watchHistoryService.videoPath(id),
                 getThumbnail: (id) => this.getThumbnail(id),
                 getProgress: (id) => this.getProgress(id),
@@ -539,6 +540,26 @@ export class MobileAccessServiceImpl implements MobileAccessService {
             subtitles,
             subtitleMismatchSuspected: subtitle.mismatchSuspected,
         };
+    }
+
+    /** 观看达标后仅使用电脑端解析的媒体和正式字幕，沿用桌面端开关与去重规则。 */
+    private async tryAutoClipOnWatch(id: string): Promise<boolean> {
+        if (this.settingsStore.get('player.autoClipOnWatch') !== 'true') {
+            return false;
+        }
+        const detail = await this.watchHistoryService.basicDetail(id);
+        if (!detail) {
+            throw new Error(`观看记录不存在：${id}`);
+        }
+        const { subtitlePath } = await this.watchHistoryService.playerSubtitle(id);
+        if (!subtitlePath) {
+            return false;
+        }
+        const { fileHash } = await this.subtitleService.parseSrt(subtitlePath);
+        const result = await this.videoLearningService.tryAutoClipOnWatch(
+            path.join(detail.basePath, detail.fileName), fileHash, subtitlePath,
+        );
+        return result.triggered;
     }
 
     /**
