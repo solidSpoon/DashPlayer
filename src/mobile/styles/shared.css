@@ -338,12 +338,34 @@
 
 .drawer-mark {
     flex: none;
+    width: 96px;
+    height: 96px;
     margin: -10px -6px -10px -4px;
     pointer-events: none;
+    background: url('../../../assets/brand/star/duet.png') center / contain no-repeat;
 }
 
-.drawer-mark img {
-    display: block;
+@media (prefers-reduced-motion: no-preference) {
+    /* 八列四行，每帧停留四十毫秒。两条动画结束后回到右下角的末帧。 */
+    .drawer-mark {
+        background-image: url('../../../assets/brand/star/duet-frames.webp');
+        background-size: 800% 400%;
+        background-position: right bottom;
+    }
+
+    .drawer-layer.open .drawer-mark {
+        animation: duet-column 320ms steps(8) 4, duet-row 1280ms steps(4);
+    }
+}
+
+@keyframes duet-column {
+    from { background-position-x: 0; }
+    to { background-position-x: -768px; }
+}
+
+@keyframes duet-row {
+    from { background-position-y: 0; }
+    to { background-position-y: -384px; }
 }
 
 .drawer-brand-title {

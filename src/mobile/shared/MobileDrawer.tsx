@@ -3,8 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Download, Globe, History, Moon, Server, Shuffle, Sun, X } from 'lucide-react';
 import { type MobileLanguage, readLanguage, saveLanguage, t } from './lib';
 import { applyTheme, readTheme, saveTheme, subscribeTheme } from './theme';
-import motion from '../../../assets/brand/star/duet.webp';
-import mark from '../../../assets/brand/star/duet.png';
 import { getNativeBridge } from './nativeBridge';
 
 /** 侧栏菜单的展开状态与关闭操作。 */
@@ -28,7 +26,6 @@ const NAV_ITEMS = [
 const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
     const navigate = useNavigate();
     const { pathname } = useLocation();
-    const markRef = React.useRef<HTMLImageElement>(null);
     const theme = React.useSyncExternalStore(subscribeTheme, readTheme);
     const [language, setLanguage] = React.useState<MobileLanguage>(() => readLanguage());
 
@@ -39,14 +36,6 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
         }
         return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
     };
-
-    /** 打开菜单与切换主题时重新指定图片地址，让浏览器从第一帧重播同一段动画。 */
-    React.useEffect(() => {
-        const image = markRef.current;
-        if (open && image && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            image.src = motion;
-        }
-    }, [open, theme]);
 
     /** 切换外观，保留用户偏好。 */
     const toggleTheme = (): void => {
@@ -78,10 +67,8 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
             <aside className="drawer-panel">
                 <div className="drawer-top">
                     <div className="drawer-brand">
-                        <picture className="drawer-mark">
-                            <source media="(prefers-reduced-motion: reduce)" srcSet={mark} />
-                            <img ref={markRef} width={96} height={96} alt="" src={mark} draggable={false} />
-                        </picture>
+                        {/* 切换外观时重新挂载帧图，从头播放与打开侧栏相同的动画。 */}
+                        <span key={theme} className="drawer-mark" aria-hidden />
                         <div className="drawer-brand-title">DashPlayer</div>
                         <button type="button" className="drawer-close" aria-label={t('关闭菜单', 'Close menu')} onClick={onClose}>
                             <X size={23} strokeWidth={1.8} aria-hidden />
