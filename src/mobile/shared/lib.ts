@@ -1,3 +1,5 @@
+import { getNativeBridge } from './nativeBridge';
+
 /** 手机页偏好存储键；按浏览器 origin 隔离，换端口后需要重新设置。 */
 export const PREF_KEYS = {
     showEnglish: 'dashplayer.mobile.showEnglish',
@@ -278,9 +280,14 @@ export const tokenizeSubtitle = (text: string): SubtitleToken[] => {
 };
 
 /**
- * 触发一次很短的震动反馈；iOS 不支持时静默跳过。
+ * 安卓应用使用系统轻触反馈，浏览器仅在支持振动时触发短振。
  */
 export const tapFeedback = (): void => {
+    const bridge = getNativeBridge();
+    if (bridge?.tapFeedback) {
+        bridge.tapFeedback();
+        return;
+    }
     if (typeof navigator.vibrate === 'function') {
         try {
             navigator.vibrate(8);

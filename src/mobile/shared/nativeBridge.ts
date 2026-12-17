@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 
 /** Android 远程加载壳可选注入的极简原生桥接口。 */
 interface DashPlayerNativeBridge {
+    /** 使用设备设置允许的系统触觉反馈。 */
+    tapFeedback?: () => void;
     /** 打开原生服务器地址配置页。 */
     openServerConfig?: () => void;
     /** 视频正在播放时允许系统自动进入画中画。 */

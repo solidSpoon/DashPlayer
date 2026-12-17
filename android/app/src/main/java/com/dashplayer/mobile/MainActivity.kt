@@ -26,6 +26,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -818,8 +819,18 @@ class MainActivity : ComponentActivity() {
         ).toInt()
     }
 
-    /** 供手机网页打开配置页并报告视频播放状态。 */
+    /** 为手机网页提供服务器配置、触觉反馈和播放状态同步。 */
     private inner class NativeBridge {
+        /** 仅为当前可见的服务器页面提供轻触反馈，遵守设备触觉设置。 */
+        @JavascriptInterface
+        fun tapFeedback() {
+            mainHandler.post {
+                if (isDestroyed || isFinishing || !webView.hasWindowFocus() || !webView.isShown) return@post
+                if (!webView.url.orEmpty().startsWith("$currentServerUrl/")) return@post
+                webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+
         /** 只接受当前配置服务器的播放页和漫游页发来的播放状态。 */
         @JavascriptInterface
         fun setVideoPlaying(playing: Boolean) {
