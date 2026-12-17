@@ -104,9 +104,10 @@ const BROWSE_SETTLE_MS = 400;
  * 把播放页的播放、字幕、循环和查词逻辑收在一个 hook 里。
  *
  * @param detail 播放详情。
+ * @param incremental 增量字幕缺失的时间段不延续上一句。
  * @returns 视图需要的 ref、状态和操作。
  */
-export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
+export const useWatchPlayer = (detail: MobileWatchDetail, incremental: boolean): WatchPlayerApi => {
     const videoRef = React.useRef<HTMLVideoElement | null>(null);
     const virtuosoRef = React.useRef<VirtuosoHandle | null>(null);
     const scrollerRef = React.useRef<HTMLElement | null>(null);
@@ -128,9 +129,9 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
     const [showTranslation, setShowTranslation] = React.useState(() => loadBoolPref(PREF_KEYS.showTranslation, true));
     const [showFollow, setShowFollow] = React.useState(false);
     const showTranslationRef = React.useRef(showTranslation);
-    const [translations, setTranslations] = React.useState<Record<number, string>>({});
-    const translationsRef = React.useRef<Record<number, string>>({});
-    const attemptedTranslationsRef = React.useRef<Set<number>>(new Set());
+    // 分片按播放位置优先生成，前面补入句子后下标会改变。
+    const [translations, setTranslations] = React.useState(new Map<string, string>());
+    const attemptedTranslationsRef = React.useRef(new Set<string>());
     const translationCoveredUntilRef = React.useRef(-1);
 
     const [repeatOn, setRepeatOn] = React.useState(false);
@@ -343,28 +344,25 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         if (lines.length === 0) {
             return;
         }
-        // 已经有一批翻译排在前面时不逐句追加请求；等播放接近批次末尾再整批补。
-        if (index < translationCoveredUntilRef.current - 5) {
+        // 当前位置已覆盖时继续复用上一批，分片插入新句时允许立即补译。
+        const current = lines[index];
+        if (current && index < translationCoveredUntilRef.current - 5
+            && (current.zh || attemptedTranslationsRef.current.has(current.en))) {
             return;
         }
         const start = Math.max(0, index - 2);
         const end = Math.min(lines.length, start + 20);
-        translationCoveredUntilRef.current = Math.max(translationCoveredUntilRef.current, end);
-        const indexes: number[] = [];
+        translationCoveredUntilRef.current = end;
         const texts: string[] = [];
         for (let i = start; i < end; i += 1) {
             const line = lines[i];
             if (line.zh !== '' || line.en.trim() === '') {
                 continue;
             }
-            if (attemptedTranslationsRef.current.has(i)) {
+            if (attemptedTranslationsRef.current.has(line.en)) {
                 continue;
             }
-            if ((translationsRef.current[i] ?? '') !== '') {
-                continue;
-            }
-            attemptedTranslationsRef.current.add(i);
-            indexes.push(i);
+            attemptedTranslationsRef.current.add(line.en);
             texts.push(line.en);
         }
         if (texts.length === 0) {
@@ -375,12 +373,11 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
                 if (!mountedRef.current) {
                     return;
                 }
-                const next = { ...translationsRef.current };
-                indexes.forEach((lineIndex, position) => {
-                    next[lineIndex] = result[position] ?? '';
+                setTranslations((prev) => {
+                    const next = new Map(prev);
+                    texts.forEach((text, position) => next.set(text, result[position]));
+                    return next;
                 });
-                translationsRef.current = next;
-                setTranslations(next);
             })
             .catch(() => {
                 // 没有配置翻译服务时保持空白，已请求过的行不反复重试。
@@ -439,8 +436,25 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             }
             seekTargetIndexRef.current = null;
         }
-        return tender.getIndexByTime(time);
-    }, [detail.subtitles, tender]);
+        const index = tender.getIndexByTime(time);
+        const line = detail.subtitles[index];
+        // 短暂句间停顿仍保留上一句，跨未识别分片时不显示过期内容。
+        return incremental && line && (time < line.start || time > line.end + 1) ? -1 : index;
+    }, [detail.subtitles, tender, incremental]);
+
+    // 暂停时没有播放进度事件，分片补齐或正式字幕替换后也要对齐当前句。
+    React.useLayoutEffect(() => {
+        const video = videoRef.current;
+        if (!video || !resumeDoneRef.current) {
+            return;
+        }
+        seekTargetIndexRef.current = null;
+        const index = resolveCurrentIndex(video.currentTime);
+        applyIndex(index);
+        if (index >= 0) {
+            requestTranslationWindow(index);
+        }
+    }, [applyIndex, requestTranslationWindow, resolveCurrentIndex]);
 
     /** 处理视频时间更新。 */
     const handleTimeUpdate = React.useCallback((): void => {
@@ -956,9 +970,9 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         };
     }, [saveProgress]);
 
-    const currentLine = currentIndex >= 0 ? detail.subtitles[currentIndex] : detail.subtitles[0] ?? null;
+    const currentLine = currentIndex >= 0 ? detail.subtitles[currentIndex] : incremental ? null : detail.subtitles[0] ?? null;
     const currentTranslation = currentLine
-        ? (currentLine.zh || translations[currentIndex >= 0 ? currentIndex : 0] || '')
+        ? (currentLine.zh || translations.get(currentLine.en) || '')
         : '';
 
     return {

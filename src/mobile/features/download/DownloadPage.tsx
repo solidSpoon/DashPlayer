@@ -12,7 +12,6 @@ import {
     Plus,
     Send,
     Square,
-    Subtitles,
     Trash2,
     XCircle,
 } from 'lucide-react';
@@ -239,18 +238,16 @@ const MediaCardBlock = ({
     card,
     opening,
     onWatch,
-    onTranscribe,
 }: {
     card: MobileDownloadMediaCard;
     opening: boolean;
     onWatch: () => void;
-    onTranscribe: () => void;
 }) => {
     const isReady = card.state === 'ready';
     const meta = [
         card.resolution,
         card.durationText,
-        isReady ? (card.hasSubtitle ? t('已带字幕', 'Subtitled') : t('暂无字幕', 'No subtitles')) : null,
+        isReady && card.hasSubtitle ? t('下载时已带字幕', 'Downloaded with subtitles') : null,
     ].filter(Boolean).join(' · ');
 
     return (
@@ -268,26 +265,15 @@ const MediaCardBlock = ({
                     {card.detail && <div className="dl-card-sub">{card.detail}</div>}
                 </>
             ) : card.hasVideo ? (
-                <div className="dl-media-actions">
-                    <button
-                        type="button"
-                        className="dl-primary-btn"
-                        disabled={opening}
-                        onClick={onWatch}
-                    >
-                        <Play size={15} />
-                        <span>{t('立即观看', 'Watch now')}</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="dl-secondary-btn"
-                        disabled={opening}
-                        onClick={onTranscribe}
-                    >
-                        <Subtitles size={15} />
-                        <span>{t('生成字幕', 'Generate subtitles')}</span>
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    className="dl-primary-btn"
+                    disabled={opening}
+                    onClick={onWatch}
+                >
+                    <Play size={15} />
+                    <span>{t('立即观看', 'Watch now')}</span>
+                </button>
             ) : null}
         </div>
     );
@@ -494,16 +480,16 @@ const DownloadPage = () => {
         }
     };
 
-    const handleOpenVideo = async (itemId: string, startTranscription: boolean): Promise<void> => {
+    /** 打开下载记录，进入播放页后再检查当前实际匹配的字幕。 */
+    const handleOpenVideo = async (itemId: string): Promise<void> => {
         if (!activeSessionId || openingItemId) {
             return;
         }
         setOpeningItemId(itemId);
         try {
             const { watchId } = await mobileApi.openDownloadedVideo(activeSessionId, itemId);
-            const suffix = startTranscription ? '?transcribe=1' : '';
             // 从下载页进入播放页后，返回时固定回到最近播放列表
-            navigate(`/watch/${encodeURIComponent(watchId)}${suffix}`, { replace: true });
+            navigate(`/watch/${encodeURIComponent(watchId)}`, { replace: true });
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -694,8 +680,7 @@ const DownloadPage = () => {
                                         key={item.id}
                                         card={item.card}
                                         opening={openingItemId === item.id}
-                                        onWatch={() => void handleOpenVideo(item.id, false)}
-                                        onTranscribe={() => void handleOpenVideo(item.id, true)}
+                                        onWatch={() => void handleOpenVideo(item.id)}
                                     />
                                 );
                             }

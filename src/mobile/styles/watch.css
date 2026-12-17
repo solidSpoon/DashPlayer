@@ -211,8 +211,34 @@ html[data-page='watch'] .top-guard {
     text-align: center;
 }
 
+.watch-subtitle-prompt {
+    margin: 10px 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-y: auto;
+}
+
+.watch-subtitle-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.watch-transcription {
+    align-self: center;
+    margin-top: 6px;
+}
+
 .watch-slots-card {
     display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
 }

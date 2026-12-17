@@ -378,15 +378,6 @@
     transition: width 0.25s ease;
 }
 
-.dl-media-actions {
-    display: flex;
-    gap: 8px;
-}
-
-.dl-media-actions > button {
-    flex: 1;
-}
-
 .dl-composer {
     display: flex;
     align-items: center;
