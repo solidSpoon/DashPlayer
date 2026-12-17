@@ -45,12 +45,12 @@ try {
         }
         const output = join(temp, mode + '.webp');
         // 侧栏用八列四行的静态帧图，由页面控制重播，避免浏览器复用已播完的动图。
-        if (mode === 'duet') {
+        if (mode === 'duet' || mode === 'dock') {
             execFileSync('ffmpeg', [
-                '-v', 'error', '-i', join(temp, 'duet-%d.png'), '-vf', 'tile=8x4',
-                '-frames:v', '1', join(temp, 'sheet.png'),
+                '-v', 'error', '-i', join(temp, mode + '-%d.png'), '-vf', 'tile=8x4',
+                '-frames:v', '1', join(temp, mode + '-sheet.png'),
             ]);
-            execFileSync('cwebp', ['-lossless', join(temp, 'sheet.png'), '-o', output]);
+            execFileSync('cwebp', ['-lossless', join(temp, mode + '-sheet.png'), '-o', output]);
             return output;
         }
         const blink = mode === 'blink';
@@ -65,6 +65,7 @@ try {
         'refresh.webp': await render('refresh', 33, 448),
         'mastered.webp': await render('mastered', 30),
     };
+    files['dock-frames.webp'] = await render('dock', 32, 240);
     files['duet-frames.webp'] = await render('duet', 32, 240);
     files['duet.png'] = join(temp, 'duet-31.png');
     const installer = await render('install', 56, 360);

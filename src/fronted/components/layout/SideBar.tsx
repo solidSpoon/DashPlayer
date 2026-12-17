@@ -1,10 +1,8 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import React, { cloneElement, type ReactElement } from 'react';
 import { cn } from '@/fronted/lib/utils';
-import logoLight from '../../../../assets/logo-light.png';
-import logoDark from '../../../../assets/logo-dark.png';
+import './SideBar.css';
 import useFile from '@/fronted/features/file-browser/fileStore';
-import useSetting from '@/fronted/features/settings/settingsStore';
 import { AudioLines, BookOpen, Captions, Download, Rotate3D, Settings, Star, Video } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
@@ -12,12 +10,13 @@ export interface SideBarProps {
     compact?: boolean;
 }
 
+/** 展示桌面导航，紧凑模式只显示图标。点击品牌按钮可切换星星位置，不改变当前页面。 */
 const SideBar = ({ compact }: SideBarProps) => {
     const { t } = useI18nTranslation('nav');
     const navigate = useNavigate();
     const location = useLocation();
     const videoId = useFile((s) => s.videoId);
-    const theme = useSetting((s) => s.values.get('appearance.theme'));
+    const [joined, setJoined] = React.useState(false);
     const item = (
         text: string,
         path: string,
@@ -66,13 +65,15 @@ const SideBar = ({ compact }: SideBarProps) => {
                     'flex-1 flex items-center justify-center min-h-fit py-10'
                 )}
             >
-                <img
+                <button
+                    type="button"
                     className={cn(
-                        'w-24 h-24 user-drag-none',
-                        compact && 'w-14 h-14'
+                        'sidebar-duet no-drag cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-yellow-500',
+                        compact ? 'size-14' : 'size-24'
                     )}
-                    src={theme === 'dark' ? logoDark : logoLight}
-                    alt=""
+                    aria-label={t('joinStar')}
+                    aria-pressed={joined}
+                    onClick={() => setJoined(!joined)}
                 />
             </div>
             <div className={cn('basis-3/4 flex flex-col p-3 gap-1')}>

@@ -229,12 +229,17 @@ const fill = glyph?.getAttribute('fill');
 if (!outline || !fill) throw new Error('应用图标缺少字母轮廓或填色');
 const letter = new Path2D(outline);
 
-/** 按画布边长等比绘制原标识，围绕底部轻摆，外沿留一圈细亮边适应深色背景。 */
-function drawLetter(ctx, size, u) {
+/** 按画布边长绘制原标识。桌面合体时字母逐渐居中放大，落地后恢复原图标比例。 */
+function drawLetter(ctx, size, u, docking) {
     ctx.save();
+    const progress = docking ? T.MathUtils.smoothstep(u, .17, .79) : 0;
+    const scale = 1 + .4 * progress;
     ctx.scale(size / 1200, size / 1200);
-    ctx.translate(415, 945);
-    ctx.rotate(-.105 * bump(u, .61, .08) + .055 * bump(u, .76, .09));
+    ctx.translate(415 + 185 * progress, 945 + 166 * progress);
+    ctx.rotate(docking
+        ? .065 * bump(u, .36, .12) - .075 * bump(u, .76, .075)
+        : -.105 * bump(u, .61, .08) + .055 * bump(u, .76, .09));
+    ctx.scale(scale, scale);
     ctx.translate(-512, -877);
     ctx.lineJoin = 'round';
     ctx.lineWidth = 36;
@@ -282,13 +287,32 @@ function drawSticker(ctx, size) {
     ctx.drawImage(edge, 0, 0);
 }
 
+/** 桌面搭档在并肩站立和图标中心之间跳跃，起落两端均有蓄力挤压，便于反向播放。 */
+function dock(u) {
+    const flight = T.MathUtils.clamp((u - .17) / .56, 0, 1);
+    const lift = 4 * flight * (1 - flight);
+    const squash = .14 * bump(u, .15, .055) + .17 * bump(u, .76, .055) - .05 * lift;
+    const scale = .61 - .14 * flight + .055 * lift;
+    group.scale.set(scale * (1 + .6 * squash), scale * (1 - squash), scale);
+    group.position.set(
+        .715 - 1.205 * flight,
+        -.37 - .055 * flight + .99 * lift - .42 * squash + .06 * bump(u, .87, .06),
+        .09 + .36 * lift,
+    );
+    group.rotation.set(.02 - .17 * lift, -.19 * (1 - flight) - .3 * lift, .12 * (1 - flight) + .38 * lift);
+}
+
 /** 从高清画布缩采样，返回透明的单帧图片，边长按输出像素指定。 */
 window.renderStar = function renderStar(mode, progress, size) {
     const installer = mode === 'install';
+    const docking = mode === 'dock';
     const paired = installer || mode === 'duet';
     // 安装循环在碰肩后留出短暂停顿，闭眼微笑后再轻眨一次。
     const u = installer ? Math.min(1, progress / 0.78) : progress;
-    if (paired) {
+    if (docking) {
+        pose(u > .62 && u < .87 ? 'smile' : 'idle', u);
+        dock(u);
+    } else if (paired) {
         if (installer && progress > 0.78) {
             pose('blink', (progress - 0.78) / 0.22);
         } else {
@@ -304,7 +328,7 @@ window.renderStar = function renderStar(mode, progress, size) {
     frame.width = frame.height = size;
     const ctx = frame.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
-    if (paired) drawLetter(ctx, size, u);
+    if (paired || docking) drawLetter(ctx, size, u, docking);
     if (installer) drawSticker(ctx, size);
     ctx.drawImage(canvas, 0, 0, size, size);
     return frame.toDataURL('image/png').split(',')[1];
