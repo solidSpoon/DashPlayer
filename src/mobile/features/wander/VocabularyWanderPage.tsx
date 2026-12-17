@@ -1,4 +1,5 @@
 import React from 'react';
+import useSWRImmutable from 'swr/immutable';
 import { flushSync } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import {
@@ -177,6 +178,36 @@ const renderHighlightedEn = (text: string, highlightForms: Set<string>): React.R
     });
 };
 
+/** 只为缺少原译的中心句补译。按原文共享请求，切换预览和正片时沿用同一结果。 */
+const WanderTranslation = ({ line, onError }: {
+    line: MobileVocabularyClipLine;
+    onError?: (error: Error) => void;
+}) => {
+    const original = line.zh.trim();
+    const text = line.en.trim();
+    const { data, error, isLoading } = useSWRImmutable(
+        !original && text ? ['wander-translation', text] : null,
+        async ([, sentence]) => {
+            const [translated] = await mobileApi.translateTexts([sentence]);
+            if (typeof translated !== 'string') {
+                throw new Error(t('未收到当前句的翻译结果', 'Missing sentence translation'));
+            }
+            return translated.trim() === sentence ? '' : translated.trim();
+        },
+        { shouldRetryOnError: false },
+    );
+    React.useEffect(() => {
+        if (error && onError) {
+            onError(error);
+        }
+    }, [error, onError]);
+    const translation = original || data;
+    if (!translation && !isLoading) {
+        return null;
+    }
+    return <div className="wander-feed-zh" aria-busy={isLoading}>{translation}</div>;
+};
+
 /**
  * 渲染上下相邻屏的轻量预览卡（仅包含随卡片滚动的视频封面与左下字幕，顶栏/右侧栏/进度条固定在视口外层）。
  */
@@ -184,13 +215,11 @@ const WanderNeighborCard = React.memo(({
     preview,
     slot,
     mode,
-    highlightNormal,
     singleLoop,
 }: {
     preview: WanderCardPreview | null;
     slot: 'prev' | 'next';
     mode: ListeningMode;
-    highlightNormal: boolean;
     singleLoop: boolean;
 }) => {
     const blind = mode === 'audio';
@@ -237,9 +266,7 @@ const WanderNeighborCard = React.memo(({
                                 <div className="wander-feed-en">
                                     {renderHighlightedEn(mainLine.en, highlightForms)}
                                 </div>
-                                {highlightNormal && mainLine.zh && (
-                                    <div className="wander-feed-zh">{mainLine.zh}</div>
-                                )}
+                                {mode === 'normal' && <WanderTranslation line={mainLine} />}
                             </div>
                             {lines[mainIdx + 1] && (
                                 <div className="wander-feed-slot">
@@ -277,6 +304,15 @@ const VocabularyWanderPage = () => {
     const { word: routeWord } = useParams<{ word?: string }>();
     const { openDrawer } = useMobileDrawer();
     const { snackbar, show: showSnackbar, dismiss: dismissSnackbar } = useSnackbar(4200);
+
+    const translationWarning = React.useRef<string | null>(null);
+    /** 仅在当前句翻译失败时提醒，同一错误不随连续翻页反复弹出。 */
+    const reportTranslationError = React.useCallback((error: Error) => {
+        if (translationWarning.current !== error.message) {
+            translationWarning.current = error.message;
+            showSnackbar({ message: error.message });
+        }
+    }, [showSnackbar]);
 
     const [allWords, setAllWords] = React.useState<MobileWanderWordItem[]>([]);
     const [detail, setDetail] = React.useState<MobileWordClipsDetail | null>(null);
@@ -1812,7 +1848,6 @@ const VocabularyWanderPage = () => {
                                 preview={prevPreview}
                                 slot="prev"
                                 mode={mode}
-                                highlightNormal={mode === 'normal'}
                                 singleLoop={neighborSingleLoop}
                             />
                         )}
@@ -1964,8 +1999,8 @@ const VocabularyWanderPage = () => {
                                                     {renderHighlightedEn(line.en, highlightForms)}
                                                 </div>
                                             )}
-                                            {isCenter && !hideChinese && line.zh && (
-                                                <div className="wander-feed-zh">{line.zh}</div>
+                                            {isCenter && !hideChinese && (
+                                                <WanderTranslation line={line} onError={reportTranslationError} />
                                             )}
                                         </div>
                                     );
@@ -1980,7 +2015,6 @@ const VocabularyWanderPage = () => {
                             preview={nextPreview}
                             slot="next"
                             mode={mode}
-                            highlightNormal={mode === 'normal'}
                             singleLoop={neighborSingleLoop}
                         />
                     </div>

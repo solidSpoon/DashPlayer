@@ -1023,6 +1023,8 @@
 }
 
 .wander-feed-zh {
+    /* 等待补译时保留一行高度，避免英文随请求完成跳动。 */
+    min-height: 1.4em;
     margin-top: 4px;
     font-size: 13.5px;
     line-height: 1.4;
