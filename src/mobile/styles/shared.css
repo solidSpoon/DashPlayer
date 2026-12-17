@@ -250,12 +250,6 @@
     pointer-events: auto;
 }
 
-.home-sub {
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 2px;
-}
-
 .drawer-layer {
     --drawer-gutter: clamp(20px, 5vw, 52px);
     position: fixed;

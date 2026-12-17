@@ -357,14 +357,7 @@ const RecentPage = () => {
                     >
                         <Menu size={22} strokeWidth={2.1} aria-hidden />
                     </button>
-                    <div>
-                        <h1 className="home-title">{t('最近学习', 'Recently played')}</h1>
-                        {items !== null && items.length > 0 && (
-                            <div className="home-sub">
-                                {t(`${items.length} 条播放记录`, `${items.length} items`)}
-                            </div>
-                        )}
-                    </div>
+                    <h1 className="home-title">{t('最近学习', 'Recently played')}</h1>
                 </div>
             </header>
 
