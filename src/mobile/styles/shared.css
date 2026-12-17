@@ -64,6 +64,14 @@
 /* ---------- 查词面板（悬浮在视频区内的极简轻量卡片） ---------- */
 
 .dict-card {
+    --dict-bg: #1c1f24;
+    --dict-word: #f5f7fa;
+    --dict-secondary: #abb4c2;
+    --dict-text: #dce1e9;
+    --dict-tag-bg: #2b3748;
+    --dict-tag-text: #bfd8fa;
+    --dict-edge: rgba(255, 255, 255, 0.12);
+    --dict-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
     position: absolute;
     top: calc(var(--safe-top) + 8px);
     left: 12px;
@@ -77,12 +85,22 @@
     max-width: 680px;
     margin: 0 auto;
     padding: 10px 14px;
-    border-radius: 12px;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-left: 3px solid var(--accent);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    border-radius: 16px;
+    background: var(--dict-bg);
+    border: 1px solid var(--dict-edge);
+    box-shadow: var(--dict-shadow);
     pointer-events: auto;
+}
+
+:root[data-theme='light'] .dict-card {
+    --dict-bg: #ffffff;
+    --dict-word: #172132;
+    --dict-secondary: #606c7d;
+    --dict-text: #303a48;
+    --dict-tag-bg: #edf3fc;
+    --dict-tag-text: #395e93;
+    --dict-edge: rgba(28, 44, 70, 0.08);
+    --dict-shadow: 0 8px 24px rgba(14, 23, 38, 0.14);
 }
 
 .dict-header {
@@ -100,7 +118,7 @@
 }
 
 .dict-word {
-    color: var(--text);
+    color: var(--dict-word);
     font-size: 18px;
     font-weight: 700;
     letter-spacing: -0.01em;
@@ -108,8 +126,8 @@
 }
 
 .dict-phonetic {
-    color: var(--muted);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--dict-secondary);
+    font-family: inherit;
     font-size: 13px;
     font-weight: 500;
 }
@@ -141,14 +159,14 @@
     flex: none;
     width: 22px;
     height: 14px;
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--skeleton);
     animation: dict-pulse 1.2s ease-in-out infinite;
 }
 
 .dict-skeleton-text {
     height: 14px;
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--skeleton);
     animation: dict-pulse 1.2s ease-in-out infinite;
 }
@@ -172,7 +190,7 @@
 
 .dict-state {
     padding: 10px 0 6px;
-    color: var(--muted);
+    color: var(--dict-secondary);
     font-size: 13px;
     text-align: center;
 }
@@ -199,16 +217,16 @@
 .dict-pos-tag {
     flex: none;
     padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    color: var(--accent);
+    border-radius: 6px;
+    background: var(--dict-tag-bg);
+    color: var(--dict-tag-text);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.02em;
 }
 
 .dict-meaning {
-    color: var(--text);
+    color: var(--dict-text);
     font-size: 13px;
 }
 
