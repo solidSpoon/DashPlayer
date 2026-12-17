@@ -228,6 +228,10 @@ const outline = glyph?.getAttribute('d');
 const fill = glyph?.getAttribute('fill');
 if (!outline || !fill) throw new Error('应用图标缺少字母轮廓或填色');
 const letter = new Path2D(outline);
+const starOutline = path.getAttribute('d');
+const starFill = path.getAttribute('fill');
+if (!starOutline || !starFill) throw new Error('应用图标缺少星形轮廓或填色');
+const flatStar = new Path2D(starOutline);
 
 /** 按画布边长绘制原标识。桌面合体时字母逐渐居中放大，落地后恢复原图标比例。 */
 function drawLetter(ctx, size, u, docking) {
@@ -247,6 +251,14 @@ function drawLetter(ctx, size, u, docking) {
     ctx.stroke(letter);
     ctx.fillStyle = fill;
     ctx.fill(letter);
+    // 落地后使用原图标的星形，和字母共用坐标系，保持原始位置和比例。
+    if (docking && u >= .77) {
+        ctx.fillStyle = starFill;
+        ctx.shadowColor = 'rgba(0,0,0,.32)';
+        ctx.shadowOffsetY = size * 10 / 1200 * scale;
+        ctx.shadowBlur = size * 8 / 1200 * scale;
+        ctx.fill(flatStar);
+    }
     ctx.restore();
 }
 
@@ -330,6 +342,8 @@ window.renderStar = function renderStar(mode, progress, size) {
     ctx.imageSmoothingQuality = 'high';
     if (paired || docking) drawLetter(ctx, size, u, docking);
     if (installer) drawSticker(ctx, size);
+    // 玩偶落稳后淡出，反向播放时在起跳前恢复表情。
+    if (docking) ctx.globalAlpha = 1 - T.MathUtils.smoothstep(u, .77, .94);
     ctx.drawImage(canvas, 0, 0, size, size);
     return frame.toDataURL('image/png').split(',')[1];
 };
