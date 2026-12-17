@@ -1,3 +1,4 @@
+import { BrandStar } from '../../shared/BrandStar';
 import React from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -25,7 +26,7 @@ import type {
 import type { PiDownloadChoiceCardInfo } from '@/common/contracts/pi-download';
 import { mobileApi } from '../../shared/api';
 import { useMobileDrawer } from '../../shared/DrawerContext';
-import { t } from '../../shared/lib';
+import { t, tapFeedback } from '../../shared/lib';
 
 type RenderBlock =
     | { key: string; kind: 'item'; item: Exclude<MobileDownloadTimelineItem, { kind: 'tool' }> }
@@ -231,6 +232,15 @@ const ChoiceCardBlock = ({
     );
 };
 
+/** 下载端未上报百分比时使用不定进度，真实零进度保留空轨道。 */
+const DownloadProgress = ({ percent }: { percent?: number | null }) => (
+    <div className="dl-progress-track" role="progressbar" aria-label={t('下载进度', 'Download progress')} aria-valuenow={percent ?? undefined}>
+        {percent == null
+            ? <div className="dl-progress-fill pending" />
+            : <div className="dl-progress-fill" style={{ width: `${percent}%` }} />}
+    </div>
+);
+
 /**
  * 媒体下载进度 / 完成卡片。
  */
@@ -256,12 +266,7 @@ const MediaCardBlock = ({
             {meta && <div className="dl-card-sub">{meta}</div>}
             {!isReady ? (
                 <>
-                    <div className="dl-progress-track">
-                        <div
-                            className="dl-progress-fill"
-                            style={{ width: `${Math.min(100, Math.max(4, card.percent ?? 15))}%` }}
-                        />
-                    </div>
+                    <DownloadProgress percent={card.percent} />
                     {card.detail && <div className="dl-card-sub">{card.detail}</div>}
                 </>
             ) : card.hasVideo ? (
@@ -360,13 +365,34 @@ const DownloadPage = () => {
         return () => window.clearInterval(timer);
     }, [activeSessionId, isRunning, loadSession]);
 
+    // 仅在任务列表有活动下载时更新进度，页面切换或删除后丢弃旧响应。
+    React.useEffect(() => {
+        if (activeSessionId || !sessions.some(({ status }) => status === 'starting' || status === 'running')) {
+            return;
+        }
+        let cancelled = false;
+        const timer = window.setTimeout(async () => {
+            try {
+                const list = await mobileApi.listDownloadSessions();
+                if (!cancelled) setSessions(list);
+            } catch (err: unknown) {
+                if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+            }
+        }, 1800);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [activeSessionId, sessions]);
+
     const renderBlocks = React.useMemo(
         () => (activeDetail ? buildRenderBlocks(activeDetail.items, isRunning) : []),
         [activeDetail, isRunning],
     );
 
     React.useEffect(() => {
-        listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        listEndRef.current?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth' });
     }, [renderBlocks.length]);
 
     /** 手动输入和安卓分享共用同一个下载入口，失败时保留原链接供重试。 */
@@ -467,9 +493,19 @@ const DownloadPage = () => {
         }
     };
 
-    const handleDeleteSession = async (sessionId: string): Promise<void> => {
+    /** 删除成功后收拢目标行，失败保留原任务供重试。 */
+    const handleDeleteSession = async (sessionId: string, row: HTMLElement): Promise<void> => {
         try {
             await mobileApi.deleteDownloadSession(sessionId);
+            tapFeedback();
+            if (row.isConnected && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                const collapse = row.animate([
+                    { height: `${row.offsetHeight}px`, opacity: 1 },
+                    { height: '0px', paddingBlock: '0px', marginBottom: '-8px', opacity: 0 },
+                ], { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'forwards' });
+                await collapse.finished.catch(() => undefined);
+            }
+            setSessions((current) => current.filter((item) => item.sessionId !== sessionId));
             if (activeSessionId === sessionId) {
                 setActiveSessionId(null);
                 setActiveDetail(null);
@@ -501,7 +537,7 @@ const DownloadPage = () => {
 
     return (
         <div className="view dl-view">
-            <header className="dl-head">
+            <header className={activeSessionId ? 'dl-head detail' : 'dl-head'}>
                 {activeSessionId ? (
                     <button
                         type="button"
@@ -550,7 +586,7 @@ const DownloadPage = () => {
                 )}
             </header>
 
-            {error && <div className="dl-error-bar">{error}</div>}
+            {error && <div className="dl-error-bar"><BrandStar pose="error" size={36} />{error}</div>}
 
             {loading ? (
                 <div className="state">
@@ -583,11 +619,24 @@ const DownloadPage = () => {
                         </button>
                     </form>
 
+                    {!error && aiReady && sessions.length === 0 && (
+                        <div className="state">
+                            <BrandStar pose="blink" />
+                            <div className="state-text">{t('还没有下载任务', 'No downloads yet')}</div>
+                        </div>
+                    )}
                     {sessions.length > 0 && (
                         <div className="dl-sessions">
                             <div className="dl-section-label">{t('最近下载任务', 'Recent downloads')}</div>
                             {sessions.map((session) => (
                                 <div key={session.sessionId} className="dl-session-row">
+                                    <span className="dl-status-icon" aria-hidden>
+                                        {session.status === 'error' || session.progress?.phase === 'error'
+                                            ? <XCircle size={19} className="dl-err-icon" />
+                                            : session.progress?.phase === 'completed'
+                                                ? <CheckCircle2 size={19} className="dl-ok-icon" />
+                                                : <Download size={18} />}
+                                    </span>
                                     <button
                                         type="button"
                                         className="dl-session-main"
@@ -600,12 +649,15 @@ const DownloadPage = () => {
                                                 ? ` · ${Math.round(session.progress.percent)}%`
                                                 : ''}
                                         </div>
+                                        {(session.status === 'running' || session.status === 'starting') && (
+                                            <DownloadProgress percent={session.progress?.percent} />
+                                        )}
                                     </button>
                                     <button
                                         type="button"
                                         className="dl-del-btn"
                                         aria-label={t('删除会话', 'Delete session')}
-                                        onClick={() => void handleDeleteSession(session.sessionId)}
+                                        onClick={(event) => void handleDeleteSession(session.sessionId, event.currentTarget.parentElement!)}
                                     >
                                         <Trash2 size={16} />
                                     </button>

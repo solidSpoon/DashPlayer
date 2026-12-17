@@ -1,3 +1,4 @@
+import { MobileTopBar } from '../../shared/PageShell';
 import React from 'react';
 import useSWRImmutable from 'swr/immutable';
 import { flushSync } from 'react-dom';
@@ -311,7 +312,7 @@ const VocabularyWanderPage = () => {
     const reportTranslationError = React.useCallback((error: Error) => {
         if (translationWarning.current !== error.message) {
             translationWarning.current = error.message;
-            showSnackbar({ message: error.message });
+            showSnackbar({ pose: 'error', message: error.message });
         }
     }, [showSnackbar]);
 
@@ -503,7 +504,7 @@ const VocabularyWanderPage = () => {
             return;
         }
         if (transitionDurationMs !== null && transitionDurationMs > 0) {
-            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.22, 0.55, 0.32, 1)`;
+            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.20, 0.68, 0.28, 1)`;
             track.style.willChange = 'transform';
         } else {
             track.style.transition = 'none';
@@ -1041,7 +1042,9 @@ const VocabularyWanderPage = () => {
         const remainingRatio = Math.min(1, remainingPx / Math.max(1, viewportH));
         // 剩余距离越短、沿翻页方向甩动越快，松手后越快落位。
         const forwardSpeed = Math.max(0, direction === 'next' ? -flickVelocityPxPerMs : flickVelocityPxPerMs);
-        const durationMs = Math.round(220 + remainingRatio * (220 - Math.min(110, forwardSpeed * 65)));
+        const durationMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : Math.round(175 + remainingRatio * (200 - Math.min(110, forwardSpeed * 65)));
 
         pagingRef.current = true;
         setPagingDirection(direction);
@@ -1103,6 +1106,10 @@ const VocabularyWanderPage = () => {
             }
         };
 
+        if (durationMs === 0) {
+            finalize();
+            return;
+        }
         finalizePageTransitionRef.current = finalize;
         if (track) {
             track.addEventListener('transitionend', handleTransitionEnd);
@@ -1264,7 +1271,9 @@ const VocabularyWanderPage = () => {
         }
 
         // 未达翻页阈值，按偏移比例舒缓回弹到原位，回弹结束后清理合成层属性。
-        const bounceMs = Math.round(190 + Math.min(60, Math.abs(s.deltaY) / viewportH * 360));
+        const bounceMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : Math.round(190 + Math.min(60, Math.abs(s.deltaY) / viewportH * 360));
         applyTrackStyle(0, bounceMs);
         bounceTimerRef.current = window.setTimeout(() => {
             bounceTimerRef.current = null;
@@ -1730,12 +1739,13 @@ const VocabularyWanderPage = () => {
             });
             await loadWordDetail(targetWord, prevClipIdx, false);
         } catch (err: unknown) {
-            showSnackbar({ message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
+            showSnackbar({ pose: 'error', message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
         } finally {
             setMarkingMastered(false);
         }
     };
 
+    /** 确认标记成功后切换到下一词，保留原片段位置用于撤销。 */
     const markCurrentWordMastered = async (): Promise<void> => {
         if (!detail || busy) {
             return;
@@ -1764,7 +1774,9 @@ const VocabularyWanderPage = () => {
                 setDetail(null);
             }
 
+            tapFeedback();
             showSnackbar({
+                pose: 'mastered',
                 message: t(`已标记「${targetWord}」为已熟悉`, `Marked "${targetWord}" as mastered`),
                 actionLabel: t('撤销', 'Undo'),
                 onAction: () => {
@@ -1772,7 +1784,7 @@ const VocabularyWanderPage = () => {
                 },
             });
         } catch (err: unknown) {
-            showSnackbar({ message: err instanceof Error ? err.message : t('标记已熟悉失败', 'Failed to mark mastered') });
+            showSnackbar({ pose: 'error', message: err instanceof Error ? err.message : t('标记已熟悉失败', 'Failed to mark mastered') });
         } finally {
             setMarkingMastered(false);
         }
@@ -1812,10 +1824,12 @@ const VocabularyWanderPage = () => {
 
     return (
         <div className="view wander-view wander-tiktok">
+            {!detail && <MobileTopBar title={t('词汇漫游', 'Wander')} />}
             {loading && !detail ? (
                 <PageState loading />
             ) : error && !detail ? (
                 <PageState
+                    pose="error"
                     title={t('加载失败', 'Failed to load')}
                     description={error}
                     action={(
@@ -1826,6 +1840,7 @@ const VocabularyWanderPage = () => {
                 />
             ) : allWords.length === 0 && !detail ? (
                 <PageState
+                    pose={sessionStats.masteredCount > 0 ? 'smile' : 'blink'}
                     title={t('暂无待学习的漫游词汇', 'No clips to wander')}
                     description={t(
                         '可在桌面端词汇工坊为生词生成视频片段，即可在这里随机刷词。',

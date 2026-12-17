@@ -511,7 +511,7 @@
     position: relative;
     z-index: 1;
     width: 100%;
-    max-width: 360px;
+    max-width: 410px;
     max-height: 82vh;
     display: flex;
     flex-direction: column;
@@ -649,7 +649,9 @@
 }
 
 .wander-modal-btn.accent {
-    color: var(--accent);
+    background: var(--brand);
+    color: var(--brand-ink);
+    padding-inline: 16px;
 }
 
 .wander-modal-btn:disabled {
@@ -693,7 +695,7 @@
 /* ---------- 抖音式全屏沉浸刷词舞台 ---------- */
 
 .wander-tiktok {
-    --wander-bottom: clamp(40px, 6dvh, 60px);
+    --wander-bottom: clamp(44px, 6.8dvh, 76px);
     background: #000000;
     color: #ffffff;
     overflow: hidden;
@@ -863,17 +865,17 @@
 }
 
 .wander-mode-trigger.on-dark.active {
-    color: #f5c518;
+    color: var(--brand);
 }
 
 .wander-tiktok .wander-topbar-word {
-    color: #f5c518;
+    color: var(--brand);
     font-size: 21px;
     text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
 }
 
 .wander-tiktok .wander-speak-btn {
-    color: #f5c518;
+    color: var(--brand);
 }
 
 /* 右侧抖音风竖排悬浮操作栏 */
@@ -922,7 +924,7 @@
 }
 
 .wander-rail-circle.accent {
-    background: #f5c518;
+    background: var(--brand);
     border-color: transparent;
     color: #141103;
 }
@@ -934,7 +936,7 @@
 .wander-rail-btn.active .wander-rail-circle {
     background: rgba(245, 197, 24, 0.24);
     border-color: rgba(245, 197, 24, 0.65);
-    color: #f5c518;
+    color: var(--brand);
 }
 
 .wander-rail-label {
@@ -946,14 +948,14 @@
 }
 
 .wander-rail-btn.active .wander-rail-label {
-    color: #f5c518;
+    color: var(--brand);
 }
 
 /* 左下悬浮文案与字幕区 */
 .wander-feed-overlay {
     position: absolute;
-    left: calc(14px + var(--safe-left));
-    right: calc(68px + var(--safe-right));
+    left: calc(var(--gutter) + var(--safe-left));
+    right: calc(72px + var(--safe-right));
     bottom: calc(var(--wander-bottom) + var(--safe-bottom));
     z-index: 9;
     display: flex;
@@ -969,7 +971,7 @@
 
 .wander-tiktok .wander-summary-bar.blind,
 .wander-tiktok .wander-reveal-link {
-    color: #f5c518;
+    color: var(--brand);
 }
 
 .wander-feed-blind-sub {
@@ -1016,7 +1018,7 @@
 }
 
 .wander-feed-slot.center .wander-feed-en {
-    font-size: 17.5px;
+    font-size: clamp(17px, 2.8vw, 21px);
     font-weight: 600;
     line-height: 1.42;
     display: block;
@@ -1032,9 +1034,9 @@
 .wander-feed-zh {
     /* 等待补译时保留一行高度，避免英文随请求完成跳动。 */
     min-height: 1.4em;
-    margin-top: 4px;
-    font-size: 13.5px;
-    line-height: 1.4;
+    margin-top: 5px;
+    font-size: clamp(14px, 2.3vw, 16px);
+    line-height: 1.45;
     color: rgba(255, 255, 255, 0.8);
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
@@ -1049,7 +1051,7 @@
     border-radius: 999px;
     background: rgba(20, 20, 20, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #f5c518;
+    color: var(--brand);
     font-size: 12px;
     font-weight: 600;
     pointer-events: none;
@@ -1065,4 +1067,33 @@
     .wander-tiktok .wander-play-overlay {
         top: 50%;
     }
+}
+
+.wander-tiktok > .mobile-topbar,
+.wander-tiktok > .state {
+    background: var(--bg);
+    color: var(--text);
+}
+
+.wander-tiktok .mobile-snackbar {
+    top: calc(64px + var(--safe-top));
+    bottom: auto;
+}
+
+@media (max-height: 535px) {
+    .wander-rail {
+        display: grid;
+        grid-template-columns: repeat(2, 48px);
+        gap: 10px 6px;
+    }
+    .wander-feed-overlay { right: calc(120px + var(--safe-right)); }
+    .wander-rail-circle { width: 36px; height: 36px; }
+    .wander-rail-label { font-size: 10px; }
+}
+
+@media (max-height: 460px) {
+    .wander-tiktok { --wander-bottom: 14px; }
+    .wander-feed-overlay { gap: 4px; }
+    .wander-feed-slots { gap: 2px; }
+    .wander-feed-slot.center .wander-feed-en { font-size: 16px; }
 }

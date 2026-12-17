@@ -1,3 +1,5 @@
+import { BrandStar } from '../../shared/BrandStar';
+import { Snackbar, useSnackbar } from '../../shared/Snackbar';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -13,21 +15,11 @@ import {
 import type { MobileVocabularyWordItem } from '@/common/contracts/mobile-web';
 import { mobileApi } from '../../shared/api';
 import DictionaryBar from '../../shared/DictionaryBar';
-import { t } from '../../shared/lib';
+import { t, tapFeedback } from '../../shared/lib';
 import { MobileTopBar } from '../../shared/PageShell';
 import type { DictionaryState } from '../watch/useWatchPlayer';
 
 type VocabTab = 'learning' | 'mastered';
-
-/** 词汇表撤销提示条状态。 */
-interface VocabToastState {
-    /** 提示文案。 */
-    message: string;
-    /** 可撤销的单词。 */
-    undoWord?: string;
-    /** 撤销后应恢复的目标掌握状态。 */
-    revertMastered?: boolean;
-}
 
 /**
  * 手机网页版词汇表页，布局与交互对齐 Android 端 `VocabularyListScreen`：
@@ -47,24 +39,12 @@ const VocabularyListPage = () => {
     const [onlyWithClips, setOnlyWithClips] = React.useState(false);
     const [confirmMasteredWord, setConfirmMasteredWord] = React.useState<string | null>(null);
     const [submittingWord, setSubmittingWord] = React.useState<string | null>(null);
-    const [toast, setToast] = React.useState<VocabToastState | null>(null);
+    const { snackbar, show: showToast, dismiss } = useSnackbar();
     const [dict, setDict] = React.useState<DictionaryState | null>(null);
 
     const confirmTimerRef = React.useRef<number | null>(null);
-    const toastTimerRef = React.useRef<number | null>(null);
     const dictRef = React.useRef<HTMLDivElement>(null);
     const dictSeqRef = React.useRef(0);
-
-    const showToast = React.useCallback((next: VocabToastState) => {
-        setToast(next);
-        if (toastTimerRef.current !== null) {
-            window.clearTimeout(toastTimerRef.current);
-        }
-        toastTimerRef.current = window.setTimeout(() => {
-            setToast(null);
-            toastTimerRef.current = null;
-        }, 4200);
-    }, []);
 
     const loadWords = React.useCallback(async (): Promise<void> => {
         setLoading(true);
@@ -105,9 +85,6 @@ const VocabularyListPage = () => {
         return () => {
             if (confirmTimerRef.current !== null) {
                 window.clearTimeout(confirmTimerRef.current);
-            }
-            if (toastTimerRef.current !== null) {
-                window.clearTimeout(toastTimerRef.current);
             }
         };
     }, []);
@@ -187,6 +164,7 @@ const VocabularyListPage = () => {
             });
     };
 
+    /** 更新指定单词的掌握状态，服务端确认后提供一次撤销入口。 */
     const submitWordMastered = async (targetWord: string, nextMastered: boolean): Promise<void> => {
         if (submittingWord) {
             return;
@@ -199,22 +177,24 @@ const VocabularyListPage = () => {
                     ? { ...w, mastered: updated.mastered }
                     : w
             )));
+            tapFeedback();
             showToast({
-                message: nextMastered
+                pose: updated.mastered ? 'mastered' : undefined,
+                message: updated.mastered
                     ? t(`已将「${targetWord}」移入已掌握`, `Moved "${targetWord}" to mastered`)
                     : t(`已将「${targetWord}」恢复到学习中`, `Restored "${targetWord}" to learning`),
-                undoWord: targetWord,
-                revertMastered: !nextMastered,
+                actionLabel: t('撤销', 'Undo'),
+                onAction: () => void handleUndo(targetWord, !updated.mastered),
             });
         } catch (err: unknown) {
-            showToast({ message: err instanceof Error ? err.message : t('更新状态失败', 'Failed to update') });
+            showToast({ pose: 'error', message: err instanceof Error ? err.message : t('更新状态失败', 'Failed to update') });
         } finally {
             setSubmittingWord(null);
         }
     };
 
+    /** 将指定单词恢复到变更前的掌握状态。 */
     const handleUndo = async (targetWord: string, revertMastered: boolean): Promise<void> => {
-        setToast(null);
         try {
             const reverted = await mobileApi.setWordMastered(targetWord, revertMastered);
             setWords((prev) => prev.map((w) => (
@@ -223,7 +203,7 @@ const VocabularyListPage = () => {
                     : w
             )));
         } catch (err: unknown) {
-            showToast({ message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
+            showToast({ pose: 'error', message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
         }
     };
 
@@ -342,6 +322,7 @@ const VocabularyListPage = () => {
                 </div>
             ) : visibleWords.length === 0 ? (
                 <div className="state">
+                    <BrandStar pose={error ? 'error' : 'blink'} />
                     <div className="state-title">
                         {query.trim()
                             ? t('没有匹配的单词', 'No matching words')
@@ -414,20 +395,7 @@ const VocabularyListPage = () => {
                 </div>
             )}
 
-            {toast && (
-                <div className="mobile-snackbar" role="status">
-                    <span>{toast.message}</span>
-                    {toast.undoWord && toast.revertMastered !== undefined && (
-                        <button
-                            type="button"
-                            className="mobile-snackbar-action"
-                            onClick={() => void handleUndo(toast.undoWord!, toast.revertMastered!)}
-                        >
-                            {t('撤销', 'Undo')}
-                        </button>
-                    )}
-                </div>
-            )}
+            <Snackbar state={snackbar} onDismiss={dismiss} />
 
             <DictionaryBar ref={dictRef} dict={dict} />
         </div>
