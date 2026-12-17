@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
     ArrowLeft,
     CheckCircle2,
@@ -298,6 +298,8 @@ const MediaCardBlock = ({
  */
 const DownloadPage = () => {
     const navigate = useNavigate();
+    const [params, setParams] = useSearchParams();
+    const sharedUrl = params.get('url')?.trim();
     const [context, setContext] = React.useState<MobileDownloadContext | null>(null);
     const [sessions, setSessions] = React.useState<MobileDownloadSessionSummary[]>([]);
     const [activeSessionId, setActiveSessionId] = React.useState<string | null>(null);
@@ -326,31 +328,6 @@ const DownloadPage = () => {
         } finally {
             setLoading(false);
         }
-    }, []);
-
-    React.useEffect(() => {
-        document.title = `${t('远程下载', 'Download')} · DashPlayer`;
-        let cancelled = false;
-        Promise.all([
-            mobileApi.getDownloadContext(),
-            mobileApi.listDownloadSessions(),
-        ]).then(([ctx, list]) => {
-            if (cancelled) {
-                return;
-            }
-            setContext(ctx);
-            setSessions(list);
-            setError(null);
-            setLoading(false);
-        }).catch((err: unknown) => {
-            if (!cancelled) {
-                setError(err instanceof Error ? err.message : String(err));
-                setLoading(false);
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
     }, []);
 
     const loadSession = React.useCallback(async (sessionId: string) => {
@@ -406,12 +383,8 @@ const DownloadPage = () => {
         listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [renderBlocks.length]);
 
-    const handleStartDownload = async (event: React.FormEvent): Promise<void> => {
-        event.preventDefault();
-        const cleaned = urlInput.trim();
-        if (!cleaned || submitting) {
-            return;
-        }
+    /** 手动输入和安卓分享共用同一个下载入口，失败时保留原链接供重试。 */
+    const startDownload = React.useCallback(async (cleaned: string): Promise<void> => {
         setSubmitting(true);
         setError(null);
         try {
@@ -424,6 +397,52 @@ const DownloadPage = () => {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
             setSubmitting(false);
+        }
+    }, [refreshOverview]);
+
+    React.useEffect(() => {
+        document.title = `${t('远程下载', 'Download')} · DashPlayer`;
+        if (context && (!sharedUrl || submitting)) {
+            return;
+        }
+        let cancelled = false;
+        Promise.all([
+            mobileApi.getDownloadContext(),
+            mobileApi.listDownloadSessions(),
+        ]).then(([ctx, list]) => {
+            if (cancelled) {
+                return;
+            }
+            setContext(ctx);
+            setSessions(list);
+            setError(null);
+            setLoading(false);
+            if (sharedUrl) {
+                // 安卓分享只消费一次，普通网页链接仅填入输入框。
+                setParams({}, { replace: true });
+                setActiveSessionId(null);
+                setActiveDetail(null);
+                setUrlInput(sharedUrl);
+                if (ctx.aiReady && 'DashPlayerNative' in window && /^https?:\/\/\S+$/i.test(sharedUrl)) {
+                    void startDownload(sharedUrl);
+                }
+            }
+        }).catch((err: unknown) => {
+            if (!cancelled) {
+                setError(err instanceof Error ? err.message : String(err));
+                setLoading(false);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [context, sharedUrl, setParams, startDownload, submitting]);
+
+    /** 提交用户手动输入的下载链接。 */
+    const handleStartDownload = (event: React.FormEvent): void => {
+        event.preventDefault();
+        if (context?.aiReady && urlInput.trim() && !submitting) {
+            void startDownload(urlInput.trim());
         }
     };
 
@@ -492,7 +511,7 @@ const DownloadPage = () => {
         }
     };
 
-    const aiReady = context?.aiReady ?? true;
+    const aiReady = context?.aiReady;
 
     return (
         <div className="view dl-view">
