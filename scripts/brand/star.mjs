@@ -1,0 +1,311 @@
+import * as T from 'three';
+
+import source from '../../assets/icons/icon.svg';
+// 导出页面只构建一次模型，多帧共用同一个画布。
+const canvas = document.createElement('canvas');
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(768, 768, false);
+const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(28, 1, 0.01, 50);
+camera.position.set(0, 0, 6.25);
+const group = new T.Group();
+scene.add(group);
+const icon = new DOMParser().parseFromString(source, 'image/svg+xml');
+const path = icon.getElementById('star');
+if (!path) throw new Error('应用图标缺少星形路径');
+// 原图星形的中心为（368，638），每 101 个图标单位对应一个模型单位。
+const size = path.getTotalLength(),
+    N = 256,
+    points = [],
+    vertices = [],
+    indices = [];
+for (let i = 0; i < N; i++) {
+    const p = path.getPointAtLength((i * size) / N);
+    points.push(new T.Vector2((p.x - 368) / 101, (638 - p.y) / 101));
+}
+/** 沿图标路径添加一圈顶点，按内缩量、缩放比例和深度依次连接正面、倒角、侧壁和背面。 */
+function ring(inset, scale, z) {
+    const start = vertices.length / 3;
+    points.forEach((p, i) => {
+        const t = points[(i + 1) % N]
+            .clone()
+            .sub(points[(i + N - 1) % N])
+            .normalize();
+        const x = (p.x + t.y * inset) * scale,
+            y = (p.y - t.x * inset) * scale;
+        vertices.push(x, y, z + Math.sign(z) * 0.078 * (1 - x * x - y * y));
+        if (start) {
+            const a = start + i,
+                b = start + ((i + 1) % N);
+            indices.push(a - N, a, b, b, b - N, a - N);
+        }
+    });
+}
+for (let j = 0; j < 18; j++) ring(0.24, Math.max(0.0001, j / 18), 0.345);
+for (let j = 0; j <= 24; j++) {
+    const a = (j * Math.PI) / 48;
+    ring(0.24 * (1 - Math.sin(a)), 1, 0.105 + 0.24 * Math.cos(a));
+}
+for (let j = 24; j >= 0; j--) {
+    const a = (j * Math.PI) / 48;
+    ring(0.24 * (1 - Math.sin(a)), 1, -0.105 - 0.24 * Math.cos(a));
+}
+for (let j = 17; j >= 0; j--) ring(0.24, Math.max(0.0001, j / 18), -0.345);
+const geo = new T.BufferGeometry();
+geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+geo.setIndex(indices);
+geo.computeVertexNormals();
+/** 用亮部、主体和暗部三色构造无镜面反射的柔光材质。 */
+function clay(top, mid, low) {
+    return new T.ShaderMaterial({
+        side: T.DoubleSide,
+        uniforms: {
+            hi: { value: new T.Color(top) },
+            base: { value: new T.Color(mid) },
+            lo: { value: new T.Color(low) },
+        },
+        vertexShader: `
+ varying vec3 vN;varying vec3 vP;
+ void main(){vN=normalMatrix*normal;vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader: `uniform vec3 hi,base,lo; varying vec3 vN; varying vec3 vP;
+ void main(){
+ vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.);
+ float d=dot(n,normalize(vec3(-.45,.8,.65)));
+ float k=.72*d+.24*vP.y-.08*vP.x;
+ vec3 c=mix(lo,base,smoothstep(-.64,.40,k));
+ c=mix(c,hi,.68*smoothstep(.38,1.05,k));
+ gl_FragColor=vec4(c,1.);
+ #include <colorspace_fragment>
+ }`,
+    });
+}
+const body = new T.Mesh(geo, clay(0xffe675, 0xffc832, 0xe78b14));
+group.add(body);
+const ink = new T.MeshBasicMaterial({ color: 0x302541 }),
+    white = new T.MeshBasicMaterial({ color: 0xfffdf5 });
+const eyes = [];
+/** 按中心位置和三个半轴长度创建椭球，用于眼睛和笔画端点。 */
+function ball(parent, material, x, y, z, rx, ry, rz) {
+    const mesh = new T.Mesh(new T.SphereGeometry(1, 48, 32), material);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(rx, ry, rz);
+    parent.add(mesh);
+    return mesh;
+}
+/** 用圆头曲线描出眉眼或嘴角，半径使用模型单位。 */
+function stroke(parent, points, r, material) {
+    const path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
+    const m = new T.Mesh(new T.TubeGeometry(path, 24, r, 12, false), material);
+    parent.add(m);
+    for (const p of [points[0], points[points.length - 1]]) ball(parent, material, ...p, r, r, r);
+    return m;
+}
+for (const sign of [-1, 1]) {
+    const e = new T.Group();
+    group.add(e);
+    e.position.set(sign * 0.198, 0.09, 0.402);
+    ball(e, clay(0xfffefa, 0xfffdf8, 0xf5cc8a), 0, 0, 0, 0.172, 0.223, 0.064);
+    const pupil = new T.Group();
+    e.add(pupil);
+    pupil.position.set(-sign * 0.021, 0.014, 0.056);
+    ball(pupil, ink, 0, 0, 0, 0.087, 0.134, 0.032);
+    ball(pupil, white, -0.026, 0.068, 0.029, 0.026, 0.029, 0.008);
+    const brow = new T.Group();
+    group.add(brow);
+    brow.position.set(sign * 0.2, 0.377, 0.407);
+    brow.rotation.z = -sign * 0.14;
+    stroke(
+        brow,
+        [
+            [-0.067, 0, 0],
+            [0, 0.02, 0],
+            [0.067, 0, 0],
+        ],
+        0.019,
+        ink,
+    );
+    const happy = new T.Group();
+    group.add(happy);
+    happy.position.set(sign * 0.202, 0.08, 0.431);
+    stroke(
+        happy,
+        [
+            [-0.095, -0.019, 0],
+            [0, 0.042, 0],
+            [0.095, -0.019, 0],
+        ],
+        0.027,
+        ink,
+    );
+    eyes.push({ e, pupil, brow, happy, sign });
+}
+const mouth = new T.Group();
+group.add(mouth);
+mouth.position.set(0, -0.169, 0.435);
+stroke(
+    mouth,
+    [
+        [-0.075, 0.014, 0],
+        [-0.032, -0.018, 0.002],
+        [0.019, -0.022, 0.002],
+        [0.08, 0.024, 0],
+    ],
+    0.018,
+    ink,
+);
+const grin = new T.Group();
+group.add(grin);
+grin.position.set(0, -0.149, 0.435);
+const smileShape = new T.Shape();
+smileShape.moveTo(-0.112, 0.01);
+smileShape.quadraticCurveTo(0, 0.002, 0.112, 0.01);
+smileShape.bezierCurveTo(0.098, -0.132, -0.098, -0.132, -0.112, 0.01);
+grin.add(new T.Mesh(new T.ShapeGeometry(smileShape), ink));
+const tongue = new T.Shape();
+tongue.moveTo(-0.068, -0.065);
+tongue.quadraticCurveTo(0, -0.025, 0.068, -0.065);
+tongue.quadraticCurveTo(0, -0.126, -0.068, -0.065);
+const tongueMesh = new T.Mesh(new T.ShapeGeometry(tongue), new T.MeshBasicMaterial({ color: 0xf58068 }));
+tongueMesh.position.z = 0.003;
+grin.add(tongueMesh);
+/** 计算动作在归一化时刻的权重，中心决定峰值时刻，宽度决定收放速度。 */
+function bump(u, c, w) {
+    return Math.exp(-(((u - c) / w) ** 2));
+}
+
+/** 按动作和归一化进度定位姿势，逐帧导出与设备实际刷新率无关。 */
+function pose(mode, u) {
+    const refresh = mode === 'refresh',
+        mastered = mode === 'mastered';
+    const moving = refresh || mastered;
+    const squash = moving
+        ? mastered
+            ? 0.16 * bump(u, 0.155, 0.08) + 0.14 * bump(u, 0.635, 0.052) - 0.065 * bump(u, 0.34, 0.105)
+            : 0.095 * bump(u, 0.25, 0.13) + 0.065 * bump(u, 0.72, 0.07)
+        : 0;
+    const jump = moving
+        ? mastered
+            ? 0.31 * Math.max(0, 1 - ((u - 0.413) / 0.206) ** 2)
+            : 0.095 * bump(u, 0.52, 0.115)
+        : 0;
+    const look = refresh ? bump(u, 0.23, 0.145) - 0.61 * bump(u, 0.56, 0.14) : 0;
+    const smile = mode === 'smile' || (mastered && u > 0.23 && u < 0.72);
+    const blink =
+        mode === 'blink'
+            ? bump(u, 0.5, 0.21)
+            : moving
+              ? Math.max(bump(u, 0.155, 0.036), bump(u, 0.76, 0.04))
+              : 0;
+    group.rotation.set(
+        0.024 + 0.18 * look,
+        -0.17 + (moving ? (mastered ? 0.28 * bump(u, 0.45, 0.18) : 0.32 * bump(u, 0.48, 0.16)) : 0),
+        0.048 +
+            (moving
+                ? mastered
+                    ? -0.18 * bump(u, 0.41, 0.145) + 0.05 * bump(u, 0.68, 0.08)
+                    : 0.125 * look
+                : 0),
+    );
+    group.position.y = 0.01 + jump - 0.86 * squash;
+    group.scale.set(1 + 0.53 * squash, 1 - squash, 1 + 0.18 * squash);
+    eyes.forEach(({ e, pupil, brow, happy, sign }) => {
+        e.visible = !smile && blink < 0.72;
+        happy.visible = !e.visible;
+        e.scale.y = Math.max(0.045, 1 - blink);
+        pupil.position.x = -sign * 0.027 + 0.016;
+        pupil.position.y = 0.004 - 0.058 * look;
+        brow.position.y =
+            0.36 + (sign === 1 ? 0.024 : 0) - 0.024 * look - 0.079 * Number(smile) - 0.036 * blink;
+        brow.rotation.z = -sign * (0.11 + look * 0.24) + 0.08;
+    });
+    mouth.visible = !smile;
+    grin.visible = smile;
+}
+
+// 字母直接读取主图标路径和填色，避免重新建模改变笔画和比例。
+const glyph = icon.getElementById('glyph');
+const outline = glyph?.getAttribute('d');
+const fill = glyph?.getAttribute('fill');
+if (!outline || !fill) throw new Error('应用图标缺少字母轮廓或填色');
+const letter = new Path2D(outline);
+
+/** 按画布边长等比绘制原标识，围绕底部轻摆，外沿留一圈细亮边适应深色背景。 */
+function drawLetter(ctx, size, u) {
+    ctx.save();
+    ctx.scale(size / 1200, size / 1200);
+    ctx.translate(415, 945);
+    ctx.rotate(-.105 * bump(u, .61, .08) + .055 * bump(u, .76, .09));
+    ctx.translate(-512, -877);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 36;
+    ctx.strokeStyle = 'rgba(255,255,255,.88)';
+    ctx.stroke(letter);
+    ctx.fillStyle = fill;
+    ctx.fill(letter);
+    ctx.restore();
+}
+
+/** 生成两位搭档的一次碰肩动作，进度从零到一，落地后共同停在品牌标识的姿势。 */
+function duet(u, looping = false) {
+    const lift = Math.max(0, 1 - ((u - 0.35) / 0.215) ** 2);
+    // 安装期间从相靠的姿势开始，起跳时向外蓄力，再落回原处。
+    const outward = looping
+        ? T.MathUtils.smoothstep(u, 0, 0.19) * (1 - T.MathUtils.smoothstep(u, 0.19, 0.56))
+        : 1 - T.MathUtils.smoothstep(u, 0.13, 0.56);
+    const impact = bump(u, 0.59, 0.052);
+    const settle = bump(u, 0.72, 0.08);
+    const squash = 0.13 * bump(u, 0.12, 0.06) + 0.17 * impact - 0.06 * lift;
+    group.scale.set(0.61 * (1 + squash * 0.6), 0.61 * (1 - squash), 0.61);
+    group.position.set(
+        0.715 + 0.125 * outward - 0.125 * impact,
+        -0.37 + 0.72 * lift + 0.1 * settle - 0.51 * squash,
+        0.09,
+    );
+    group.rotation.set(0.02 - 0.12 * lift, -0.19 - 0.28 * outward, 0.12 + 0.21 * lift - 0.19 * settle);
+}
+
+/**
+ * 安装窗口可能覆盖任意桌面背景。按星星的透明轮廓向外扩出白边，
+ * 再叠加彩色原帧，避免透明动图的边缘混入黑色。
+ */
+function drawSticker(ctx, size) {
+    const edge = document.createElement('canvas');
+    edge.width = edge.height = size;
+    const mask = edge.getContext('2d');
+    for (let i = 0; i < 32; i++) {
+        const a = (i * Math.PI) / 16;
+        mask.drawImage(canvas, 5 * Math.cos(a), 5 * Math.sin(a), size, size);
+    }
+    mask.globalCompositeOperation = 'source-in';
+    mask.fillStyle = '#fff';
+    mask.fillRect(0, 0, size, size);
+    ctx.drawImage(edge, 0, 0);
+}
+
+/** 从高清画布缩采样，返回透明的单帧图片，边长按输出像素指定。 */
+window.renderStar = function renderStar(mode, progress, size) {
+    const installer = mode === 'install';
+    const paired = installer || mode === 'duet';
+    // 安装循环在碰肩后留出短暂停顿，闭眼微笑后再轻眨一次。
+    const u = installer ? Math.min(1, progress / 0.78) : progress;
+    if (paired) {
+        if (installer && progress > 0.78) {
+            pose('blink', (progress - 0.78) / 0.22);
+        } else {
+            pose(u > 0.54 && u < 0.78 ? 'smile' : 'idle', u);
+        }
+        duet(u, installer);
+    } else {
+        group.position.x = group.position.z = 0;
+        pose(mode, progress);
+    }
+    renderer.render(scene, camera);
+    const frame = document.createElement('canvas');
+    frame.width = frame.height = size;
+    const ctx = frame.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    if (paired) drawLetter(ctx, size, u);
+    if (installer) drawSticker(ctx, size);
+    ctx.drawImage(canvas, 0, 0, size, size);
+    return frame.toDataURL('image/png').split(',')[1];
+};
