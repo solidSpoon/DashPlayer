@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">DashPlayer</string>
+    <string name="pip_play">播放</string>
+    <string name="pip_pause">暂停</string>
 </resources>

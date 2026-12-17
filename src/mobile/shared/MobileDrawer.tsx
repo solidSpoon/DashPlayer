@@ -4,16 +4,7 @@ import { Download, Globe, List, Moon, PlayCircle, Server, Shuffle, Sun } from 'l
 import { type MobileLanguage, readLanguage, saveLanguage, t } from './lib';
 import { applyTheme, readTheme, saveTheme } from './theme';
 
-/** Android 远程加载壳可选注入的极简原生桥接口。 */
-interface DashPlayerNativeBridge {
-    /** 打开原生服务器地址配置页。 */
-    openServerConfig?: () => void;
-}
-
-/** 读取 Android 远程加载壳注入的原生桥；普通浏览器中为 undefined。 */
-const getNativeBridge = (): DashPlayerNativeBridge | undefined => {
-    return (window as unknown as { DashPlayerNative?: DashPlayerNativeBridge }).DashPlayerNative;
-};
+import { getNativeBridge } from './nativeBridge';
 
 interface MobileDrawerProps {
     /** 抽屉是否展开。 */

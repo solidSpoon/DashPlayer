@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Headphones, Loader2, MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import { createDefaultPlaybackModePresets, type PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
+import { useNativePictureInPicture } from '../../shared/nativeBridge';
 import { mobileApi } from '../../shared/api';
 import DictionaryBar from '../../shared/DictionaryBar';
 import MainSubtitle from './MainSubtitle';
@@ -139,6 +140,7 @@ const WatchPlayer = ({
         handleLoadedData,
     } = useWatchPlayer(effectiveDetail, effectiveDetail !== detail);
     const navigate = useNavigate();
+    useNativePictureInPicture(!detail.isAudio && !paused && videoReady && !videoError, togglePlay);
     const hasSubtitles = effectiveDetail.subtitles.length > 0;
     const showFullscreenOverlay = isFullscreen && (fsOverlayOpen || paused || videoError);
     const pauseMenuOpen = isFullscreen ? showFullscreenOverlay && !videoError : paused && !videoError;

@@ -19,6 +19,7 @@ import type {
     MobileWanderWordItem,
     MobileWordClipsDetail,
 } from '@/common/contracts/mobile-web';
+import { useNativePictureInPicture } from '../../shared/nativeBridge';
 import { mobileApi } from '../../shared/api';
 import { useMobileDrawer } from '../../shared/DrawerContext';
 import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
@@ -1610,6 +1611,8 @@ const VocabularyWanderPage = () => {
             tryPlayVideo(video);
         }
     };
+
+    useNativePictureInPicture(isPlaying && !videoError && !userPaused, handleTogglePlay);
 
     const handlePickLine = (idx: number): void => {
         if (idx < 0 || idx >= clipLines.length) {
