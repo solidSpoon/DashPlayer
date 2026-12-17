@@ -2,7 +2,7 @@
 
 .vocab-toolbar {
     flex: none;
-    padding: 4px calc(18px + var(--safe-right)) 10px calc(18px + var(--safe-left));
+    padding: 4px calc(var(--gutter) + var(--safe-right)) 10px calc(var(--gutter) + var(--safe-left));
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -13,7 +13,7 @@
     display: flex;
     padding: 4px;
     border-radius: 14px;
-    background: var(--surface);
+    background: var(--surface-elevated);
     gap: 4px;
 }
 
@@ -31,7 +31,8 @@
 }
 
 .vocab-tab.active {
-    background: var(--surface-elevated);
+    box-shadow: var(--card-shadow);
+    background: var(--surface);
     color: var(--text);
     font-weight: 600;
 }
@@ -115,12 +116,12 @@
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 4px calc(18px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(18px + var(--safe-left));
+    padding: 4px calc(var(--gutter) + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
 }
 
 .vocab-grid {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -135,8 +136,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px 14px;
-    border-radius: 16px;
+    min-width: 0;
+    padding: 14px;
+    box-shadow: var(--card-shadow);
+    border-radius: var(--radius);
     background: var(--surface);
     border: 1px solid var(--line);
 }
@@ -156,8 +159,10 @@
 }
 
 .vocab-word {
-    font-size: 16px;
-    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-size: 18px;
+    letter-spacing: -.025em;
+    font-weight: 650;
 }
 
 .vocab-word.mastered {
@@ -186,7 +191,7 @@
 }
 
 .vocab-trans {
-    margin-top: 4px;
+    margin-top: 6px;
     font-size: 13px;
     color: var(--muted);
     overflow: hidden;
@@ -199,7 +204,8 @@
     flex: none;
     align-items: center;
     gap: 4px;
-    padding: 7px 11px;
+    padding: 9px 11px;
+    min-height: 38px;
     border-radius: 999px;
     background: var(--surface-elevated);
     color: var(--text);
@@ -209,8 +215,8 @@
 }
 
 .vocab-action-pill.confirm {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--brand);
+    color: var(--brand-ink);
     font-weight: 600;
 }
 

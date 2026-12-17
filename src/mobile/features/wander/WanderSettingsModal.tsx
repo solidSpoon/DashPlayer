@@ -70,6 +70,8 @@ const WanderSettingsModal = ({
                     <button
                         type="button"
                         className="wander-switch-row"
+                        role="switch"
+                        aria-checked={plan.enabled}
                         onClick={() => onUpdatePlan({ ...plan, enabled: !plan.enabled })}
                     >
                         <span className="wander-switch-label">{t('自动漫游', 'Auto wander')}</span>

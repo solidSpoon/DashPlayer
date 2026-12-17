@@ -1,0 +1,71 @@
+/* 系统小窗保留原视频和当前双语字幕，不重建播放器。 */
+:root[data-pip] .watch-layout .player,
+:root[data-pip] .wander-feed-viewport {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    padding: 0;
+    border-radius: 0;
+    z-index: 100;
+}
+
+:root[data-pip] .player > :not(video),
+:root[data-pip] .watch-slots-card,
+:root[data-pip] .main-sub-empty,
+:root[data-pip] .wander-feed-viewport > :not(.wander-feed-track),
+:root[data-pip] .wander-feed-overlay > :not(.wander-feed-slots),
+:root[data-pip] .wander-feed-slot:not(.center),
+:root[data-pip] .wander-play-overlay,
+:root[data-pip] .wander-scrim-bottom {
+    display: none;
+}
+
+:root[data-pip] .wander-feed-video,
+:root[data-pip] .wander-feed-poster {
+    object-position: center;
+}
+
+:root[data-pip] .main-sub-card,
+:root[data-pip] .wander-feed-overlay {
+    position: absolute;
+    inset: auto 0 0;
+    max-width: none;
+    z-index: 101;
+    border: 0;
+    border-radius: 0;
+    text-align: center;
+    background: linear-gradient(transparent, rgb(0 0 0 / 70%));
+    text-shadow: 0 1px 3px black;
+    pointer-events: none;
+}
+
+:root[data-pip] .watch-layout .main-sub,
+:root[data-pip] .wander-feed-slot.center {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    padding: 6px 5px 4px;
+}
+
+:root[data-pip] .word {
+    padding: 0;
+}
+
+/* 主字幕在普通播放页有行内字号，小窗按视口宽度单独缩放。 */
+:root[data-pip] :is(.main-sub-en, .main-sub-zh, .wander-feed-en, .wander-feed-zh) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: clamp(10px, 4vw, 17px) !important;
+    line-height: 1.2 !important;
+    color: white;
+}
+
+:root[data-pip] :is(.main-sub-zh, .wander-feed-zh) {
+    font-size: clamp(9px, 3.4vw, 15px) !important;
+    margin-top: 2px;
+    color: #eee;
+}

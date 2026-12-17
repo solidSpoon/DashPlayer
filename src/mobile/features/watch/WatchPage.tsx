@@ -1,8 +1,10 @@
+import { BrandStar } from '../../shared/BrandStar';
 import React from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Headphones, Loader2, MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
 import type { MobileVideoTranscriptionStatus, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import { createDefaultPlaybackModePresets, type PlaybackModePresetDTO } from '@/common/contracts/playback-mode';
+import { useNativePictureInPicture } from '../../shared/nativeBridge';
 import { mobileApi } from '../../shared/api';
 import DictionaryBar from '../../shared/DictionaryBar';
 import MainSubtitle from './MainSubtitle';
@@ -12,11 +14,16 @@ import {
     DEFAULT_ACTIVE_PLAYBACK_MODE,
     generateAutoPresetName,
     getMobilePresetDisplayName,
+    formatSpeedRate,
+    presetMatchesActive,
     presetToActiveMode,
 } from './playbackMode';
 import SettingsSheet from './SettingsSheet';
 import VideoBar from './VideoBar';
-import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
+import { loadSpeedPref, PREF_KEYS, savePref, t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
+import { detectChineseOnlySubtitle } from '@/common/utils/detectChineseOnlySubtitle';
+import { Snackbar, useSnackbar } from '../../shared/Snackbar';
+import { computeAutoClipWatchThresholdSeconds, isNaturalPlayback } from '@/common/utils/autoClipWatch';
 import { useWatchPlayer } from './useWatchPlayer';
 
 /** 固定槽位单行高度（px）与行间距（px），紧凑排布以便手机竖屏展示 5~7 行。 */
@@ -40,11 +47,9 @@ const TRANSPARENT_VIDEO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP//
  */
 const WatchPlayer = ({
     detail,
-    autoStartTranscription,
     onRefreshSubtitles,
 }: {
     detail: MobileWatchDetail;
-    autoStartTranscription: boolean;
     onRefreshSubtitles: () => Promise<void>;
 }) => {
     const [transcription, setTranscription] = React.useState<MobileVideoTranscriptionStatus | null>(null);
@@ -56,7 +61,26 @@ const WatchPlayer = ({
     const [sideSlots, setSideSlots] = React.useState(2);
     const [isFullscreen, setIsFullscreen] = React.useState(false);
     const [fsOverlayOpen, setFsOverlayOpen] = React.useState(false);
-    const autoStartedRef = React.useRef(false);
+    const [command, setCommand] = React.useState<'check' | 'start' | 'cancel' | 'poll' | 'idle'>('check');
+    const [dismissed, setDismissed] = React.useState(false);
+    // 只检查完整字幕，避免把尚未识别完的分片当作异常。
+    const subtitleIssues = React.useMemo(() => {
+        if (!detail.subtitles.length) {
+            return [t('当前视频没有匹配到字幕。', 'No subtitles were found for this video.')];
+        }
+        const issues: string[] = [];
+        if (detail.subtitleMismatchSuspected) {
+            issues.push(t('字幕文件名和视频对不上，可能是其他视频的字幕。', 'The subtitle filename may belong to another video.'));
+        }
+        if (detectChineseOnlySubtitle(detail.subtitles)) {
+            issues.push(t('字幕大多只有中文，缺少英文原文。', 'Most lines have Chinese subtitles only.'));
+        }
+        return issues;
+    }, [detail.subtitles, detail.subtitleMismatchSuspected]);
+    const showSubtitlePrompt = command === 'idle' && !dismissed && subtitleIssues.length > 0;
+    const { snackbar, show, dismiss } = useSnackbar();
+    const [watchThresholdReached, setWatchThresholdReached] = React.useState(false);
+    const clipChecked = React.useRef(false);
     const slotsContainerRef = React.useRef<HTMLDivElement>(null);
     const watchRootRef = React.useRef<HTMLDivElement>(null);
     const playerContainerRef = React.useRef<HTMLDivElement>(null);
@@ -70,17 +94,16 @@ const WatchPlayer = ({
         longPressTimer: number | null;
     } | null>(null);
 
-    const isTranscribing = transcription?.status === 'init' || transcription?.status === 'in_progress';
-    const effectiveDetail = React.useMemo<MobileWatchDetail>(() => {
-        const incremental = transcription?.incrementalSubtitles ?? [];
-        if (isTranscribing && incremental.length > 0) {
-            return { ...detail, subtitles: incremental };
-        }
-        if (detail.subtitles.length === 0 && incremental.length > 0) {
-            return { ...detail, subtitles: incremental };
-        }
-        return detail;
-    }, [detail, isTranscribing, transcription]);
+    /** 续播被系统拒绝时保留手动继续入口，并展示失败原因。 */
+    const onResumeError = React.useCallback((error: Error) => {
+        show({ pose: 'error', message: error.message });
+    }, [show]);
+
+    const isTranscribing = command === 'start' || command === 'poll' || command === 'cancel';
+    const incremental = transcription?.incrementalSubtitles;
+    const effectiveDetail = React.useMemo<MobileWatchDetail>(() => (
+        isTranscribing && incremental?.length ? { ...detail, subtitles: incremental } : detail
+    ), [detail, isTranscribing, incremental]);
 
     const {
         videoRef,
@@ -96,17 +119,11 @@ const WatchPlayer = ({
         duration,
         settingsOpen,
         dict,
-        repeatOn,
-        autoPauseOn,
-        speed,
         theme,
         openSettings,
         closeSettings,
         toggleEnglish,
         toggleTranslation,
-        toggleRepeat,
-        toggleAutoPause,
-        changeSpeed,
         changeTheme,
         seekLine,
         togglePlay,
@@ -123,8 +140,9 @@ const WatchPlayer = ({
         handleEnded,
         handleError,
         handleLoadedData,
-    } = useWatchPlayer(effectiveDetail);
+    } = useWatchPlayer(effectiveDetail, activeMode, effectiveDetail !== detail, onResumeError);
     const navigate = useNavigate();
+    useNativePictureInPicture(!detail.isAudio && !paused && videoReady && !videoError, togglePlay);
     const hasSubtitles = effectiveDetail.subtitles.length > 0;
     const showFullscreenOverlay = isFullscreen && (fsOverlayOpen || paused || videoError);
     const pauseMenuOpen = isFullscreen ? showFullscreenOverlay && !videoError : paused && !videoError;
@@ -333,113 +351,152 @@ const WatchPlayer = ({
         seekLine(targetIdx, true);
     };
 
-    const startTranscription = React.useCallback(async () => {
+    /** 从字幕提示或设置面板启动生成。 */
+    const startTranscription = (): void => {
         setTranscriptionNotice(null);
-        try {
-            const currentPos = videoRef.current ? videoRef.current.currentTime : undefined;
-            const res = await mobileApi.startVideoTranscription(detail.id, currentPos);
-            if (res.modelMissing) {
-                setTranscriptionNotice(res.message || t('电脑端字幕模型尚未下载', 'Subtitle model not downloaded on computer'));
-                return;
-            }
-            if (res.started) {
-                setTranscription({ status: 'init', progress: null, incrementalSubtitles: [] });
-            }
-        } catch (err: unknown) {
-            setTranscriptionNotice(err instanceof Error ? err.message : String(err));
-        }
-    }, [detail.id, videoRef]);
+        setTranscription(null);
+        setCommand('start');
+    };
 
-    const cancelTranscription = React.useCallback(async () => {
-        try {
-            await mobileApi.cancelVideoTranscription(detail.id);
-            const latest = await mobileApi.getVideoTranscriptionStatus(detail.id);
-            setTranscription(latest);
-        } catch (err: unknown) {
-            setTranscriptionNotice(err instanceof Error ? err.message : String(err));
+    /** 取消时先停止轮询，避免在途响应覆盖取消结果。 */
+    const cancelTranscription = (): void => {
+        if (command === 'poll') {
+            setCommand('cancel');
         }
-    }, [detail.id]);
+    };
 
-    // 首次进入拉取字幕生成状态与共享播放模式预设
+    // 首次进入拉取共享播放模式预设
     React.useEffect(() => {
         let cancelled = false;
-        void mobileApi.getVideoTranscriptionStatus(detail.id)
-            .then((st) => {
-                if (!cancelled) {
-                    setTranscription(st);
-                }
-            })
-            .catch(() => {});
         void mobileApi.getPlaybackModes()
             .then((cfg) => {
-                if (!cancelled && cfg.presets.length > 0) {
-                    setPresets(cfg.presets);
-                    const matched = cfg.presets.find((p) => p.id === cfg.activePresetId) ?? cfg.presets[0];
-                    if (matched) {
-                        setActiveMode(presetToActiveMode(matched));
-                    }
+                if (cancelled) return;
+                const matched = cfg.presets.find((p) => p.id === cfg.activePresetId);
+                if (!matched) throw new Error(t('找不到当前播放预设', 'Active preset not found'));
+                setPresets(cfg.presets);
+                const next = presetToActiveMode(matched);
+                if (next.speed.mode === 'fixed') {
+                    next.speed.rate = loadSpeedPref(matched.id, next.speed.rate);
                 }
+                setActiveMode((current) => current === DEFAULT_ACTIVE_PLAYBACK_MODE ? next : current);
             })
-            .catch(() => {});
-        return () => {
-            cancelled = true;
-        };
-    }, [detail.id]);
-
-    // 从下载页点「生成字幕」跳转过来时自动触发一次转录
-    React.useEffect(() => {
-        if (!autoStartTranscription || autoStartedRef.current || detail.subtitles.length > 0) {
-            return;
-        }
-        autoStartedRef.current = true;
-        let cancelled = false;
-        const currentPos = videoRef.current ? videoRef.current.currentTime : undefined;
-        mobileApi.startVideoTranscription(detail.id, currentPos)
-            .then((res) => {
-                if (cancelled) {
-                    return;
-                }
-                if (res.modelMissing) {
-                    setTranscriptionNotice(res.message || t('电脑端字幕模型尚未下载', 'Subtitle model not downloaded on computer'));
-                } else if (res.started) {
-                    setTranscription({ status: 'init', progress: null, incrementalSubtitles: [] });
-                }
-            })
-            .catch((err: unknown) => {
-                if (!cancelled) {
-                    setTranscriptionNotice(err instanceof Error ? err.message : String(err));
-                }
+            .catch((error: Error) => {
+                if (!cancelled) show({ pose: 'error', message: error.message });
             });
         return () => {
             cancelled = true;
         };
-    }, [autoStartTranscription, detail.id, detail.subtitles.length, videoRef]);
+    }, [detail.id, show]);
 
-    // 转录进行中定时轮询并上报当前播放位置，完成后热加载正式字幕
+    // 启动、首次查询与轮询互斥，上一轮返回后才安排下一轮。
     React.useEffect(() => {
-        if (!isTranscribing) {
+        if (command === 'idle') {
             return;
         }
         let cancelled = false;
-        const timer = window.setInterval(() => {
-            const currentPos = videoRef.current ? videoRef.current.currentTime : undefined;
-            void mobileApi.getVideoTranscriptionStatus(detail.id, currentPos)
-                .then((latest) => {
+        let timer: number | undefined;
+        /** 只有正式字幕加载成功后才撤下最后一批增量字幕。 */
+        const sync = async (): Promise<void> => {
+            try {
+                const video = videoRef.current;
+                const position = video && video.readyState > 0 ? video.currentTime : detail.currentPosition;
+                if (command === 'start') {
+                    const result = await mobileApi.startVideoTranscription(detail.id, position);
                     if (cancelled) {
                         return;
                     }
-                    setTranscription(latest);
-                    if (latest.status === 'done') {
-                        void onRefreshSubtitles();
+                    if (!result.started) {
+                        throw new Error(result.message || t('无法启动字幕生成', 'Failed to start transcription'));
                     }
-                })
-                .catch(() => {});
-        }, 1500);
+                    setCommand('poll');
+                    return;
+                }
+                if (command === 'cancel') {
+                    await mobileApi.cancelVideoTranscription(detail.id);
+                }
+                const latest = await mobileApi.getVideoTranscriptionStatus(detail.id, position);
+                if (cancelled) {
+                    return;
+                }
+                if (latest.status === 'done' && command !== 'check') {
+                    await onRefreshSubtitles();
+                    if (cancelled) {
+                        return;
+                    }
+                }
+                setTranscriptionNotice(latest.status === 'failed'
+                    ? latest.error || latest.message || t('字幕生成失败', 'Transcription failed')
+                    : null);
+                setTranscription(latest);
+                if (latest.status === 'init' || latest.status === 'in_progress') {
+                    if (command === 'poll') {
+                        timer = window.setTimeout(sync, 1500);
+                    } else {
+                        setCommand('poll');
+                    }
+                } else {
+                    setCommand('idle');
+                }
+            } catch (err: unknown) {
+                if (cancelled) {
+                    return;
+                }
+                setTranscriptionNotice(err instanceof Error ? err.message : String(err));
+                if (command === 'poll') {
+                    timer = window.setTimeout(sync, 3000);
+                } else {
+                    setCommand('idle');
+                }
+            }
+        };
+        void sync();
         return () => {
             cancelled = true;
-            window.clearInterval(timer);
+            window.clearTimeout(timer);
         };
-    }, [detail.id, isTranscribing, onRefreshSubtitles, videoRef]);
+    }, [command, detail.id, detail.currentPosition, onRefreshSubtitles, videoRef]);
+
+    // 观看时长独立于转录进度。即使达标后暂停，也能在正式字幕就绪时触发。
+    React.useEffect(() => {
+        const video = videoRef.current;
+        if (!video) {
+            return;
+        }
+        let watchedSeconds = 0;
+        let lastTime = performance.now();
+        let lastPosition = video.currentTime;
+        const timer = window.setInterval(() => {
+            const now = performance.now();
+            const elapsed = (now - lastTime) / 1000;
+            const delta = video.currentTime - lastPosition;
+            lastTime = now;
+            lastPosition = video.currentTime;
+            if (document.visibilityState !== 'visible' || video.paused || video.seeking
+                || !isNaturalPlayback(elapsed, delta, video.playbackRate)) {
+                return;
+            }
+            watchedSeconds += elapsed;
+            if (watchedSeconds >= computeAutoClipWatchThresholdSeconds(video.duration)) {
+                window.clearInterval(timer);
+                setWatchThresholdReached(true);
+            }
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [videoRef]);
+
+    React.useEffect(() => {
+        if (!watchThresholdReached || command !== 'idle' || !detail.subtitles.length || clipChecked.current) {
+            return;
+        }
+        clipChecked.current = true;
+        void mobileApi.tryAutoClipOnWatch(detail.id).then(({ triggered }) => {
+            if (triggered) {
+                show({ message: t('已开始自动裁切生词片段', 'Started clipping vocabulary examples') });
+            }
+        }).catch((err: unknown) => {
+            show({ pose: 'error', message: err instanceof Error ? err.message : String(err) });
+        });
+    }, [command, detail.id, detail.subtitles.length, show, watchThresholdReached]);
 
     // 切回前台且当前暂停时，静默同步电脑端最新进度（不改变暂停状态）
     React.useEffect(() => {
@@ -463,44 +520,21 @@ const WatchPlayer = ({
         return () => document.removeEventListener('visibilitychange', handleVisibility);
     }, [detail.id, videoRef]);
 
-    /** 将当前实时模式参数同步到播放器引擎。 */
-    const applyActiveModeToPlayer = React.useCallback((next: ActivePlaybackMode): void => {
-        const targetRate = next.speed.mode === 'progressive'
-            ? (next.speed.rates[0] ?? 1.0)
-            : next.speed.rate;
-        changeSpeed(targetRate);
-        const wantRepeat = next.repeat.type === 'infinite' || (next.repeat.type === 'count' && next.repeat.times > 1);
-        if (wantRepeat !== repeatOn) {
-            toggleRepeat();
-        }
-        const wantAutoPause = next.gap.mode === 'manual';
-        if (wantAutoPause !== autoPauseOn) {
-            toggleAutoPause();
-        }
-    }, [autoPauseOn, changeSpeed, repeatOn, toggleAutoPause, toggleRepeat]);
-
     /** 持久化预设列表到电脑端共享配置。 */
     const persistPresetsToDesktop = React.useCallback((nextPresets: PlaybackModePresetDTO[], nextActiveId: string): void => {
         void mobileApi.savePlaybackModes({
             presets: nextPresets,
             activePresetId: nextActiveId,
             initialized: true,
-        }).catch(() => {});
-    }, []);
+        }).catch((error: Error) => show({ pose: 'error', message: error.message }));
+    }, [show]);
 
+    /** 显式选择共享预设时结束本机的临时调速。 */
     const handleSelectPreset = (preset: PlaybackModePresetDTO): void => {
+        savePref(PREF_KEYS.speedSource, '');
         const nextMode = presetToActiveMode(preset);
         setActiveMode(nextMode);
-        applyActiveModeToPlayer(nextMode);
         persistPresetsToDesktop(presets, preset.id);
-    };
-
-    const handleUpdateActiveMode = (updater: (cur: ActivePlaybackMode) => ActivePlaybackMode): void => {
-        setActiveMode((cur) => {
-            const next = updater(cur);
-            applyActiveModeToPlayer(next);
-            return next;
-        });
     };
 
     const handleUpdateCurrentPreset = (presetId: string): void => {
@@ -537,6 +571,7 @@ const WatchPlayer = ({
         persistPresetsToDesktop(nextPresets, newPreset.id);
     };
 
+    /** 删除指定预设，若正在使用则同步切换到保留的预设。 */
     const handleDeletePreset = (presetId: string): void => {
         if (presetId === 'normal') {
             return;
@@ -547,13 +582,13 @@ const WatchPlayer = ({
         if (activeMode.activePresetId === presetId && fallback) {
             const nextMode = presetToActiveMode(fallback);
             setActiveMode(nextMode);
-            applyActiveModeToPlayer(nextMode);
             persistPresetsToDesktop(nextPresets, fallback.id);
         } else {
             persistPresetsToDesktop(nextPresets, activeMode.activePresetId);
         }
     };
 
+    /** 恢复内置预设并保留自定义项。 */
     const handleRestoreBuiltinPresets = (): void => {
         const defaults = createDefaultPlaybackModePresets();
         const customPresets = presets.filter((p) => !p.builtin && !defaults.some((d) => d.id === p.id));
@@ -562,28 +597,34 @@ const WatchPlayer = ({
         setPresets(nextPresets);
         const nextMode = presetToActiveMode(nextActive);
         setActiveMode(nextMode);
-        applyActiveModeToPlayer(nextMode);
         persistPresetsToDesktop(nextPresets, nextActive.id);
     };
 
     const activePreset = presets.find((p) => p.id === activeMode.activePresetId);
-    const modeLabel = activePreset
-        ? getMobilePresetDisplayName(activePreset)
-        : repeatOn
-            ? t('循环', 'Repeat')
-            : autoPauseOn
-                ? t('句末暂停', 'Pause')
-                : speed !== 1
-                    ? `${speed}×`
-                    : t('常规', 'Normal');
+    /** 滑杆与快捷档共用相同的播放参数，临时调速不改写电脑端预设。 */
+    const handleUpdateActiveMode = (update: (current: ActivePlaybackMode) => ActivePlaybackMode) => {
+        const next = update(activeMode);
+        if (next.speed !== activeMode.speed && next.speed.mode === 'fixed' && activePreset?.speed.mode === 'fixed') {
+            savePref(PREF_KEYS.speed, String(next.speed.rate));
+            savePref(PREF_KEYS.speedSource, `${activePreset.id}:${activePreset.speed.rate}`);
+        }
+        setActiveMode(next);
+    };
 
-    const transcriptionBadge = isTranscribing
-        ? (transcription?.status === 'init'
-            ? t('排队中', 'Queued')
-            : transcription?.progress != null
-                ? `${transcription.progress}%`
-                : t('生成中', 'Generating'))
-        : null;
+    const modeLabel = activePreset && presetMatchesActive(activePreset, activeMode)
+        ? getMobilePresetDisplayName(activePreset)
+        : activeMode.speed.mode === 'progressive'
+            ? t('递进倍速', 'Progressive')
+            : formatSpeedRate(activeMode.speed.rate);
+
+    const transcriptionBadge = !isTranscribing ? null
+        : command === 'start' ? t('启动中', 'Starting')
+        : command === 'cancel' ? t('取消中', 'Cancelling')
+        : transcription?.status === 'init' ? t('排队中', 'Queued')
+        : transcription?.phase === 'preparing' ? t('预处理中', 'Preparing')
+        : transcription?.phase === 'finishing' ? t('整理中', 'Finishing')
+        : transcription?.progress != null ? `${transcription.progress}%`
+        : t('生成中', 'Generating');
 
     /**
      * 点视频切播放 / 暂停。
@@ -803,30 +844,38 @@ const WatchPlayer = ({
                 </div>
 
                 <div className="watch-slots-card">
-                    <div className="fixed-slots-wrap" ref={slotsContainerRef}>
-                        {effectiveDetail.subtitles.length === 0 ? (
-                            <div className="subs-empty">
-                                <div>{t('当前视频暂无字幕', 'No subtitles matched this video.')}</div>
-                                {transcriptionNotice && <div className="subs-empty-err">{transcriptionNotice}</div>}
-                                {isTranscribing ? (
-                                    <button
-                                        type="button"
-                                        className="dl-secondary-btn"
-                                        onClick={() => void cancelTranscription()}
-                                    >
-                                        {t(`字幕生成中（${transcriptionBadge ?? ''}）· 取消`, `Generating (${transcriptionBadge ?? ''}) · Cancel`)}
-                                    </button>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        className="dl-primary-btn"
-                                        onClick={() => void startTranscription()}
-                                    >
-                                        <Subtitles size={16} />
-                                        <span>{t('在电脑端生成字幕', 'Generate subtitles on computer')}</span>
-                                    </button>
-                                )}
+                    {showSubtitlePrompt && (
+                        <div className="watch-subtitle-prompt" role="status">
+                            {subtitleIssues.map((reason) => <div key={reason}>{reason}</div>)}
+                            <div className="watch-subtitle-actions">
+                                <button type="button" className="dl-secondary-btn" onClick={() => setDismissed(true)}>
+                                    {t('暂时忽略', 'Dismiss')}
+                                </button>
+                                <button type="button" className="dl-primary-btn" onClick={startTranscription}>
+                                    <Subtitles size={16} />
+                                    {t('生成字幕', 'Generate subtitles')}
+                                </button>
                             </div>
+                        </div>
+                    )}
+                    {transcriptionNotice && <div role="alert" className="subs-empty-err">{transcriptionNotice}</div>}
+                    {isTranscribing && (
+                        <button
+                            type="button"
+                            className="dl-secondary-btn watch-transcription"
+                            disabled={command !== 'poll'}
+                            onClick={cancelTranscription}
+                        >
+                            <Loader2 size={16} className="dl-spin" />
+                            {t(`生成字幕 · ${transcriptionBadge}`, `Subtitles · ${transcriptionBadge}`)}
+                            {command === 'poll' && t(' · 取消', ' · Cancel')}
+                        </button>
+                    )}
+                    <div className="fixed-slots-wrap" ref={slotsContainerRef}>
+                        {isTranscribing && !currentLine ? (
+                            <div className="subs-empty">{t('正在识别当前位置…', 'Recognizing this section…')}</div>
+                        ) : !hasSubtitles ? (
+                            dismissed && <div className="subs-empty">{t('可在播放设置中生成字幕', 'Generate subtitles in playback settings')}</div>
                         ) : (
                             <div className="fixed-slots-col">
                                 {Array.from({ length: sideSlots * 2 + 1 }, (_, i) => {
@@ -884,6 +933,7 @@ const WatchPlayer = ({
                 onChangeTheme={changeTheme}
             />
 
+            <Snackbar state={snackbar} onDismiss={dismiss} />
             <DictionaryBar ref={dictRef} dict={dict} />
         </div>
     );
@@ -900,27 +950,20 @@ const WatchPlayer = ({
  */
 const WatchDetailLoader = ({
     videoId,
-    autoStartTranscription,
 }: {
     videoId: string;
-    autoStartTranscription: boolean;
 }) => {
     const [detail, setDetail] = React.useState<MobileWatchDetail | null>(null);
     const [error, setError] = React.useState<string | null>(null);
 
+    /** 仅替换字幕数据，保留视频节点和播放位置，读取错误交由轮询展示并重试。 */
     const refreshSubtitles = React.useCallback(async () => {
-        try {
-            const refreshed = await mobileApi.getWatchDetail(videoId);
-            setDetail((prev) => (prev
-                ? {
-                    ...prev,
-                    subtitles: refreshed.subtitles,
-                    subtitleMismatchSuspected: refreshed.subtitleMismatchSuspected,
-                }
-                : refreshed));
-        } catch {
-            // 静默忽略刷新失败
-        }
+        const refreshed = await mobileApi.getWatchDetail(videoId);
+        setDetail((prev) => prev && ({
+            ...prev,
+            subtitles: refreshed.subtitles,
+            subtitleMismatchSuspected: refreshed.subtitleMismatchSuspected,
+        }));
     }, [videoId]);
 
     React.useEffect(() => {
@@ -948,6 +991,7 @@ const WatchDetailLoader = ({
         return (
             <div className="view watch">
                 <div className="state">
+                    <BrandStar pose="error" />
                     <div className="state-title">{t('打不开这个视频', 'Cannot open this video')}</div>
                     <div className="state-text">{error}</div>
                     <Link className="retry-btn" to="/">
@@ -973,7 +1017,6 @@ const WatchDetailLoader = ({
         <WatchPlayer
             key={detail.id}
             detail={detail}
-            autoStartTranscription={autoStartTranscription}
             onRefreshSubtitles={refreshSubtitles}
         />
     );
@@ -984,12 +1027,11 @@ const WatchDetailLoader = ({
  */
 const WatchPage = () => {
     const { id } = useParams<{ id: string }>();
-    const [searchParams] = useSearchParams();
-    const autoStartTranscription = searchParams.get('transcribe') === '1';
     if (!id) {
         return (
             <div className="view watch">
                 <div className="state">
+                    <BrandStar pose="error" />
                     <div className="state-title">{t('打不开这个视频', 'Cannot open this video')}</div>
                     <div className="state-text">{t('缺少视频标识', 'Missing video id')}</div>
                     <Link className="retry-btn" to="/">
@@ -999,7 +1041,7 @@ const WatchPage = () => {
             </div>
         );
     }
-    return <WatchDetailLoader key={id} videoId={id} autoStartTranscription={autoStartTranscription} />;
+    return <WatchDetailLoader key={id} videoId={id} />;
 };
 
 export default WatchPage;

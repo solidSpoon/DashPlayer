@@ -1,4 +1,6 @@
+import { MobileTopBar } from '../../shared/PageShell';
 import React from 'react';
+import useSWRImmutable from 'swr/immutable';
 import { flushSync } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import {
@@ -18,6 +20,7 @@ import type {
     MobileWanderWordItem,
     MobileWordClipsDetail,
 } from '@/common/contracts/mobile-web';
+import { useNativePictureInPicture } from '../../shared/nativeBridge';
 import { mobileApi } from '../../shared/api';
 import { useMobileDrawer } from '../../shared/DrawerContext';
 import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
@@ -177,6 +180,36 @@ const renderHighlightedEn = (text: string, highlightForms: Set<string>): React.R
     });
 };
 
+/** 只为缺少原译的中心句补译。按原文共享请求，切换预览和正片时沿用同一结果。 */
+const WanderTranslation = ({ line, onError }: {
+    line: MobileVocabularyClipLine;
+    onError?: (error: Error) => void;
+}) => {
+    const original = line.zh.trim();
+    const text = line.en.trim();
+    const { data, error, isLoading } = useSWRImmutable(
+        !original && text ? ['wander-translation', text] : null,
+        async ([, sentence]) => {
+            const [translated] = await mobileApi.translateTexts([sentence]);
+            if (typeof translated !== 'string') {
+                throw new Error(t('未收到当前句的翻译结果', 'Missing sentence translation'));
+            }
+            return translated.trim() === sentence ? '' : translated.trim();
+        },
+        { shouldRetryOnError: false },
+    );
+    React.useEffect(() => {
+        if (error && onError) {
+            onError(error);
+        }
+    }, [error, onError]);
+    const translation = original || data;
+    if (!translation && !isLoading) {
+        return null;
+    }
+    return <div className="wander-feed-zh" aria-busy={isLoading}>{translation}</div>;
+};
+
 /**
  * 渲染上下相邻屏的轻量预览卡（仅包含随卡片滚动的视频封面与左下字幕，顶栏/右侧栏/进度条固定在视口外层）。
  */
@@ -184,13 +217,11 @@ const WanderNeighborCard = React.memo(({
     preview,
     slot,
     mode,
-    highlightNormal,
     singleLoop,
 }: {
     preview: WanderCardPreview | null;
     slot: 'prev' | 'next';
     mode: ListeningMode;
-    highlightNormal: boolean;
     singleLoop: boolean;
 }) => {
     const blind = mode === 'audio';
@@ -237,9 +268,7 @@ const WanderNeighborCard = React.memo(({
                                 <div className="wander-feed-en">
                                     {renderHighlightedEn(mainLine.en, highlightForms)}
                                 </div>
-                                {highlightNormal && mainLine.zh && (
-                                    <div className="wander-feed-zh">{mainLine.zh}</div>
-                                )}
+                                {mode === 'normal' && <WanderTranslation line={mainLine} />}
                             </div>
                             {lines[mainIdx + 1] && (
                                 <div className="wander-feed-slot">
@@ -277,6 +306,15 @@ const VocabularyWanderPage = () => {
     const { word: routeWord } = useParams<{ word?: string }>();
     const { openDrawer } = useMobileDrawer();
     const { snackbar, show: showSnackbar, dismiss: dismissSnackbar } = useSnackbar(4200);
+
+    const translationWarning = React.useRef<string | null>(null);
+    /** 仅在当前句翻译失败时提醒，同一错误不随连续翻页反复弹出。 */
+    const reportTranslationError = React.useCallback((error: Error) => {
+        if (translationWarning.current !== error.message) {
+            translationWarning.current = error.message;
+            showSnackbar({ pose: 'error', message: error.message });
+        }
+    }, [showSnackbar]);
 
     const [allWords, setAllWords] = React.useState<MobileWanderWordItem[]>([]);
     const [detail, setDetail] = React.useState<MobileWordClipsDetail | null>(null);
@@ -466,7 +504,7 @@ const VocabularyWanderPage = () => {
             return;
         }
         if (transitionDurationMs !== null && transitionDurationMs > 0) {
-            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`;
+            track.style.transition = `transform ${transitionDurationMs}ms cubic-bezier(0.20, 0.68, 0.28, 1)`;
             track.style.willChange = 'transform';
         } else {
             track.style.transition = 'none';
@@ -1002,10 +1040,11 @@ const VocabularyWanderPage = () => {
         const targetOffset = direction === 'next' ? -viewportH : viewportH;
         const remainingPx = Math.abs(targetOffset - trackOffsetRef.current);
         const remainingRatio = Math.min(1, remainingPx / Math.max(1, viewportH));
-        // 采用更舒缓的 320~520ms 匀速感减速曲线，让后半段平稳滑落到位。
-        const baseMs = 300 + remainingRatio * 220;
-        const speedFactor = Math.min(1.1, Math.max(1, Math.abs(flickVelocityPxPerMs) / 1.6));
-        const durationMs = Math.round(Math.max(320, Math.min(520, baseMs / speedFactor)));
+        // 剩余距离越短、沿翻页方向甩动越快，松手后越快落位。
+        const forwardSpeed = Math.max(0, direction === 'next' ? -flickVelocityPxPerMs : flickVelocityPxPerMs);
+        const durationMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : Math.round(175 + remainingRatio * (200 - Math.min(110, forwardSpeed * 65)));
 
         pagingRef.current = true;
         setPagingDirection(direction);
@@ -1067,6 +1106,10 @@ const VocabularyWanderPage = () => {
             }
         };
 
+        if (durationMs === 0) {
+            finalize();
+            return;
+        }
         finalizePageTransitionRef.current = finalize;
         if (track) {
             track.addEventListener('transitionend', handleTransitionEnd);
@@ -1190,6 +1233,7 @@ const VocabularyWanderPage = () => {
         }
     };
 
+    /** 按拖动距离和松手前的有效速度决定翻页或回弹，停住后不沿用早先的甩动速度。 */
     const handleStageTouchEnd = (): void => {
         const s = swipeRef.current;
         swipeRef.current = null;
@@ -1209,7 +1253,7 @@ const VocabularyWanderPage = () => {
             const first = s.samples[0];
             const last = s.samples[s.samples.length - 1];
             const dt = last.t - first.t;
-            if (dt >= 8) {
+            if (dt >= 8 && performance.now() - last.t <= 100) {
                 velocity = (last.y - first.y) / dt;
             }
         }
@@ -1227,7 +1271,9 @@ const VocabularyWanderPage = () => {
         }
 
         // 未达翻页阈值，按偏移比例舒缓回弹到原位，回弹结束后清理合成层属性。
-        const bounceMs = Math.round(Math.max(280, Math.min(380, 260 + (Math.abs(s.deltaY) / Math.max(1, viewportH)) * 220)));
+        const bounceMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : Math.round(190 + Math.min(60, Math.abs(s.deltaY) / viewportH * 360));
         applyTrackStyle(0, bounceMs);
         bounceTimerRef.current = window.setTimeout(() => {
             bounceTimerRef.current = null;
@@ -1575,6 +1621,8 @@ const VocabularyWanderPage = () => {
         }
     };
 
+    useNativePictureInPicture(isPlaying && !videoError && !userPaused, handleTogglePlay);
+
     const handlePickLine = (idx: number): void => {
         if (idx < 0 || idx >= clipLines.length) {
             return;
@@ -1691,12 +1739,13 @@ const VocabularyWanderPage = () => {
             });
             await loadWordDetail(targetWord, prevClipIdx, false);
         } catch (err: unknown) {
-            showSnackbar({ message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
+            showSnackbar({ pose: 'error', message: err instanceof Error ? err.message : t('撤销失败', 'Undo failed') });
         } finally {
             setMarkingMastered(false);
         }
     };
 
+    /** 确认标记成功后切换到下一词，保留原片段位置用于撤销。 */
     const markCurrentWordMastered = async (): Promise<void> => {
         if (!detail || busy) {
             return;
@@ -1725,7 +1774,9 @@ const VocabularyWanderPage = () => {
                 setDetail(null);
             }
 
+            tapFeedback();
             showSnackbar({
+                pose: 'mastered',
                 message: t(`已标记「${targetWord}」为已熟悉`, `Marked "${targetWord}" as mastered`),
                 actionLabel: t('撤销', 'Undo'),
                 onAction: () => {
@@ -1733,7 +1784,7 @@ const VocabularyWanderPage = () => {
                 },
             });
         } catch (err: unknown) {
-            showSnackbar({ message: err instanceof Error ? err.message : t('标记已熟悉失败', 'Failed to mark mastered') });
+            showSnackbar({ pose: 'error', message: err instanceof Error ? err.message : t('标记已熟悉失败', 'Failed to mark mastered') });
         } finally {
             setMarkingMastered(false);
         }
@@ -1773,10 +1824,12 @@ const VocabularyWanderPage = () => {
 
     return (
         <div className="view wander-view wander-tiktok">
+            {!detail && <MobileTopBar title={t('词汇漫游', 'Wander')} />}
             {loading && !detail ? (
                 <PageState loading />
             ) : error && !detail ? (
                 <PageState
+                    pose="error"
                     title={t('加载失败', 'Failed to load')}
                     description={error}
                     action={(
@@ -1787,6 +1840,7 @@ const VocabularyWanderPage = () => {
                 />
             ) : allWords.length === 0 && !detail ? (
                 <PageState
+                    pose={sessionStats.masteredCount > 0 ? 'smile' : 'blink'}
                     title={t('暂无待学习的漫游词汇', 'No clips to wander')}
                     description={t(
                         '可在桌面端词汇工坊为生词生成视频片段，即可在这里随机刷词。',
@@ -1812,7 +1866,6 @@ const VocabularyWanderPage = () => {
                                 preview={prevPreview}
                                 slot="prev"
                                 mode={mode}
-                                highlightNormal={mode === 'normal'}
                                 singleLoop={neighborSingleLoop}
                             />
                         )}
@@ -1964,8 +2017,8 @@ const VocabularyWanderPage = () => {
                                                     {renderHighlightedEn(line.en, highlightForms)}
                                                 </div>
                                             )}
-                                            {isCenter && !hideChinese && line.zh && (
-                                                <div className="wander-feed-zh">{line.zh}</div>
+                                            {isCenter && !hideChinese && (
+                                                <WanderTranslation line={line} onError={reportTranslationError} />
                                             )}
                                         </div>
                                     );
@@ -1980,7 +2033,6 @@ const VocabularyWanderPage = () => {
                             preview={nextPreview}
                             slot="next"
                             mode={mode}
-                            highlightNormal={mode === 'normal'}
                             singleLoop={neighborSingleLoop}
                         />
                     </div>

@@ -1,9 +1,12 @@
+import { BrandStar } from './BrandStar';
 import React from 'react';
 
 /** 底部提示条状态对象。 */
 export interface SnackbarState {
     /** 提示主文案。 */
     message: string;
+    /** 仅在需要反馈学习结果或错误时使用表情。 */
+    pose?: 'mastered' | 'error';
     /** 可选操作按钮文案（例如“撤销”）。 */
     actionLabel?: string;
     /** 点击操作按钮时执行的回调。 */
@@ -65,6 +68,7 @@ export const Snackbar = ({
     }
     return (
         <div className="mobile-snackbar" role="status">
+            {state.pose && <BrandStar key={state.message} pose={state.pose} size={44} />}
             <span>{state.message}</span>
             {state.actionLabel && state.onAction && (
                 <button

@@ -340,7 +340,7 @@ const config: ForgeConfig = {
             name: 'DashPlayer',
             // 安装动画只在安装耗时超过 4 秒（且非静默安装）时才弹出；窗口尺寸等于 GIF 的像素尺寸，
             // 且窗口全透明，所以素材采用贴纸白边与全透明背景（详见 Squirrel 的 AnimatedGifWindow）。
-            // install.gif：28 帧 × 40ms，360×360，全透明背景。
+            // 安装动画由品牌导出脚本生成，画布为 360 × 360 像素，背景透明。
             loadingGif: './assets/icons/install.gif',
             setupIcon: './assets/icons/icon.ico',
             iconUrl: 'https://raw.githubusercontent.com/solidSpoon/DashPlayer/main/assets/icons/icon.ico',

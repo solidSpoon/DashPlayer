@@ -6,8 +6,8 @@ export const THEME_STORAGE_KEY = 'dashplayer.mobile.theme';
 
 /** 浏览器地址栏 / 状态栏颜色。 */
 const THEME_COLORS: Record<AppTheme, string> = {
-    light: '#f5f4f0',
-    dark: '#0b0b0b',
+    light: '#f7f6f2',
+    dark: '#111216',
 };
 
 /** 播放页顶端的媒体栏颜色：黑色，视频和圆钮都压在它下面。 */
@@ -83,7 +83,14 @@ export const setPageChrome = (page: 'list' | 'watch'): void => {
 export const saveTheme = (theme: AppTheme): void => {
     try {
         localStorage.setItem(THEME_STORAGE_KEY, theme);
+        window.dispatchEvent(new Event('dash-theme-change'));
     } catch {
         // 隐私模式下只影响下次打开，不影响当前页面。
     }
+};
+
+/** 订阅同一页面其他入口保存的外观偏好，返回取消订阅函数。 */
+export const subscribeTheme = (notify: () => void): (() => void) => {
+    window.addEventListener('dash-theme-change', notify);
+    return () => window.removeEventListener('dash-theme-change', notify);
 };

@@ -1,7 +1,16 @@
 package com.dashplayer.mobile
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.util.Rational
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -17,6 +26,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -92,6 +102,68 @@ class MainActivity : ComponentActivity() {
     private var safeLeftDp: Float = 0f
     private var displayListener: DisplayManager.DisplayListener? = null
 
+    private val pipSupported by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private var videoPlaying = false
+    private val toggleAction = "com.dashplayer.mobile.PIP_TOGGLE"
+
+    /** 系统小窗中的播放按钮只控制当前页面，沿用播放器自身的暂停和循环逻辑。 */
+    private val pipReceiver = object : BroadcastReceiver() {
+        /** 仅响应本应用小窗仍可见时发出的切换请求。 */
+        override fun onReceive(context: Context, intent: Intent) {
+            if (isInPictureInPictureMode && intent.action == toggleAction) {
+                webView.evaluateJavascript("window.dispatchEvent(new Event('dash-pip-toggle'))", null)
+            }
+        }
+    }
+
+    /** 按当前播放状态配置系统小窗，安卓十二及以上交由系统处理回桌面手势。 */
+    private fun pipParams(): PictureInPictureParams {
+        val playing = videoPlaying && configOverlay.visibility != View.VISIBLE && errorOverlay.visibility != View.VISIBLE
+        val action = PendingIntent.getBroadcast(
+            this, 0, Intent(toggleAction).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val icon = Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        val title = getString(if (playing) R.string.pip_pause else R.string.pip_play)
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(RemoteAction(icon, title, title, action)))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(playing)
+        }
+        return builder.build()
+    }
+
+    /** 配置页或错误页盖住播放内容时禁止自动进入小窗。 */
+    private fun refreshPictureInPicture() {
+        if (pipSupported && !isFinishing && !isDestroyed) {
+            setPictureInPictureParams(pipParams())
+        }
+    }
+
+    /** 较早的安卓版本需要在用户主动离开时请求进入小窗。 */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipSupported && videoPlaying &&
+            !isFinishing && !isInPictureInPictureMode && configOverlay.visibility != View.VISIBLE &&
+            errorOverlay.visibility != View.VISIBLE
+        ) {
+            enterPictureInPictureMode(pipParams())
+        }
+    }
+
+    /** 切换网页布局时保留原视频节点和进度，退出小窗后恢复原页面。 */
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        webView.evaluateJavascript("document.documentElement.toggleAttribute('data-pip', $inPip)", null)
+    }
+
+    /** 窗口完全不可见后停止播放，避免关闭小窗后仍有声音。 */
+    override fun onStop() {
+        super.onStop()
+        webView.evaluateJavascript("document.querySelector('video')?.pause()", null)
+    }
+
+    /** 初始化播放器和小窗控制，仅在设备支持时注册接收器。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -118,6 +190,9 @@ class MainActivity : ComponentActivity() {
         setContentView(rootContainer)
         setupDisplayCutoutInsets()
         setupBackNavigation()
+        if (pipSupported) {
+            ContextCompat.registerReceiver(this, pipReceiver, IntentFilter(toggleAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
 
         if (currentServerUrl.isBlank()) {
             showConfigOverlay(allowCancel = false)
@@ -144,7 +219,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 销毁原生窗口时释放小窗接收器与浏览器资源。 */
     override fun onDestroy() {
+        if (pipSupported) unregisterReceiver(pipReceiver)
         displayListener?.let { listener ->
             getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(listener)
         }
@@ -319,6 +396,7 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             setOnClickListener {
                 configOverlay.visibility = View.GONE
+                refreshPictureInPicture()
                 if (errorOverlay.visibility != View.VISIBLE) {
                     webView.visibility = View.VISIBLE
                 }
@@ -482,6 +560,8 @@ class MainActivity : ComponentActivity() {
         errorOverlay.visibility = View.GONE
         webView.visibility = View.VISIBLE
 
+        videoPlaying = false
+        refreshPictureInPicture()
         val shared = pendingSharedUrl
         pendingSharedUrl = null
         val targetUrl = if (!shared.isNullOrBlank()) {
@@ -493,12 +573,14 @@ class MainActivity : ComponentActivity() {
         webView.loadUrl(targetUrl)
     }
 
+    /** 打开服务器配置并暂停自动小窗。 */
     private fun showConfigOverlay(allowCancel: Boolean) {
         urlInput.setText(currentServerUrl)
         urlInput.setSelection(urlInput.text.length)
         configErrorText.visibility = View.GONE
         cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.GONE
         configOverlay.visibility = View.VISIBLE
+        refreshPictureInPicture()
     }
 
     private fun showConfigError(message: String) {
@@ -506,7 +588,10 @@ class MainActivity : ComponentActivity() {
         configErrorText.visibility = View.VISIBLE
     }
 
+    /** 页面加载失败时清除旧页面的播放标记。 */
     private fun showErrorOverlay(message: String) {
+        videoPlaying = false
+        refreshPictureInPicture()
         errorMessageText.text = "$message\n当前地址：$currentServerUrl"
         errorOverlay.visibility = View.VISIBLE
         webView.visibility = View.INVISIBLE
@@ -626,6 +711,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
+                /** 退出配置页后重新按播放状态启用小窗。 */
                 override fun handleOnBackPressed() {
                     if (customView != null) {
                         exitFullscreenVideo()
@@ -633,6 +719,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (configOverlay.visibility == View.VISIBLE && currentServerUrl.isNotBlank()) {
                         configOverlay.visibility = View.GONE
+                        refreshPictureInPicture()
                         return
                     }
                     val currentUrl = webView.url.orEmpty()
@@ -732,8 +819,31 @@ class MainActivity : ComponentActivity() {
         ).toInt()
     }
 
-    /** 暴露给手机网页版的极简原生桥，仅用于从侧边抽屉唤起服务器地址配置页。 */
+    /** 为手机网页提供服务器配置、触觉反馈和播放状态同步。 */
     private inner class NativeBridge {
+        /** 仅为当前可见的服务器页面提供轻触反馈，遵守设备触觉设置。 */
+        @JavascriptInterface
+        fun tapFeedback() {
+            mainHandler.post {
+                if (isDestroyed || isFinishing || !webView.hasWindowFocus() || !webView.isShown) return@post
+                if (!webView.url.orEmpty().startsWith("$currentServerUrl/")) return@post
+                webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+
+        /** 只接受当前配置服务器的播放页和漫游页发来的播放状态。 */
+        @JavascriptInterface
+        fun setVideoPlaying(playing: Boolean) {
+            mainHandler.post {
+                if (isDestroyed || isFinishing) return@post
+                val url = webView.url.orEmpty()
+                val route = Uri.parse(url).fragment.orEmpty().substringBefore('?')
+                videoPlaying = playing && url.startsWith("$currentServerUrl/") &&
+                    (route.startsWith("/watch/") || route == "/wander" || route.startsWith("/wander/"))
+                refreshPictureInPicture()
+            }
+        }
+
         @JavascriptInterface
         fun openServerConfig() {
             mainHandler.post {

@@ -3,12 +3,13 @@ import type { VirtuosoHandle } from 'react-virtuoso';
 import type { MobileSubtitleLine, MobileWatchDetail } from '@/common/contracts/mobile-web';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { mobileApi } from '../../shared/api';
+import type { ActivePlaybackMode } from './playbackMode';
+import { useSentencePlayback } from './useSentencePlayback';
 import SubtitleTender from './subtitleTender';
 import { type AppTheme, applyTheme, readTheme, saveTheme } from '../../shared/theme';
 import {
     PREF_KEYS,
     loadBoolPref,
-    loadSpeedPref,
     savePref,
     tapFeedback,
 } from '../../shared/lib';
@@ -42,9 +43,6 @@ export interface WatchPlayerApi {
     showTranslation: boolean;
     /** 列表滚离当前句时显示“回到当前”。 */
     showFollow: boolean;
-    repeatOn: boolean;
-    autoPauseOn: boolean;
-    speed: number;
     theme: AppTheme;
     settingsOpen: boolean;
     dict: DictionaryState | null;
@@ -57,9 +55,6 @@ export interface WatchPlayerApi {
     toggleTranslation: () => void;
     /** 滚回当前句并恢复跟随。 */
     followCurrent: () => void;
-    toggleRepeat: () => void;
-    toggleAutoPause: () => void;
-    changeSpeed: (rate: number) => void;
     changeTheme: (theme: AppTheme) => void;
     seekLine: (index: number, play?: boolean) => void;
     /** 切播放 / 暂停：视频区自己画的播放键和点击视频都走这里。 */
@@ -88,9 +83,6 @@ export interface WatchPlayerApi {
     handleLoadedData: () => void;
 }
 
-/** seek 期间暂停循环判定的时间窗口（毫秒）。 */
-const LOOP_EPSILON = 0.1;
-
 /** 跳句时提前多少秒起播，避免把第一个音切掉。 */
 const SEEK_PREROLL = 0.2;
 
@@ -104,9 +96,17 @@ const BROWSE_SETTLE_MS = 400;
  * 把播放页的播放、字幕、循环和查词逻辑收在一个 hook 里。
  *
  * @param detail 播放详情。
+ * @param onResumeError 句末自动续播失败时通知播放页。
+ * @param mode 当前生效的倍速、遍数和句末策略。
+ * @param incremental 增量字幕缺失的时间段不延续上一句。
  * @returns 视图需要的 ref、状态和操作。
  */
-export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
+export const useWatchPlayer = (
+    detail: MobileWatchDetail,
+    mode: ActivePlaybackMode,
+    incremental: boolean,
+    onResumeError: (error: Error) => void,
+): WatchPlayerApi => {
     const videoRef = React.useRef<HTMLVideoElement | null>(null);
     const virtuosoRef = React.useRef<VirtuosoHandle | null>(null);
     const scrollerRef = React.useRef<HTMLElement | null>(null);
@@ -128,22 +128,11 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
     const [showTranslation, setShowTranslation] = React.useState(() => loadBoolPref(PREF_KEYS.showTranslation, true));
     const [showFollow, setShowFollow] = React.useState(false);
     const showTranslationRef = React.useRef(showTranslation);
-    const [translations, setTranslations] = React.useState<Record<number, string>>({});
-    const translationsRef = React.useRef<Record<number, string>>({});
-    const attemptedTranslationsRef = React.useRef<Set<number>>(new Set());
+    // 分片按播放位置优先生成，前面补入句子后下标会改变。
+    const [translations, setTranslations] = React.useState(new Map<string, string>());
+    const attemptedTranslationsRef = React.useRef(new Set<string>());
     const translationCoveredUntilRef = React.useRef(-1);
 
-    const [repeatOn, setRepeatOn] = React.useState(false);
-    const repeatOnRef = React.useRef(false);
-    const repeatStartRef = React.useRef<number | null>(null);
-    const repeatEndRef = React.useRef<number | null>(null);
-
-    const [autoPauseOn, setAutoPauseOn] = React.useState(false);
-    const autoPauseOnRef = React.useRef(false);
-    const autoPauseArmedRef = React.useRef(true);
-
-    const [speed, setSpeed] = React.useState(() => loadSpeedPref());
-    const speedRef = React.useRef(speed);
     const [theme, setTheme] = React.useState<AppTheme>(() => readTheme());
 
     const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -186,12 +175,18 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         showTranslationRef.current = showTranslation;
     }, [showTranslation]);
 
-    React.useEffect(() => {
-        speedRef.current = speed;
-        if (videoRef.current) {
-            videoRef.current.playbackRate = speed;
-        }
-    }, [speed]);
+    /** 训练模式内部跳转不产生触觉反馈，也不清空当前遍数。 */
+    const jump = React.useCallback((index: number, start: number) => {
+        const video = videoRef.current;
+        if (!video) return;
+        programmaticSeekRef.current = true;
+        seekTargetIndexRef.current = index;
+        video.currentTime = Math.max(0, start);
+    }, []);
+
+    const { checkEnd, reset, resume, firstRate } = useSentencePlayback({
+        videoRef, indexRef: currentIndexRef, lines: detail.subtitles, mode, paused, jump, onResumeError,
+    });
 
     /**
      * 写回当前播放位置。
@@ -343,28 +338,25 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         if (lines.length === 0) {
             return;
         }
-        // 已经有一批翻译排在前面时不逐句追加请求；等播放接近批次末尾再整批补。
-        if (index < translationCoveredUntilRef.current - 5) {
+        // 当前位置已覆盖时继续复用上一批，分片插入新句时允许立即补译。
+        const current = lines[index];
+        if (current && index < translationCoveredUntilRef.current - 5
+            && (current.zh || attemptedTranslationsRef.current.has(current.en))) {
             return;
         }
         const start = Math.max(0, index - 2);
         const end = Math.min(lines.length, start + 20);
-        translationCoveredUntilRef.current = Math.max(translationCoveredUntilRef.current, end);
-        const indexes: number[] = [];
+        translationCoveredUntilRef.current = end;
         const texts: string[] = [];
         for (let i = start; i < end; i += 1) {
             const line = lines[i];
             if (line.zh !== '' || line.en.trim() === '') {
                 continue;
             }
-            if (attemptedTranslationsRef.current.has(i)) {
+            if (attemptedTranslationsRef.current.has(line.en)) {
                 continue;
             }
-            if ((translationsRef.current[i] ?? '') !== '') {
-                continue;
-            }
-            attemptedTranslationsRef.current.add(i);
-            indexes.push(i);
+            attemptedTranslationsRef.current.add(line.en);
             texts.push(line.en);
         }
         if (texts.length === 0) {
@@ -375,12 +367,11 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
                 if (!mountedRef.current) {
                     return;
                 }
-                const next = { ...translationsRef.current };
-                indexes.forEach((lineIndex, position) => {
-                    next[lineIndex] = result[position] ?? '';
+                setTranslations((prev) => {
+                    const next = new Map(prev);
+                    texts.forEach((text, position) => next.set(text, result[position]));
+                    return next;
                 });
-                translationsRef.current = next;
-                setTranslations(next);
             })
             .catch(() => {
                 // 没有配置翻译服务时保持空白，已请求过的行不反复重试。
@@ -388,7 +379,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
     }, [detail.subtitles]);
 
     /**
-     * 应用当前字幕下标，并更新高亮、循环区间和列表位置。
+     * 应用当前字幕下标，换句时重置训练遍数与等待状态。
      *
      * @param index 字幕下标。
      */
@@ -396,15 +387,11 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         if (index !== currentIndexRef.current) {
             currentIndexRef.current = index;
             setCurrentIndex(index);
-            autoPauseArmedRef.current = true;
+            reset();
             if (index >= 0) {
                 requestTranslationWindow(index);
             }
         }
-
-        const line = index >= 0 ? detail.subtitles[index] : null;
-        repeatStartRef.current = repeatOnRef.current && line ? line.start : null;
-        repeatEndRef.current = repeatOnRef.current && line ? line.end : null;
 
         if (index < 0) {
             return;
@@ -419,7 +406,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         }
         setShowFollow(false);
         ensureRowVisible(index);
-    }, [detail.subtitles, ensureRowVisible, requestTranslationWindow, isRowVisible]);
+    }, [reset, ensureRowVisible, requestTranslationWindow, isRowVisible]);
 
     /**
      * 计算时间点对应的当前句。
@@ -434,13 +421,31 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         const target = seekTargetIndexRef.current;
         if (target !== null) {
             const targetLine = detail.subtitles[target];
-            if (targetLine && time < targetLine.start) {
+            if (targetLine && time <= targetLine.start) {
+                tender.primeIndex(target);
                 return target;
             }
             seekTargetIndexRef.current = null;
         }
-        return tender.getIndexByTime(time);
-    }, [detail.subtitles, tender]);
+        const index = tender.getIndexByTime(time);
+        const line = detail.subtitles[index];
+        // 短暂句间停顿仍保留上一句，跨未识别分片时不显示过期内容。
+        return incremental && line && (time < line.start || time > line.end + 1) ? -1 : index;
+    }, [detail.subtitles, tender, incremental]);
+
+    // 暂停时没有播放进度事件，分片补齐或正式字幕替换后也要对齐当前句。
+    React.useLayoutEffect(() => {
+        const video = videoRef.current;
+        if (!video || !resumeDoneRef.current) {
+            return;
+        }
+        seekTargetIndexRef.current = null;
+        const index = resolveCurrentIndex(video.currentTime);
+        applyIndex(index);
+        if (index >= 0) {
+            requestTranslationWindow(index);
+        }
+    }, [applyIndex, requestTranslationWindow, resolveCurrentIndex]);
 
     /** 处理视频时间更新。 */
     const handleTimeUpdate = React.useCallback((): void => {
@@ -453,41 +458,19 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             return;
         }
 
-        const line = currentIndexRef.current >= 0 ? detail.subtitles[currentIndexRef.current] : null;
-        if (repeatOnRef.current && !seekInFlightRef.current && repeatEndRef.current !== null
-            && video.currentTime >= repeatEndRef.current - LOOP_EPSILON) {
-            const target = currentIndexRef.current;
-            programmaticSeekRef.current = true;
-            seekTargetIndexRef.current = target >= 0 ? target : null;
-            try {
-                video.currentTime = Math.max(0, (repeatStartRef.current ?? 0) - SEEK_PREROLL);
-            } catch {
-                programmaticSeekRef.current = false;
-                seekTargetIndexRef.current = null;
-                return;
-            }
-            return;
-        }
-
-        if (autoPauseOnRef.current && autoPauseArmedRef.current && line
-            && video.currentTime >= line.end - LOOP_EPSILON) {
-            autoPauseArmedRef.current = false;
-            video.pause();
-            return;
-        }
-
+        if (video.seeking || seekInFlightRef.current || checkEnd()) return;
         applyIndex(resolveCurrentIndex(video.currentTime));
         saveProgress(false);
-    }, [detail.subtitles, applyIndex, saveProgress, resolveCurrentIndex]);
+    }, [checkEnd, applyIndex, saveProgress, resolveCurrentIndex]);
 
     /** 原生进度条开始 seek 时暂停循环/自动暂停判定。 */
     const handleSeeking = React.useCallback((): void => {
         if (!programmaticSeekRef.current) {
             seekTargetIndexRef.current = null;
+            reset();
         }
         seekInFlightRef.current = true;
-        autoPauseArmedRef.current = false;
-    }, []);
+    }, [reset]);
 
     /** seek 结束后按新位置重新计算当前句。 */
     const handleSeeked = React.useCallback((): void => {
@@ -500,7 +483,6 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         }
         seekInFlightRef.current = false;
         programmaticSeekRef.current = false;
-        autoPauseArmedRef.current = true;
         const video = videoRef.current;
         if (video) {
             applyIndex(resolveCurrentIndex(video.currentTime));
@@ -513,7 +495,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         if (!video) {
             return;
         }
-        video.playbackRate = speedRef.current;
+        video.playbackRate = firstRate;
         setDuration(Number.isFinite(video.duration) ? video.duration : 0);
 
         if (!resumeDoneRef.current) {
@@ -541,7 +523,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             applyIndex(resolveCurrentIndex(video.currentTime));
         }
         setPosition(video.currentTime);
-    }, [detail.currentPosition, applyIndex, resolveCurrentIndex]);
+    }, [detail.currentPosition, applyIndex, resolveCurrentIndex, firstRate]);
 
     /** 暂停时写回进度，并让暂停菜单出现。 */
     const handlePause = React.useCallback((): void => {
@@ -549,10 +531,11 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         saveProgress(true);
     }, [saveProgress]);
 
-    /** 开始播放后收起暂停菜单。 */
+    /** 开始播放时执行等待中的复读或跳句，并收起暂停菜单。 */
     const handlePlay = React.useCallback((): void => {
+        resume();
         setPaused(false);
-    }, []);
+    }, [resume]);
 
     /** 播放结束时写回进度，并重新显示暂停菜单。 */
     const handleEnded = React.useCallback((): void => {
@@ -696,6 +679,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         if (!video || !line) {
             return;
         }
+        reset();
         programmaticSeekRef.current = true;
         seekTargetIndexRef.current = index;
         try {
@@ -717,7 +701,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             void video.play().catch(() => undefined);
         }
         tapFeedback();
-    }, [detail.subtitles, applyIndex, closeDict]);
+    }, [detail.subtitles, applyIndex, closeDict, reset]);
 
     /**
      * 按句前后跳。
@@ -763,7 +747,10 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             return;
         }
         video.pause();
-    }, [closeDict]);
+        const index = currentIndexRef.current;
+        const line = detail.subtitles[index];
+        if (mode.rewindOnResume && line && video.currentTime >= line.start) jump(index, line.start);
+    }, [closeDict, detail.subtitles, mode.rewindOnResume, jump]);
 
     /**
      * 跳到指定秒数。
@@ -782,6 +769,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         const total = Number.isFinite(video.duration) ? video.duration : 0;
         const upper = total > 0 ? Math.max(0, total - 0.3) : seconds;
         const target = Math.max(0, Math.min(seconds, upper));
+        reset();
         programmaticSeekRef.current = true;
         seekTargetIndexRef.current = null;
         try {
@@ -793,8 +781,7 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         }
         setPosition(target);
         applyIndex(resolveCurrentIndex(target));
-        autoPauseArmedRef.current = true;
-    }, [applyIndex, resolveCurrentIndex, closeDict]);
+    }, [applyIndex, resolveCurrentIndex, closeDict, reset]);
 
     /**
      * 进入全屏。
@@ -834,35 +821,6 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
             requestTranslationWindow(currentIndexRef.current >= 0 ? currentIndexRef.current : 0);
         }
     }, [requestTranslationWindow]);
-
-    /** 开关循环当前句。 */
-    const toggleRepeat = React.useCallback((): void => {
-        const next = !repeatOnRef.current;
-        repeatOnRef.current = next;
-        setRepeatOn(next);
-        const line = currentIndexRef.current >= 0 ? detail.subtitles[currentIndexRef.current] : null;
-        repeatStartRef.current = next && line ? line.start : null;
-        repeatEndRef.current = next && line ? line.end : null;
-    }, [detail.subtitles]);
-
-    /** 开关每句自动暂停。 */
-    const toggleAutoPause = React.useCallback((): void => {
-        const next = !autoPauseOnRef.current;
-        autoPauseOnRef.current = next;
-        setAutoPauseOn(next);
-        autoPauseArmedRef.current = true;
-    }, []);
-
-    /**
-     * 修改播放倍速。
-     *
-     * @param rate 目标倍速。
-     */
-    const changeSpeed = React.useCallback((rate: number): void => {
-        speedRef.current = rate;
-        setSpeed(rate);
-        savePref(PREF_KEYS.speed, String(rate));
-    }, []);
 
     /**
      * 切换浅色 / 深色主题。
@@ -956,9 +914,9 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         };
     }, [saveProgress]);
 
-    const currentLine = currentIndex >= 0 ? detail.subtitles[currentIndex] : detail.subtitles[0] ?? null;
+    const currentLine = currentIndex >= 0 ? detail.subtitles[currentIndex] : incremental ? null : detail.subtitles[0] ?? null;
     const currentTranslation = currentLine
-        ? (currentLine.zh || translations[currentIndex >= 0 ? currentIndex : 0] || '')
+        ? (currentLine.zh || translations.get(currentLine.en) || '')
         : '';
 
     return {
@@ -974,9 +932,6 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         showEnglish,
         showTranslation,
         showFollow,
-        repeatOn,
-        autoPauseOn,
-        speed,
         theme,
         settingsOpen,
         dict,
@@ -987,9 +942,6 @@ export const useWatchPlayer = (detail: MobileWatchDetail): WatchPlayerApi => {
         toggleEnglish,
         toggleTranslation,
         followCurrent,
-        toggleRepeat,
-        toggleAutoPause,
-        changeSpeed,
         changeTheme,
         seekLine,
         togglePlay,

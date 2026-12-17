@@ -6,69 +6,59 @@
     overscroll-behavior: none;
 }
 
-/*
- * 顶部一体化渐隐导航栏：
- * 绝无任何生硬的 1px 底边分割线！通过向下的线性渐隐遮罩（mask-image）和毛玻璃，
- * 让列表卡片向上滑行时平滑雾化消融在背景光晕中，营造浑然一体的现代 iOS 质感。
- */
+/* 顶栏保留原始内容清晰度，两层独立遮罩分别处理标题底色与封面过渡。 */
 .home-head {
+    --frost: 0;
     position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
+    inset: 0 0 auto;
     z-index: 10;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: calc(var(--safe-top) + 16px) calc(20px + var(--safe-right)) 24px calc(20px + var(--safe-left));
-    background: linear-gradient(
-        to bottom,
-        var(--bg) 0%,
-        var(--bg) 45%,
-        var(--bg-fade) 78%,
-        transparent 100%
-    );
-    -webkit-backdrop-filter: blur(24px) saturate(190%);
-    backdrop-filter: blur(24px) saturate(190%);
-    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
-    mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
+    padding: calc(var(--safe-top) + 16px) calc(var(--gutter) + var(--safe-right)) 16px calc(var(--gutter) + var(--safe-left));
     pointer-events: none;
+}
+
+.home-head.scrolled::before, .home-head.scrolled::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 -30px;
+    z-index: -1;
+    opacity: var(--frost);
+    -webkit-mask-image: var(--fade);
+    mask-image: var(--fade);
+}
+
+.home-head.scrolled::before {
+    --fade: linear-gradient(to top, transparent, rgb(0 0 0 / 12%) 10px, rgb(0 0 0 / 58%) 32px, black 58px);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+}
+
+.home-head.scrolled::after {
+    --fade: linear-gradient(to top, transparent 10px, rgb(0 0 0 / 12%) 24px, rgb(0 0 0 / 82%) 48px, black 65px);
+    background: linear-gradient(to top, color-mix(in srgb, var(--bg) 50%, transparent), var(--bg) 116px);
+    -webkit-backdrop-filter: blur(20px) saturate(.86);
+    backdrop-filter: blur(20px) saturate(.86);
+}
+
+.home-head .mobile-icon-btn {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    margin-left: -8px;
 }
 
 .home-title {
     margin: 0;
-    font-size: 30px;
+    font-size: 24px;
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--text);
     line-height: 1.15;
 }
 
-/* 顶部明暗模式切换：高透玻璃质感圆形图标按钮 */
-.theme-icon-btn {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    background: var(--surface-glass);
-    color: var(--text);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-    pointer-events: auto;
-    transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), background 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
-}
-
-.theme-icon-btn:active {
-    background: var(--surface-press);
-    transform: scale(0.9);
-}
-
-/* 列表滚动容器：全屏贯穿，顶部为渐隐 Header 预留充足空间，禁止网页弹性晃动 */
+/* 最近学习列表在顶栏下方开始，向上滚动时从标题后方经过。 */
 .home-scroll {
     flex: 1;
     min-height: 0;
@@ -76,91 +66,71 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
-    padding: calc(var(--safe-top) + 84px) calc(18px + var(--safe-right)) calc(var(--safe-bottom) + 36px) calc(18px + var(--safe-left));
+    padding: calc(var(--safe-top) + 84px) calc(var(--gutter) + var(--safe-right)) calc(var(--safe-bottom) + 36px) calc(var(--gutter) + var(--safe-left));
 }
 
 /* 下拉刷新内部包裹层：随手势位移 */
 .home-scroll-inner {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 100%;
     will-change: transform;
 }
 
-/* 下拉刷新指示器架子：居于列表正上方，通过负 margin 隐于上沿，下拉时整体推开列表，绝不遮挡视频卡片 */
+/* 星星以首排封面上沿为中心，不占列表布局，也不拦截触摸。 */
 .home-pull-shelf {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 48px;
-    margin-top: -48px;
-    padding-bottom: 8px;
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    display: grid;
+    justify-items: center;
     opacity: 0;
     pointer-events: none;
-    will-change: opacity;
 }
 
-/* 极简线性下拉刷新提示：细巧 SVG 进度弧 + 低调微字 */
-.home-pull-inline {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--muted);
-    transition: color 0.16s ease;
+.home-pull-shelf .brand-star {
+    position: absolute;
+    width: clamp(164px, 49vw, 260px);
+    transform: translateY(-37%) rotate(var(--star-turn)) scale(var(--star-scale));
+    transform-origin: 50% 42%;
 }
 
-.pull-ring-svg {
-    transform: rotate(-90deg);
-    flex: none;
+.home-pull-shelf .brand-star img {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 9px 12px rgb(44 25 0 / 24%));
 }
 
-.pull-ring-track {
-    fill: none;
-    stroke: var(--line-strong);
-    stroke-width: 1.8;
+.home-pull-shelf.settling .brand-star {
+    transition: transform .34s cubic-bezier(.22, 1.32, .42, 1);
 }
 
-.pull-ring-arc {
-    fill: none;
-    stroke: var(--muted);
-    stroke-width: 1.9;
-    stroke-linecap: round;
-    transition: stroke 0.16s ease;
-}
-
-.home-pull-label {
-    font-size: 12.5px;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-}
-
-.home-pull-shelf.armed .home-pull-inline,
-.home-pull-shelf.refreshing .home-pull-inline {
-    color: var(--accent);
-}
-
-.home-pull-shelf.armed .pull-ring-arc,
-.home-pull-shelf.refreshing .pull-ring-arc {
-    stroke: var(--accent);
-}
-
-.home-pull-shelf.refreshing .pull-ring-svg {
-    animation: home-pull-spin 0.72s linear infinite;
-}
-
-@keyframes home-pull-spin {
-    from {
-        transform: rotate(0deg);
+/* 越过阈值时星星轻弹，慢请求期间继续浮动，收回时随手势一起消失。 */
+@media (prefers-reduced-motion: no-preference) {
+    .home-pull-shelf.armed img {
+        animation: star-ready .32s var(--ease-out);
     }
-    to {
-        transform: rotate(360deg);
+
+    .home-pull-shelf .star-refresh img {
+        animation: star-wait 1.15s ease-in-out infinite;
+    }
+
+    @keyframes star-ready {
+        42% { transform: translateY(-8px) scale(1.09) rotate(6deg); }
+        75% { transform: translateY(2px) scale(.98); }
+    }
+
+    @keyframes star-wait {
+        25% { transform: translateY(-6px) rotate(-4deg); }
+        75% { transform: translateY(3px) rotate(4deg); }
     }
 }
 
 .list {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
 }
 
 @media (min-width: 600px) {
@@ -174,7 +144,13 @@
 .item {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    min-width: 0;
+    gap: 11px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--card-shadow);
+    border: 1px solid var(--line);
+    overflow: hidden;
     color: inherit;
     text-decoration: none;
     transition: transform 0.14s ease, opacity 0.14s ease;
@@ -190,10 +166,7 @@
     width: 100%;
     aspect-ratio: 16 / 9;
     overflow: hidden;
-    border-radius: 14px;
     background: var(--media-bg);
-    border: 1px solid var(--line);
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
 }
 
 .item-media img {
@@ -266,8 +239,8 @@
 
 .item-pos {
     position: absolute;
-    right: 8px;
-    bottom: 8px;
+    right: 12px;
+    bottom: 12px;
     padding: 3px 8px;
     border-radius: 999px;
     background: rgba(0, 0, 0, 0.68);
@@ -284,7 +257,7 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 14px 14px;
 }
 
 .item-title {
@@ -293,8 +266,10 @@
     font-size: 16px;
     font-weight: 600;
     line-height: 1.4;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
 }
 
 .item-sub {

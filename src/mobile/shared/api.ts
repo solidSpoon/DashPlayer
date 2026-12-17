@@ -191,6 +191,11 @@ export const mobileApi = {
         return fetchJson<MobileVideoTranscriptionStatus>(`/api/videos/${encodeURIComponent(id)}/transcription${query}`);
     },
 
+    /** 达到有效观看阈值时请电脑端检查是否有生词待裁切。 */
+    tryAutoClipOnWatch: (id: string): Promise<{ triggered: boolean }> => {
+        return fetchJson(`/api/videos/${encodeURIComponent(id)}/auto-clip`, { method: 'POST' });
+    },
+
     /** 触发电脑端本地字幕生成。 */
     startVideoTranscription: (id: string, currentPosition?: number): Promise<MobileStartTranscriptionResult> => {
         return fetchJson<MobileStartTranscriptionResult>(`/api/videos/${encodeURIComponent(id)}/transcription`, {

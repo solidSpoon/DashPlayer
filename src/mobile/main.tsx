@@ -11,6 +11,7 @@ import './styles/watch.css';
 import './styles/download.css';
 import './styles/wander.css';
 import './styles/vocabulary.css';
+import './styles/picture-in-picture.css';
 
 applyTheme(readTheme());
 // 先定外壳高度再渲染，避免首帧按 dvh 画一次再跳一下。

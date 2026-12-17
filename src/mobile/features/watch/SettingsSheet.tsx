@@ -1,5 +1,9 @@
 import React from 'react';
 import {
+    Gauge,
+    LayoutGrid,
+    Pause,
+    Repeat,
     Minus,
     Plus,
     RotateCcw,
@@ -22,10 +26,39 @@ import {
 
 export { getMobilePresetDisplayName };
 
-const QUICK_SPEED_OPTIONS = [0.5, 0.75, 0.85, 1.0, 1.25, 1.5, 2.0] as const;
+const QUICK_SPEED_OPTIONS = [0.5, 0.75, 0.8, 0.85, 1.0, 1.25, 1.5, 1.75, 2.0] as const;
 const QUICK_REPEAT_OPTIONS = [1, 2, 3, 5] as const;
 const QUICK_GAP_SECONDS = [1.0, 2.0, 3.0, 5.0] as const;
 const QUICK_GAP_RATIOS = [1.0, 1.5, 2.0] as const;
+
+/** 使用同一数值驱动滑杆、读数和微调按钮，按给定步长取整以消除浮点误差。 */
+const FineTune = ({ label, value, min, max, step, display, onChange }: {
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    display: string;
+    onChange: (value: number) => void;
+}) => (
+    <div className="pm-fine">
+        <button type="button" className="pm-step-btn" disabled={value <= min}
+            aria-label={t(`降低${label}`, `Decrease ${label}`)}
+            onClick={() => onChange(Math.max(min, Number((value - step).toFixed(2))))}>
+            <Minus size={17} />
+        </button>
+        <input type="range" min={min} max={max} step={step} value={value}
+            aria-label={label} aria-valuetext={display}
+            style={{ backgroundSize: `${100 * (value - min) / (max - min)}% 5px, 100% 5px` }}
+            onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
+        <button type="button" className="pm-step-btn" disabled={value >= max}
+            aria-label={t(`提高${label}`, `Increase ${label}`)}
+            onClick={() => onChange(Math.min(max, Number((value + step).toFixed(2))))}>
+            <Plus size={17} />
+        </button>
+        <output>{display}</output>
+    </div>
+);
 
 /** 播放模式与设置抽屉入参（完整对齐原 Android `PlaybackModeScreen`）。 */
 export interface SettingsSheetProps {
@@ -83,7 +116,7 @@ const SheetSwitchRow = ({
     checked: boolean;
     onToggle: () => void;
 }) => (
-    <button type="button" className="pm-switch-row" onClick={onToggle}>
+    <button type="button" className="pm-switch-row" role="switch" aria-checked={checked} onClick={onToggle}>
         <span className="pm-switch-text">
             <span className="pm-switch-title">{title}</span>
             <span className="pm-switch-sub">{subtitle}</span>
@@ -190,7 +223,7 @@ const SettingsSheet = ({
                     <section className="pm-section">
                         <div className="pm-section-head">
                             <div className="pm-section-title-group">
-                                <span className="pm-section-label">{t('预设方案', 'Presets')}</span>
+                                <span className="pm-section-label"><LayoutGrid size={16} aria-hidden />{t('预设方案', 'Presets')}</span>
                                 <span className="pm-section-hint">{t('长按可删除', 'Long-press to delete')}</span>
                             </div>
                             <button
@@ -270,7 +303,7 @@ const SettingsSheet = ({
                     {/* 2. 倍速策略（固定 / 递进） */}
                     <section className="pm-section">
                         <div className="pm-section-head">
-                            <span className="pm-section-label">{t('倍速', 'Speed')}</span>
+                            <span className="pm-section-label"><Gauge size={16} aria-hidden />{t('倍速', 'Speed')}</span>
                             <div className="pm-segment-row">
                                 <button
                                     type="button"
@@ -305,24 +338,20 @@ const SettingsSheet = ({
                         </div>
 
                         {activeMode.speed.mode === 'fixed' ? (
-                            <div className="pm-chip-flow">
-                                {QUICK_SPEED_OPTIONS.map((rate) => {
-                                    const selected = Math.round(activeMode.speed.mode === 'fixed' ? activeMode.speed.rate * 100 : 100) === Math.round(rate * 100);
-                                    return (
-                                        <button
-                                            key={rate}
-                                            type="button"
-                                            className={`pm-chip${selected ? ' active' : ''}`}
-                                            onClick={() => onUpdateActiveMode((cur) => ({
-                                                ...cur,
-                                                speed: { mode: 'fixed', rate },
-                                            }))}
-                                        >
+                            <>
+                                <FineTune label={t('固定倍速', 'Fixed speed')} min={0.25} max={4} step={0.05}
+                                    value={activeMode.speed.rate} display={formatSpeedRate(activeMode.speed.rate)}
+                                    onChange={(rate) => onUpdateActiveMode((cur) => ({ ...cur, speed: { mode: 'fixed', rate } }))} />
+                                <div className="pm-speed-options">
+                                    {QUICK_SPEED_OPTIONS.map((rate) => (
+                                        <button key={rate} type="button"
+                                            aria-pressed={activeMode.speed.mode === 'fixed' && activeMode.speed.rate === rate}
+                                            onClick={() => onUpdateActiveMode((cur) => ({ ...cur, speed: { mode: 'fixed', rate } }))}>
                                             {formatSpeedRate(rate)}
                                         </button>
-                                    );
-                                })}
-                            </div>
+                                    ))}
+                                </div>
+                            </>
                         ) : (
                             <div className="pm-prog-list">
                                 <div className="pm-slot-note">
@@ -336,44 +365,15 @@ const SettingsSheet = ({
                                         <span className="pm-prog-step">
                                             {t(`第 ${idx + 1} 遍`, `Pass ${idx + 1}`)}
                                         </span>
+                                        <FineTune label={t(`第 ${idx + 1} 遍倍速`, `Pass ${idx + 1} speed`)}
+                                            min={0.25} max={4} step={0.05} value={stepRate} display={formatSpeedRate(stepRate)}
+                                            onChange={(rate) => onUpdateActiveMode((cur) => {
+                                                if (cur.speed.mode !== 'progressive') return cur;
+                                                const rates = [...cur.speed.rates];
+                                                rates[idx] = rate;
+                                                return { ...cur, speed: { mode: 'progressive', rates } };
+                                            })} />
                                         <div className="pm-prog-controls">
-                                            <button
-                                                type="button"
-                                                className="pm-step-btn"
-                                                aria-label={t('减速', 'Slower')}
-                                                onClick={() => {
-                                                    const next = Math.round((stepRate - 0.05) * 100) / 100;
-                                                    if (next < 0.25) {
-                                                        return;
-                                                    }
-                                                    onUpdateActiveMode((cur) => {
-                                                        const base = cur.speed.mode === 'progressive' ? [...cur.speed.rates] : [...progressiveRates];
-                                                        base[idx] = next;
-                                                        return { ...cur, speed: { mode: 'progressive', rates: base } };
-                                                    });
-                                                }}
-                                            >
-                                                <Minus size={15} />
-                                            </button>
-                                            <span className="pm-prog-rate">{formatSpeedRate(stepRate)}</span>
-                                            <button
-                                                type="button"
-                                                className="pm-step-btn"
-                                                aria-label={t('加速', 'Faster')}
-                                                onClick={() => {
-                                                    const next = Math.round((stepRate + 0.05) * 100) / 100;
-                                                    if (next > 4.0) {
-                                                        return;
-                                                    }
-                                                    onUpdateActiveMode((cur) => {
-                                                        const base = cur.speed.mode === 'progressive' ? [...cur.speed.rates] : [...progressiveRates];
-                                                        base[idx] = next;
-                                                        return { ...cur, speed: { mode: 'progressive', rates: base } };
-                                                    });
-                                                }}
-                                            >
-                                                <Plus size={15} />
-                                            </button>
                                             {progressiveRates.length > 2 && (
                                                 <button
                                                     type="button"
@@ -420,7 +420,12 @@ const SettingsSheet = ({
 
                     {/* 3. 每句遍数（固定高度槽位，防止切换倍速模式跳动） */}
                     <section className="pm-section">
-                        <span className="pm-section-label">{t('每句遍数', 'Repeats per line')}</span>
+                        <span className="pm-section-label"><Repeat size={16} aria-hidden />{t('每句遍数', 'Repeats per line')}</span>
+                        {activeMode.speed.mode === 'fixed' && activeMode.repeat.type === 'count' && (
+                            <FineTune label={t('每句遍数', 'Repeats per line')} min={1} max={20} step={1}
+                                value={activeMode.repeat.times} display={t(`${activeMode.repeat.times} 遍`, `${activeMode.repeat.times}×`)}
+                                onChange={(times) => onUpdateActiveMode((cur) => ({ ...cur, repeat: { type: 'count', times } }))} />
+                        )}
                         <div className="pm-fixed-slot">
                             {activeMode.speed.mode === 'progressive' ? (
                                 <div className="pm-slot-note">
@@ -464,7 +469,7 @@ const SettingsSheet = ({
 
                     {/* 4. 句末停顿（子选项预留固定最小高度） */}
                     <section className="pm-section">
-                        <span className="pm-section-label">{t('句末停顿', 'End-of-line pause')}</span>
+                        <span className="pm-section-label"><Pause size={16} aria-hidden />{t('句末停顿', 'End-of-line pause')}</span>
                         <div className="pm-chip-flow">
                             {([
                                 ['off', t('无停顿', 'None')],
@@ -491,6 +496,16 @@ const SettingsSheet = ({
                             ))}
                         </div>
 
+                        {activeMode.gap.mode === 'fixed' && (
+                            <FineTune label={t('固定停顿', 'Pause duration')} min={0.5} max={30} step={0.5}
+                                value={activeMode.gap.seconds} display={`${activeMode.gap.seconds}s`}
+                                onChange={(seconds) => onUpdateActiveMode((cur) => ({ ...cur, gap: { mode: 'fixed', seconds } }))} />
+                        )}
+                        {activeMode.gap.mode === 'dynamic' && (
+                            <FineTune label={t('跟读留白', 'Pause ratio')} min={0.5} max={3} step={0.1}
+                                value={activeMode.gap.ratio} display={formatSpeedRate(activeMode.gap.ratio)}
+                                onChange={(ratio) => onUpdateActiveMode((cur) => ({ ...cur, gap: { mode: 'dynamic', ratio } }))} />
+                        )}
                         <div className="pm-fixed-slot">
                             {activeMode.gap.mode === 'fixed' ? (
                                 <div className="pm-chip-flow">

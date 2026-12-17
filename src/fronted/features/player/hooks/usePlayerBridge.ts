@@ -15,8 +15,8 @@ import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import { TRANSCRIPTION_CHUNK_SECONDS } from '@/common/contracts/transcript/transcript-task';
 import { useAutoClipOnWatch } from '@/fronted/features/player/hooks/useAutoClipOnWatch';
+import { detectChineseOnlySubtitle } from '@/common/utils/detectChineseOnlySubtitle';
 import {
-    detectChineseOnlySubtitle,
     mergeChineseOnlySuspicion,
     useSubtitleSuspicion,
 } from '@/fronted/features/player/subtitleSuspicion';

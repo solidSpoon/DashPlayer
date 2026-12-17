@@ -1,8 +1,11 @@
+import { getNativeBridge } from './nativeBridge';
+
 /** 手机页偏好存储键；按浏览器 origin 隔离，换端口后需要重新设置。 */
 export const PREF_KEYS = {
     showEnglish: 'dashplayer.mobile.showEnglish',
     showTranslation: 'dashplayer.mobile.showTranslation',
     speed: 'dashplayer.mobile.speed',
+    speedSource: 'dashplayer.mobile.speedSource',
 } as const;
 
 /** 播放页 hash；列表页是 `#/`。 */
@@ -44,9 +47,6 @@ export const ensureListHistory = (): void => {
     }
     seedListHistory();
 };
-
-/** 可选的播放倍速。 */
-export const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5] as const;
 
 /** 手机页语言偏好：跟随系统、强制中文或强制英文。 */
 export type MobileLanguage = 'auto' | 'zh' | 'en';
@@ -149,17 +149,18 @@ export const loadBoolPref = (key: string, fallback: boolean): boolean => {
 };
 
 /**
- * 读取倍速偏好。
- *
- * @returns 合法的播放倍速。
+ * 只恢复相同预设下手动调整的固定倍速。未调整过时沿用共享预设。
  */
-export const loadSpeedPref = (): number => {
-    try {
-        const value = Number(localStorage.getItem(PREF_KEYS.speed));
-        return (SPEED_OPTIONS as readonly number[]).includes(value) ? value : 1;
-    } catch {
-        return 1;
+export const loadSpeedPref = (presetId: string, presetRate: number): number => {
+    const raw = localStorage.getItem(PREF_KEYS.speed);
+    if (raw === null) return presetRate;
+    const key = localStorage.getItem(PREF_KEYS.speedSource);
+    if (key !== `${presetId}:${presetRate}`) return presetRate;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0.25 || value > 4) {
+        throw new Error(t('保存的倍速超出范围', 'Saved speed is out of range'));
     }
+    return value;
 };
 
 /**
@@ -278,9 +279,14 @@ export const tokenizeSubtitle = (text: string): SubtitleToken[] => {
 };
 
 /**
- * 触发一次很短的震动反馈；iOS 不支持时静默跳过。
+ * 安卓应用使用系统轻触反馈，浏览器仅在支持振动时触发短振。
  */
 export const tapFeedback = (): void => {
+    const bridge = getNativeBridge();
+    if (bridge?.tapFeedback) {
+        bridge.tapFeedback();
+        return;
+    }
     if (typeof navigator.vibrate === 'function') {
         try {
             navigator.vibrate(8);

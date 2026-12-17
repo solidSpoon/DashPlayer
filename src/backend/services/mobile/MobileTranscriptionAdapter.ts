@@ -74,11 +74,11 @@ export default class MobileTranscriptionAdapter {
             };
         }
 
-        const mappedStatus = this.mapStatus(matched.status);
-        // 内存中仍有活跃增量会话但数据库尚未刷新为 in_progress 时，按运行中展示
-        const status: MobileTranscriptionState = snapshot !== null && mappedStatus === 'idle'
-            ? 'in_progress'
-            : mappedStatus;
+        const status = this.mapStatus(matched.status);
+        // 重新生成时新会话先于任务表更新，不能把上次的终态和进度返回给新会话。
+        if (snapshot && status !== 'init' && status !== 'in_progress') {
+            return { status: 'in_progress', progress: null, incrementalSubtitles };
+        }
         const currentChunk = matched.result?.currentChunk;
         const totalChunks = matched.result?.totalChunks;
         const progress = this.computeProgress(status, matched.result?.phase, currentChunk, totalChunks);
@@ -104,6 +104,10 @@ export default class MobileTranscriptionAdapter {
      */
     public async start(watchId: string, currentPosition?: number): Promise<MobileStartTranscriptionResult> {
         const sourcePath = await this.resolveSourcePath(watchId);
+        // 用户重新进入播放页时接续正在生成的字幕，不重复提交同一个文件。
+        if (await this.aiFuncService.getTranscriptionSnapshot({ filePath: sourcePath })) {
+            return { started: true, modelMissing: false };
+        }
         const outcome = await this.aiFuncService.transcript({
             filePath: sourcePath,
             currentPosition: typeof currentPosition === 'number' && Number.isFinite(currentPosition)
