@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented in this file.
 
+## [6.33.0](https://github.com/solidSpoon/DashPlayer/compare/v6.32.1...v6.33.0) (2026-12-17)
+
+
+### Features
+
+* **android:** 接入遵循系统设置的轻触反馈 ([eee72dc](https://github.com/solidSpoon/DashPlayer/commit/eee72dcfde2af3036bbd6cbbcc23aa4dc11bb53f))
+* **android:** 支持播放和词汇漫游自动进入系统画中画 ([cf17032](https://github.com/solidSpoon/DashPlayer/commit/cf17032f6286cee8da77eda179244754bacab24f))
+* **brand:** 增加立体星星和图标搭档素材并更新安装动画 ([a88269e](https://github.com/solidSpoon/DashPlayer/commit/a88269eb7d04322104410eebe6ebe9cec86f447d))
+* **desktop:** 点击侧栏图标切换星星与字母的合体动画 ([ac50968](https://github.com/solidSpoon/DashPlayer/commit/ac5096870eda21b95c326607faf5403ec0f06314))
+* **mobile:** 为漫游当前句补译并预加载相邻词条译文 ([f5ca2d9](https://github.com/solidSpoon/DashPlayer/commit/f5ca2d94688c6f8ec4447b90aaeeb26bda752d70))
+* **mobile:** 完善安卓分享下载、字幕与画中画体验，更新移动端界面和品牌动效 ([c57127b](https://github.com/solidSpoon/DashPlayer/commit/c57127b917469214aba0883153294dd9aff36e73))
+* **mobile:** 接入逐句训练和连续倍速调节并优化播放设置 ([280aba6](https://github.com/solidSpoon/DashPlayer/commit/280aba6d93227da1b6be62eaac38d106ed04bfaa))
+* **mobile:** 更新侧栏和最近学习页并接入品牌动效与等宽语言选择 ([fd6d9b4](https://github.com/solidSpoon/DashPlayer/commit/fd6d9b41fa78e618d528c546f562898b79b42091))
+* **mobile:** 观看达标后沿用桌面端设置自动裁切生词片段 ([08721b7](https://github.com/solidSpoon/DashPlayer/commit/08721b76e8a14f1549cd0c2ef3662b9709028ed7))
+
+
+### Bug Fixes
+
+* **desktop:** 扩展侧栏动画透明画布并保持字母大小一致 ([2746ef3](https://github.com/solidSpoon/DashPlayer/commit/2746ef3ed9c565a11793910525132c843617b29f))
+* **desktop:** 星星与字母合体后还原原图标的纯黄色星形 ([84844a8](https://github.com/solidSpoon/DashPlayer/commit/84844a8e33895a60e06d4b0fbba93830ed35128b))
+* **mobile:** 使用逐帧动画保证 iOS 切换主题时重播星星碰撞 ([72d0272](https://github.com/solidSpoon/DashPlayer/commit/72d027274d44c4ffa095eb4f325733a1146a87ae))
+* **mobile:** 修复 iOS 侧栏语言胶囊未包住英文按钮的问题 ([bbead44](https://github.com/solidSpoon/DashPlayer/commit/bbead4405851ad64daf2cca5363fab679c91929c))
+* **mobile:** 在播放页统一检查字幕并同步转录进度与增量译文 ([48db8ff](https://github.com/solidSpoon/DashPlayer/commit/48db8ff4290129914c2c69ef5fb92c7b6663e999))
+* **mobile:** 接收安卓分享链接并自动启动下载 ([b4f8089](https://github.com/solidSpoon/DashPlayer/commit/b4f8089056222ea1d04dd347e3de2c3581f8f268))
+
+
+### Performance Improvements
+
+* **mobile:** 优化漫游翻页减速、回弹和底部留白 ([8ce0b18](https://github.com/solidSpoon/DashPlayer/commit/8ce0b184ed5586ec1db7b42448eda3051571442e))
+
 ## [6.32.1](https://github.com/solidSpoon/DashPlayer/compare/v6.32.0...v6.32.1) (2026-12-13)
 
 
