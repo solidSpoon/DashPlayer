@@ -1,7 +1,7 @@
 import { BrandStar } from '../../shared/BrandStar';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Headphones, Menu, Play } from 'lucide-react';
+import { Headphones, Menu } from 'lucide-react';
 import type { MobileRecentItem } from '@/common/contracts/mobile-web';
 import { mobileApi } from '../../shared/api';
 import { useMobileDrawer } from '../../shared/DrawerContext';
@@ -11,9 +11,8 @@ import { formatClock, formatRelative, t, tapFeedback } from '../../shared/lib';
  * 最近播放卡片。
  *
  * @param item 最近播放条目。
- * @param latest 首项有实际进度时突出续播入口。
  */
-const RecentCard = ({ item, latest }: { item: MobileRecentItem; latest: boolean }) => {
+const RecentCard = ({ item }: { item: MobileRecentItem }) => {
     const [thumbFailed, setThumbFailed] = React.useState(false);
     const showImage = !item.isAudio && !thumbFailed;
     const mediaClass = [
@@ -44,12 +43,6 @@ const RecentCard = ({ item, latest }: { item: MobileRecentItem; latest: boolean 
                         </>
                     )}
                 </div>
-                {latest && item.position > 0 && (
-                    <span className="item-resume">
-                        <Play size={12} fill="currentColor" aria-hidden />
-                        {t('继续学习', 'Resume')}
-                    </span>
-                )}
                 {item.position > 0 && (
                     <div className="item-pos">
                         {t(
@@ -409,8 +402,8 @@ const RecentPage = () => {
 
                     {error === null && items !== null && items.length > 0 && (
                         <div className="list">
-                            {items.map((item, index) => (
-                                <RecentCard key={item.id} item={item} latest={index === 0} />
+                            {items.map((item) => (
+                                <RecentCard key={item.id} item={item} />
                             ))}
                         </div>
                     )}
