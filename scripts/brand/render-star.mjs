@@ -20,7 +20,7 @@ try {
     browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
     const page = await browser.newPage();
     await page.evaluate(bundle.outputFiles[0].text);
-    /** 按动作名、帧数和像素边长导出透明素材。安装动画按整周期采样，避免重复末帧。 */
+    /** 按动作名、帧数和像素高度导出透明素材。安装动画按整周期采样，避免重复末帧。 */
     async function render(mode, count, size = 160) {
         const frames = [];
         for (let i = 0; i < count; i++) {

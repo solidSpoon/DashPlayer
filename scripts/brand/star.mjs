@@ -233,13 +233,16 @@ const starFill = path.getAttribute('fill');
 if (!starOutline || !starFill) throw new Error('应用图标缺少星形轮廓或填色');
 const flatStar = new Path2D(starOutline);
 
-/** 按画布边长绘制原标识。桌面合体时字母逐渐居中放大，落地后恢复原图标比例。 */
+/** 以画布高度为基准绘制原标识。桌面字母只横移和轻摆，两种姿势保持等大。 */
 function drawLetter(ctx, size, u, docking) {
     ctx.save();
-    const progress = docking ? T.MathUtils.smoothstep(u, .17, .79) : 0;
-    const scale = 1 + .4 * progress;
+    const scale = docking ? 1.4 : 1;
     ctx.scale(size / 1200, size / 1200);
-    ctx.translate(415 + 185 * progress, 945 + 166 * progress);
+    if (docking) {
+        ctx.translate(570 + 230 * T.MathUtils.smoothstep(u, .17, .79), 1111);
+    } else {
+        ctx.translate(415, 945);
+    }
     ctx.rotate(docking
         ? .065 * bump(u, .36, .12) - .075 * bump(u, .76, .075)
         : -.105 * bump(u, .61, .08) + .055 * bump(u, .76, .09));
@@ -304,20 +307,26 @@ function dock(u) {
     const flight = T.MathUtils.clamp((u - .17) / .56, 0, 1);
     const lift = 4 * flight * (1 - flight);
     const squash = .14 * bump(u, .15, .055) + .17 * bump(u, .76, .055) - .05 * lift;
-    const scale = .61 - .14 * flight + .055 * lift;
+    const scale = .67 - .20 * flight + .055 * lift;
     group.scale.set(scale * (1 + .6 * squash), scale * (1 - squash), scale);
     group.position.set(
-        .715 - 1.205 * flight,
-        -.37 - .055 * flight + .99 * lift - .42 * squash + .06 * bump(u, .87, .06),
+        1.12 - 1.61 * flight,
+        -.61 + .185 * flight + 1.19 * lift - .42 * squash + .06 * bump(u, .87, .06),
         .09 + .36 * lift,
     );
     group.rotation.set(.02 - .17 * lift, -.19 * (1 - flight) - .3 * lift, .12 * (1 - flight) + .38 * lift);
 }
 
-/** 从高清画布缩采样，返回透明的单帧图片，边长按输出像素指定。 */
+/** 按指定像素高度缩采样透明单帧。桌面帧向两侧扩展视野，其他动作保持正方形。 */
 window.renderStar = function renderStar(mode, progress, size) {
     const installer = mode === 'install';
     const docking = mode === 'dock';
+    const aspect = docking ? 4 / 3 : 1;
+    if (camera.aspect !== aspect) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+        renderer.setSize(768 * aspect, 768, false);
+    }
     const paired = installer || mode === 'duet';
     // 安装循环在碰肩后留出短暂停顿，闭眼微笑后再轻眨一次。
     const u = installer ? Math.min(1, progress / 0.78) : progress;
@@ -337,13 +346,14 @@ window.renderStar = function renderStar(mode, progress, size) {
     }
     renderer.render(scene, camera);
     const frame = document.createElement('canvas');
-    frame.width = frame.height = size;
+    frame.width = size * aspect;
+    frame.height = size;
     const ctx = frame.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     if (paired || docking) drawLetter(ctx, size, u, docking);
     if (installer) drawSticker(ctx, size);
     // 玩偶落稳后淡出，反向播放时在起跳前恢复表情。
     if (docking) ctx.globalAlpha = 1 - T.MathUtils.smoothstep(u, .77, .94);
-    ctx.drawImage(canvas, 0, 0, size, size);
+    ctx.drawImage(canvas, 0, 0, frame.width, frame.height);
     return frame.toDataURL('image/png').split(',')[1];
 };

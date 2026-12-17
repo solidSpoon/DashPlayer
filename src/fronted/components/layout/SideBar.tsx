@@ -69,7 +69,7 @@ const SideBar = ({ compact }: SideBarProps) => {
                     type="button"
                     className={cn(
                         'sidebar-duet no-drag cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-yellow-500',
-                        compact ? 'size-14' : 'size-24'
+                        compact ? 'w-16 h-12' : 'w-36 h-27'
                     )}
                     aria-label={t('joinStar')}
                     aria-pressed={joined}
