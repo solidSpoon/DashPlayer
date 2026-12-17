@@ -514,6 +514,9 @@
 }
 
 .drawer-lang-group {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
     padding: 6px;
     gap: 2px;
 }
@@ -521,7 +524,7 @@
 .drawer-lang-group svg { margin: 0 6px 0 9px; }
 
 .drawer-lang-btn {
-    flex: 0 0 46px;
+    width: 46px;
     padding: 0;
     white-space: nowrap;
     height: 40px;
