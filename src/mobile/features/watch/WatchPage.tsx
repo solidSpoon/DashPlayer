@@ -1,3 +1,4 @@
+import { BrandStar } from '../../shared/BrandStar';
 import React from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Headphones, Loader2, MoreHorizontal, Pause, Play, Subtitles } from 'lucide-react';
@@ -13,11 +14,13 @@ import {
     DEFAULT_ACTIVE_PLAYBACK_MODE,
     generateAutoPresetName,
     getMobilePresetDisplayName,
+    formatSpeedRate,
+    presetMatchesActive,
     presetToActiveMode,
 } from './playbackMode';
 import SettingsSheet from './SettingsSheet';
 import VideoBar from './VideoBar';
-import { t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
+import { loadSpeedPref, PREF_KEYS, savePref, t, tapFeedback, tokenizeSubtitle } from '../../shared/lib';
 import { detectChineseOnlySubtitle } from '@/common/utils/detectChineseOnlySubtitle';
 import { Snackbar, useSnackbar } from '../../shared/Snackbar';
 import { computeAutoClipWatchThresholdSeconds, isNaturalPlayback } from '@/common/utils/autoClipWatch';
@@ -91,6 +94,11 @@ const WatchPlayer = ({
         longPressTimer: number | null;
     } | null>(null);
 
+    /** 续播被系统拒绝时保留手动继续入口，并展示失败原因。 */
+    const onResumeError = React.useCallback((error: Error) => {
+        show({ pose: 'error', message: error.message });
+    }, [show]);
+
     const isTranscribing = command === 'start' || command === 'poll' || command === 'cancel';
     const incremental = transcription?.incrementalSubtitles;
     const effectiveDetail = React.useMemo<MobileWatchDetail>(() => (
@@ -111,17 +119,11 @@ const WatchPlayer = ({
         duration,
         settingsOpen,
         dict,
-        repeatOn,
-        autoPauseOn,
-        speed,
         theme,
         openSettings,
         closeSettings,
         toggleEnglish,
         toggleTranslation,
-        toggleRepeat,
-        toggleAutoPause,
-        changeSpeed,
         changeTheme,
         seekLine,
         togglePlay,
@@ -138,7 +140,7 @@ const WatchPlayer = ({
         handleEnded,
         handleError,
         handleLoadedData,
-    } = useWatchPlayer(effectiveDetail, effectiveDetail !== detail);
+    } = useWatchPlayer(effectiveDetail, activeMode, effectiveDetail !== detail, onResumeError);
     const navigate = useNavigate();
     useNativePictureInPicture(!detail.isAudio && !paused && videoReady && !videoError, togglePlay);
     const hasSubtitles = effectiveDetail.subtitles.length > 0;
@@ -368,19 +370,23 @@ const WatchPlayer = ({
         let cancelled = false;
         void mobileApi.getPlaybackModes()
             .then((cfg) => {
-                if (!cancelled && cfg.presets.length > 0) {
-                    setPresets(cfg.presets);
-                    const matched = cfg.presets.find((p) => p.id === cfg.activePresetId) ?? cfg.presets[0];
-                    if (matched) {
-                        setActiveMode(presetToActiveMode(matched));
-                    }
+                if (cancelled) return;
+                const matched = cfg.presets.find((p) => p.id === cfg.activePresetId);
+                if (!matched) throw new Error(t('找不到当前播放预设', 'Active preset not found'));
+                setPresets(cfg.presets);
+                const next = presetToActiveMode(matched);
+                if (next.speed.mode === 'fixed') {
+                    next.speed.rate = loadSpeedPref(matched.id, next.speed.rate);
                 }
+                setActiveMode((current) => current === DEFAULT_ACTIVE_PLAYBACK_MODE ? next : current);
             })
-            .catch(() => {});
+            .catch((error: Error) => {
+                if (!cancelled) show({ pose: 'error', message: error.message });
+            });
         return () => {
             cancelled = true;
         };
-    }, [detail.id]);
+    }, [detail.id, show]);
 
     // 启动、首次查询与轮询互斥，上一轮返回后才安排下一轮。
     React.useEffect(() => {
@@ -488,7 +494,7 @@ const WatchPlayer = ({
                 show({ message: t('已开始自动裁切生词片段', 'Started clipping vocabulary examples') });
             }
         }).catch((err: unknown) => {
-            show({ message: err instanceof Error ? err.message : String(err) });
+            show({ pose: 'error', message: err instanceof Error ? err.message : String(err) });
         });
     }, [command, detail.id, detail.subtitles.length, show, watchThresholdReached]);
 
@@ -514,44 +520,21 @@ const WatchPlayer = ({
         return () => document.removeEventListener('visibilitychange', handleVisibility);
     }, [detail.id, videoRef]);
 
-    /** 将当前实时模式参数同步到播放器引擎。 */
-    const applyActiveModeToPlayer = React.useCallback((next: ActivePlaybackMode): void => {
-        const targetRate = next.speed.mode === 'progressive'
-            ? (next.speed.rates[0] ?? 1.0)
-            : next.speed.rate;
-        changeSpeed(targetRate);
-        const wantRepeat = next.repeat.type === 'infinite' || (next.repeat.type === 'count' && next.repeat.times > 1);
-        if (wantRepeat !== repeatOn) {
-            toggleRepeat();
-        }
-        const wantAutoPause = next.gap.mode === 'manual';
-        if (wantAutoPause !== autoPauseOn) {
-            toggleAutoPause();
-        }
-    }, [autoPauseOn, changeSpeed, repeatOn, toggleAutoPause, toggleRepeat]);
-
     /** 持久化预设列表到电脑端共享配置。 */
     const persistPresetsToDesktop = React.useCallback((nextPresets: PlaybackModePresetDTO[], nextActiveId: string): void => {
         void mobileApi.savePlaybackModes({
             presets: nextPresets,
             activePresetId: nextActiveId,
             initialized: true,
-        }).catch(() => {});
-    }, []);
+        }).catch((error: Error) => show({ pose: 'error', message: error.message }));
+    }, [show]);
 
+    /** 显式选择共享预设时结束本机的临时调速。 */
     const handleSelectPreset = (preset: PlaybackModePresetDTO): void => {
+        savePref(PREF_KEYS.speedSource, '');
         const nextMode = presetToActiveMode(preset);
         setActiveMode(nextMode);
-        applyActiveModeToPlayer(nextMode);
         persistPresetsToDesktop(presets, preset.id);
-    };
-
-    const handleUpdateActiveMode = (updater: (cur: ActivePlaybackMode) => ActivePlaybackMode): void => {
-        setActiveMode((cur) => {
-            const next = updater(cur);
-            applyActiveModeToPlayer(next);
-            return next;
-        });
     };
 
     const handleUpdateCurrentPreset = (presetId: string): void => {
@@ -588,6 +571,7 @@ const WatchPlayer = ({
         persistPresetsToDesktop(nextPresets, newPreset.id);
     };
 
+    /** 删除指定预设，若正在使用则同步切换到保留的预设。 */
     const handleDeletePreset = (presetId: string): void => {
         if (presetId === 'normal') {
             return;
@@ -598,13 +582,13 @@ const WatchPlayer = ({
         if (activeMode.activePresetId === presetId && fallback) {
             const nextMode = presetToActiveMode(fallback);
             setActiveMode(nextMode);
-            applyActiveModeToPlayer(nextMode);
             persistPresetsToDesktop(nextPresets, fallback.id);
         } else {
             persistPresetsToDesktop(nextPresets, activeMode.activePresetId);
         }
     };
 
+    /** 恢复内置预设并保留自定义项。 */
     const handleRestoreBuiltinPresets = (): void => {
         const defaults = createDefaultPlaybackModePresets();
         const customPresets = presets.filter((p) => !p.builtin && !defaults.some((d) => d.id === p.id));
@@ -613,20 +597,25 @@ const WatchPlayer = ({
         setPresets(nextPresets);
         const nextMode = presetToActiveMode(nextActive);
         setActiveMode(nextMode);
-        applyActiveModeToPlayer(nextMode);
         persistPresetsToDesktop(nextPresets, nextActive.id);
     };
 
     const activePreset = presets.find((p) => p.id === activeMode.activePresetId);
-    const modeLabel = activePreset
+    /** 滑杆与快捷档共用相同的播放参数，临时调速不改写电脑端预设。 */
+    const handleUpdateActiveMode = (update: (current: ActivePlaybackMode) => ActivePlaybackMode) => {
+        const next = update(activeMode);
+        if (next.speed !== activeMode.speed && next.speed.mode === 'fixed' && activePreset?.speed.mode === 'fixed') {
+            savePref(PREF_KEYS.speed, String(next.speed.rate));
+            savePref(PREF_KEYS.speedSource, `${activePreset.id}:${activePreset.speed.rate}`);
+        }
+        setActiveMode(next);
+    };
+
+    const modeLabel = activePreset && presetMatchesActive(activePreset, activeMode)
         ? getMobilePresetDisplayName(activePreset)
-        : repeatOn
-            ? t('循环', 'Repeat')
-            : autoPauseOn
-                ? t('句末暂停', 'Pause')
-                : speed !== 1
-                    ? `${speed}×`
-                    : t('常规', 'Normal');
+        : activeMode.speed.mode === 'progressive'
+            ? t('递进倍速', 'Progressive')
+            : formatSpeedRate(activeMode.speed.rate);
 
     const transcriptionBadge = !isTranscribing ? null
         : command === 'start' ? t('启动中', 'Starting')
@@ -1002,6 +991,7 @@ const WatchDetailLoader = ({
         return (
             <div className="view watch">
                 <div className="state">
+                    <BrandStar pose="error" />
                     <div className="state-title">{t('打不开这个视频', 'Cannot open this video')}</div>
                     <div className="state-text">{error}</div>
                     <Link className="retry-btn" to="/">
@@ -1041,6 +1031,7 @@ const WatchPage = () => {
         return (
             <div className="view watch">
                 <div className="state">
+                    <BrandStar pose="error" />
                     <div className="state-title">{t('打不开这个视频', 'Cannot open this video')}</div>
                     <div className="state-text">{t('缺少视频标识', 'Missing video id')}</div>
                     <Link className="retry-btn" to="/">
