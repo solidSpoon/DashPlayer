@@ -1,0 +1,58 @@
+/* 用整数帧控制八列四行的帧图，中途再次点击时从当前姿势折返。 */
+@property --sidebar-duet-frame {
+    syntax: "<integer>";
+    initial-value: 0;
+    inherits: true;
+}
+
+.sidebar-duet {
+    position: relative;
+    background-image: url('../../../../assets/brand/star/dock-frames.webp');
+    background-repeat: no-repeat;
+    background-size: 800% 400%;
+    background-position:
+        calc(mod(var(--sidebar-duet-frame), 8) * 100% / 7)
+        calc(round(down, var(--sidebar-duet-frame) / 8, 1) * 100% / 3);
+}
+
+.sidebar-duet[aria-pressed="true"] {
+    --sidebar-duet-frame: 31;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .sidebar-duet {
+        transition: --sidebar-duet-frame 1s linear;
+    }
+}
+
+/* 视线层只覆盖并肩首帧的眼睛。起跳即隐藏，落地后自动恢复。 */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    .sidebar-duet[aria-pressed="false"]::after {
+        content: "";
+        position: absolute;
+        left: 65%;
+        top: 55%;
+        width: 25%;
+        height: 25%;
+        pointer-events: none;
+        opacity: calc(1 - var(--sidebar-duet-frame));
+        clip-path: ellipse(39% 35% at 48% 52%);
+        --eye-frame: var(--gaze, 12);
+        background-image: url('../../../../assets/brand/star/gaze-frames.webp');
+        background-size: 800% 400%;
+        background-repeat: no-repeat;
+        background-position:
+            calc(mod(var(--eye-frame), 8) * 100% / 7)
+            calc(round(down, var(--eye-frame) / 8, 1) * 100% / 3);
+        animation: duet-blink 7s steps(1) infinite;
+    }
+}
+
+@keyframes duet-blink {
+    96% { --eye-frame: 26; }
+    96.5% { --eye-frame: 27; }
+    97% { --eye-frame: 28; }
+    98% { --eye-frame: 29; }
+    98.5% { --eye-frame: 30; }
+    99% { --eye-frame: var(--gaze, 12); }
+}

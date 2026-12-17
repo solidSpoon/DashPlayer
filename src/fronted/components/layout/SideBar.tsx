@@ -1,11 +1,12 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import React, { cloneElement, type ReactElement } from 'react';
 import { cn } from '@/fronted/lib/utils';
-import './SideBar.css';
+import BrandDuet from './BrandDuet';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import { AudioLines, BookOpen, Captions, Download, Rotate3D, Settings, Star, Video } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
+/** 桌面导航的显示选项。 */
 export interface SideBarProps {
     compact?: boolean;
 }
@@ -16,7 +17,6 @@ const SideBar = ({ compact }: SideBarProps) => {
     const navigate = useNavigate();
     const location = useLocation();
     const videoId = useFile((s) => s.videoId);
-    const [joined, setJoined] = React.useState(false);
     const item = (
         text: string,
         path: string,
@@ -65,16 +65,7 @@ const SideBar = ({ compact }: SideBarProps) => {
                     'flex-1 flex items-center justify-center min-h-fit py-10'
                 )}
             >
-                <button
-                    type="button"
-                    className={cn(
-                        'sidebar-duet no-drag cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-yellow-500',
-                        compact ? 'w-16 h-12' : 'w-36 h-27'
-                    )}
-                    aria-label={t('joinStar')}
-                    aria-pressed={joined}
-                    onClick={() => setJoined(!joined)}
-                />
+                <BrandDuet className={compact ? 'w-16' : 'w-36'} />
             </div>
             <div className={cn('basis-3/4 flex flex-col p-3 gap-1')}>
                 {item(

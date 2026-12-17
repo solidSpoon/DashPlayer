@@ -320,7 +320,8 @@ function dock(u) {
 /** 按指定像素高度缩采样透明单帧。桌面帧向两侧扩展视野，其他动作保持正方形。 */
 window.renderStar = function renderStar(mode, progress, size) {
     const installer = mode === 'install';
-    const docking = mode === 'dock';
+    const gaze = mode === 'gaze';
+    const docking = mode === 'dock' || gaze;
     const aspect = docking ? 4 / 3 : 1;
     if (camera.aspect !== aspect) {
         camera.aspect = aspect;
@@ -330,7 +331,22 @@ window.renderStar = function renderStar(mode, progress, size) {
     const paired = installer || mode === 'duet';
     // 安装循环在碰肩后留出短暂停顿，闭眼微笑后再轻眨一次。
     const u = installer ? Math.min(1, progress / 0.78) : progress;
-    if (docking) {
+    if (gaze) {
+        // 前二十五格按从左上到右下排列视线，最后七格沿用待机眨眼。
+        const index = Math.round(progress * 31);
+        if (index < 25) {
+            pose('idle', 0);
+            const dx = index % 5 - 2;
+            const dy = Math.floor(index / 5) - 2;
+            for (const { pupil } of eyes) {
+                pupil.position.x += dx * .029;
+                pupil.position.y -= dy * .031;
+            }
+        } else {
+            pose('blink', (index - 25) / 6);
+        }
+        dock(0);
+    } else if (docking) {
         pose(u > .62 && u < .87 ? 'smile' : 'idle', u);
         dock(u);
     } else if (paired) {
@@ -350,6 +366,14 @@ window.renderStar = function renderStar(mode, progress, size) {
     frame.height = size;
     const ctx = frame.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
+    if (gaze) {
+        // 只导出并肩姿势的眼睛区域，避免复制整张图标。
+        frame.width = size / 3;
+        frame.height = size / 4;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(canvas, -size * 208 / 240, -size * 132 / 240, size * aspect, size);
+        return frame.toDataURL('image/png').split(',')[1];
+    }
     if (paired || docking) drawLetter(ctx, size, u, docking);
     if (installer) drawSticker(ctx, size);
     // 玩偶落稳后淡出，反向播放时在起跳前恢复表情。
