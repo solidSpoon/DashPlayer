@@ -29,6 +29,8 @@ import { cn } from '@/fronted/lib/utils';
 export interface VideoPlayerPaneProps {
   /** 当前选中待播放的学习片段。 */
   clip: VideoClip | null;
+  /** 正在确定首个片段时保持播放控制挂载，避免丢失切词时的播放意图。 */
+  waitingForClip: boolean;
   /** 当前选中的学习单词；为空表示处于“全部片段”浏览态。 */
   selectedWord: WordItem | null;
   /** 当前激活的字幕行下标。 */
@@ -70,6 +72,7 @@ export interface VideoPlayerPaneProps {
  */
 export default function VideoPlayerPane({
   clip,
+  waitingForClip,
   selectedWord,
   lineIdx,
   onLineIdxChange,
@@ -225,7 +228,8 @@ export default function VideoPlayerPane({
               )}
             </div>
 
-            <p className="text-[15px] text-foreground/75 leading-relaxed line-clamp-2">
+            {/* 预留两行释义，切词或刷新释义时保持视频和字幕的位置。 */}
+            <p className="min-h-[2lh] text-[15px] text-foreground/75 leading-relaxed line-clamp-2">
               {selectedWord.translate || tCommon('noDefinition')}
             </p>
           </div>
@@ -253,6 +257,17 @@ export default function VideoPlayerPane({
       </div>
     </TooltipProvider>
   );
+
+  if (waitingForClip) {
+    return (
+      <div className="h-full flex flex-col gap-4 min-h-0">
+        {selectedWord && renderHeaderBar()}
+        <div className="flex flex-1 items-center justify-center" role="status" aria-label={tCommon('loading')}>
+          <Loader2 className="size-5 text-muted-foreground motion-safe:animate-spin" />
+        </div>
+      </div>
+    );
+  }
 
   // 选中了单词但该单词还没有任何视频片段
   if (!clip) {

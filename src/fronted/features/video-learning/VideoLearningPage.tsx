@@ -64,16 +64,6 @@ type LearningClipQueryResult = {
 
 const PAGE_SIZE = 30;
 const CLIP_SEARCH_PREFIX = `${apiPath('video-learning/search')}::`;
-const DEFAULT_LEARNING_RESPONSE: LearningClipQueryResult = {
-  success: true,
-  queryWord: '',
-  data: {
-    items: [],
-    total: 0,
-    page: 1,
-    pageSize: PAGE_SIZE,
-  },
-};
 
 /**
  * 判断键盘事件发生时用户是否正处于输入控件、弹层或菜单交互中。
@@ -157,6 +147,7 @@ export default function VideoLearningPage() {
     words,
     setWords,
     loading,
+    initialSelectionPending,
     fetchWords,
     recoverVocabularyStudio,
     exportTemplate,
@@ -171,8 +162,9 @@ export default function VideoLearningPage() {
 
   const selectedWordValue = selectedWord?.word ?? '';
   const searchKey = `${CLIP_SEARCH_PREFIX}word=${selectedWordValue}::page=${page}::size=${PAGE_SIZE}`;
-  const { data: learningClips = DEFAULT_LEARNING_RESPONSE, isValidating } = useSWR(
-    searchKey,
+  // 首次选词前的空值不代表用户选择了全部片段，避免先展示另一组视频。
+  const { data: learningClips, isValidating, isLoading } = useSWR(
+    initialSelectionPending ? null : searchKey,
     async (): Promise<LearningClipQueryResult> => {
       const res = await videoLearningApi.search({
         word: selectedWordValue,
@@ -184,7 +176,7 @@ export default function VideoLearningPage() {
         queryWord: selectedWordValue,
       };
     },
-    { fallbackData: DEFAULT_LEARNING_RESPONSE, keepPreviousData: true },
+    { keepPreviousData: true },
   );
 
   const clips: VideoClip[] = useMemo(() => {
@@ -196,7 +188,7 @@ export default function VideoLearningPage() {
   const totalClips = learningClips?.success ? learningClips.data.total : 0;
   const totalPages = totalClips > 0 ? Math.ceil(totalClips / PAGE_SIZE) : 1;
   const loadedPage = learningClips?.success ? learningClips.data.page : page;
-  const loadedWord = learningClips.queryWord;
+  const loadedWord = learningClips?.queryWord;
   const isCurrentQueryLoaded = loadedWord === selectedWordValue && loadedPage === page;
   const isPageSwitching = isValidating && !isCurrentQueryLoaded;
 
@@ -601,7 +593,11 @@ export default function VideoLearningPage() {
 
   const SidebarIcon = sidebarCollapsed ? PanelLeftOpen : PanelLeftClose;
   const sidebarLabel = sidebarCollapsed ? t('vocabularyStudio.expandSidebar') : t('vocabularyStudio.collapseSidebar');
-  const showFullEmptyState = !selectedWord && clips.length === 0;
+  // 查询与选中首个片段之间也有一次渲染，此时不展示空库或无片段提示。
+  const waitingForClip = initialSelectionPending || (!currentClip && (
+    isLoading || (isCurrentQueryLoaded && clips.length > 0)
+  ));
+  const showFullEmptyState = !waitingForClip && !selectedWord && clips.length === 0;
 
   return (
     <div className="word-studio w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
@@ -732,6 +728,7 @@ export default function VideoLearningPage() {
             ) : (
               <VideoPlayerPane
                 clip={currentClip}
+                waitingForClip={waitingForClip}
                 selectedWord={selectedWord}
                 lineIdx={currentLineIndex}
                 onLineIdxChange={goToLine}
