@@ -32,7 +32,7 @@ import { useDevPlayerEntry } from '@/fronted/features/player/dev/useDevPlayerEnt
 
 const logger = getRendererLogger('PlayerWithControlsPage');
 const MODE_SWITCH_TOAST_ID = 'mode-switch-toast';
-/** 根据窗口尺寸排列控制面板和文件列表，仅让顶行面板避开苹果系统的窗口拖动区。 */
+/** 根据窗口尺寸排列控制面板和文件列表，仅让顶行面板避开窗口按钮和标题栏拖动区。 */
 const PlayerWithControlsPage = () => {
     const {videoId} = useParams();
     const [_searchParams, setSearchParams] = useSearchParams();
@@ -425,7 +425,7 @@ const PlayerWithControlsPage = () => {
                                 w('md') && 'row-start-1 col-start-3 pl-1'
                             )}
                         >
-                            <FileBrowser reserveTitleBar={isMac && (w('md') || !h('md'))} />
+                            <FileBrowser reserveTitleBar={w('md') || !h('md')} />
                         </div>
 
                         <div
@@ -437,7 +437,7 @@ const PlayerWithControlsPage = () => {
                                 // 左侧导航已有内边距，右侧文件列表只留了四像素。
                                 showPlayer && 'mr-7',
                                 showPlayer && !w('xl') && 'ml-5',
-                                showPlayer && isMac && 'mt-10'
+                                showPlayer && 'mt-10'
                             )}
                         >
                             <motion.div
@@ -451,7 +451,7 @@ const PlayerWithControlsPage = () => {
                                 animate={{ y: 0, opacity: 1 }}
                                 transition={{ duration: 0.19, ease: [0.2, 0.8, 0.2, 1] }}
                             >
-                                <ControlBox reserveTitleBar={isMac && !showPlayer} />
+                                <ControlBox reserveTitleBar={!showPlayer} />
                             </motion.div>
                             {showPlayer && <div ref={posRef} className="min-h-0 flex-1" />}
                         </div>
