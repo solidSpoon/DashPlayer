@@ -623,7 +623,7 @@ export default function VideoLearningPage() {
             type="button"
             variant="default"
             size="sm"
-            className="h-9 text-sm gap-2 rounded-lg"
+            className="h-9 text-sm font-normal gap-2 rounded-lg"
             disabled={wordsWithClips.length === 0}
             onClick={(e) => {
               e.currentTarget.blur();
@@ -641,7 +641,7 @@ export default function VideoLearningPage() {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-9 text-sm gap-1.5 rounded-lg"
+            className="h-9 text-sm font-normal gap-1.5 rounded-lg"
             onClick={(e) => {
               e.currentTarget.blur();
               setSourceVideosOpen(true);
@@ -662,7 +662,7 @@ export default function VideoLearningPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-9 text-sm gap-1.5 rounded-lg"
+                className="h-9 text-sm font-normal gap-1.5 rounded-lg"
               >
                 <MoreHorizontal className="w-3.5 h-3.5" />
                 <span>{t('vocabularyStudio.libraryMenu')}</span>

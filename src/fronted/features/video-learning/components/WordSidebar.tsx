@@ -408,7 +408,7 @@ export default function WordSidebar({
                   }}
                 >
                   <div className="flex items-center gap-1 min-w-0">
-                    <div className="font-semibold text-[16px] tracking-tight truncate">{word.word}</div>
+                    <div className="font-medium text-[16px] tracking-tight truncate">{word.word}</div>
                     <div className="flex items-center gap-0.5 shrink-0 ml-auto">
                       <button
                         type="button"

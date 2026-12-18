@@ -137,7 +137,7 @@ export default function VideoPlayerPane({
 
   // 主播放器同款 Emerald 生词高亮，替代偏浅的黄色高亮以保证浅深色模式下清晰可读
   const vocabHighlightClass =
-    'text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-500/12 dark:bg-emerald-400/15 rounded px-1 underline decoration-emerald-600/50 dark:decoration-emerald-400/50 underline-offset-[0.22em] transition-colors';
+    'text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-500/12 dark:bg-emerald-400/15 rounded px-1 underline decoration-emerald-600/50 dark:decoration-emerald-400/50 underline-offset-[0.22em] transition-colors';
 
   const wordHoverClass = 'hover:bg-muted rounded px-0.5 transition-colors';
 
@@ -150,7 +150,7 @@ export default function VideoPlayerPane({
         {selectedWord ? (
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h2 className="text-[clamp(26px,2.3vw,38px)] font-semibold tracking-tight text-foreground leading-tight break-all mr-1">
+              <h2 className="text-[clamp(26px,2.3vw,38px)] font-medium tracking-tight text-foreground leading-tight break-all mr-1">
                 {selectedWord.word}
               </h2>
               <Tooltip>
@@ -235,7 +235,7 @@ export default function VideoPlayerPane({
           </div>
         ) : (
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="text-base font-semibold tracking-tight text-foreground">
+            <div className="text-base font-medium tracking-tight text-foreground">
               {tPages('vocabularyStudio.stage.allClipsTitle')}
             </div>
             {clip && clip.vocabulary.length > 0 && (
@@ -280,7 +280,7 @@ export default function VideoPlayerPane({
               <Film className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-foreground">
+              <h3 className="text-sm font-medium text-foreground">
                 {selectedWord
                   ? tPages('vocabularyStudio.stage.wordEmptyTitle', { word: selectedWord.word })
                   : tPages('vocabularyStudio.empty.title')}
@@ -435,7 +435,7 @@ export default function VideoPlayerPane({
                     className={cn(
                       'w-full max-w-full p-0 text-left leading-relaxed break-words whitespace-normal',
                       isTargetLine
-                        ? 'text-[17px] font-semibold text-foreground'
+                        ? 'text-[17px] font-medium text-foreground'
                         : isActive
                           ? 'text-[15px] font-normal text-foreground'
                           : 'text-[15px] font-normal text-foreground/70'

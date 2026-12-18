@@ -123,7 +123,7 @@ export default function SubtitleList({
                 className={cn(
                   'leading-relaxed break-words whitespace-normal select-text',
                   isTarget
-                    ? 'text-[17px] font-semibold text-foreground'
+                    ? 'text-[17px] font-medium text-foreground'
                     : isActive
                       ? 'text-[15px] font-normal text-foreground'
                       : 'text-[15px] font-normal text-foreground/70 hover:text-foreground'
