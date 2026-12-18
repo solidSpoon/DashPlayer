@@ -145,7 +145,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                             </div>
                                             {badge}
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ui-meta tabular-nums">
                                             {v?.updatedAt && (
                                                 <span>{TimeUtil.dateToRelativeTime(v.updatedAt)}</span>
                                             )}

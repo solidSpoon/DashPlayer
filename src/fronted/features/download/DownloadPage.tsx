@@ -243,7 +243,7 @@ const MediaDownloadCard: React.FC<{
                     )}
 
                     {card.detail && (
-                        <p className="truncate text-xs text-muted-foreground">{card.detail}</p>
+                        <p className="truncate ui-caption">{card.detail}</p>
                     )}
                 </div>
             </div>
@@ -293,12 +293,12 @@ const MediaDownloadCard: React.FC<{
 
             {/* 视频信息 */}
             <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="line-clamp-2 text-sm font-medium text-foreground">
+                <div className="line-clamp-2 ui-body text-foreground">
                     {card.title}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {card.resolution && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                        <span className="rounded bg-muted px-1.5 py-0.5 ui-badge text-foreground/80">
                             {card.resolution}
                         </span>
                     )}
@@ -385,7 +385,7 @@ const ChoiceQuestionCard: React.FC<{
                     )}
                 </div>
                 {isAnswered ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 ui-badge text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3 w-3" />
                         已选择
                     </span>
@@ -768,7 +768,7 @@ export default function DownloadPage() {
                     >
                         <ToggleHistory />
                     </Button>
-                    <h1 className={session ? "min-w-0 flex-1 truncate text-[15px] font-semibold" : "sr-only"}>
+                    <h1 className={session ? "min-w-0 flex-1 truncate ui-section" : "sr-only"}>
                         {session ? sessionTitle(session) : '视频下载'}
                     </h1>
                     {collapsed && (
@@ -781,7 +781,7 @@ export default function DownloadPage() {
                     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[6%] pb-16 pt-5">
                         <div className="m-auto w-full max-w-2xl space-y-5">
                             <div className="space-y-2 pb-3 text-center">
-                                <h2 className="text-[clamp(26px,2.6vw,36px)] font-bold tracking-tight">粘贴链接，下载视频</h2>
+                                <h2 className="ui-title tracking-tight">粘贴链接，下载视频</h2>
                                 <p className="text-sm text-muted-foreground">
                                     优先下载 1080p 视频，完成后可补充下载字幕
                                 </p>

@@ -208,8 +208,8 @@ const RecordDialog = ({
             <DialogTrigger asChild>
                 <button type="button" className="shortcut-edit" title={t('shortcut.edit')}>
                     <span className="min-w-0">
-                        <span className="block text-sm font-medium">{title}</span>
-                        <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground">{description}</span>
+                        <span className="block ui-body font-medium">{title}</span>
+                        <span className="mt-0.5 block ui-caption">{description}</span>
                     </span>
                     <KeyBadge keys={value} />
                     <Pencil aria-hidden="true" className="shortcut-pencil size-3.5" />
@@ -237,7 +237,7 @@ const RecordDialog = ({
                         onBlur={stop}
                         className="shortcut-recorder"
                     >
-                        <span className="flex items-center gap-2 text-[13px] font-medium">
+                        <span className="flex items-center gap-2 ui-control">
                             <Keyboard className="size-4" />
                             {isRecording ? t('shortcut.listeningPrompt') : t('shortcut.clickToListen')}
                         </span>
@@ -260,7 +260,7 @@ const RecordDialog = ({
                 </div>
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-sm font-medium">{t('shortcut.dialogCurrentShortcuts')}</span>
+                        <span className="ui-body font-medium">{t('shortcut.dialogCurrentShortcuts')}</span>
                         <div className="flex gap-1">
                             <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={clearAll}>
                                 {t('shortcut.clearAll')}

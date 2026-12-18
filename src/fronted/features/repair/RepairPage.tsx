@@ -397,10 +397,10 @@ const RepairPage = () => {
                                 </svg>
                                 <Wrench className="absolute bottom-0 right-0 size-8 bg-background text-primary" aria-hidden="true" />
                             </div>
-                            <h3 className="text-lg font-semibold tracking-tight mb-1.5">
+                            <h3 className="ui-section tracking-tight mb-1.5">
                                 {t('playbackRepair.empty.title')}
                             </h3>
-                            <p className="text-sm text-muted-foreground max-w-xs leading-relaxed text-balance">
+                            <p className="ui-caption max-w-xs text-balance">
                                 {t('playbackRepair.empty.guide')}
                             </p>
                             <p className="mt-3 max-w-sm text-xs text-muted-foreground text-balance">
@@ -413,7 +413,7 @@ const RepairPage = () => {
                                 <section className="flex flex-col gap-3">
                                     <div className="px-2">
                                         <div className="flex min-h-10 items-center justify-between gap-2 flex-wrap">
-                                            <h2 className="text-base font-semibold tracking-tight">
+                                            <h2 className="ui-section tracking-tight">
                                                 {t('playbackRepair.queueSectionTitle')}
                                             </h2>
                                             {hasClearableCompleted && (
@@ -443,7 +443,7 @@ const RepairPage = () => {
                                                 <Eb key={group.key || 'ungrouped'}>
                                                     <div className="flex flex-col gap-1">
                                                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
-                                                            <h3 className="text-sm font-semibold truncate min-w-0 max-w-full" title={groupTitle(group)}>
+                                                            <h3 className="ui-body font-medium truncate min-w-0 max-w-full" title={groupTitle(group)}>
                                                                 {groupTitle(group)}
                                                             </h3>
                                                             <span className="text-xs text-muted-foreground shrink-0">

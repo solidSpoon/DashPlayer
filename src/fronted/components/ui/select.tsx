@@ -23,10 +23,10 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex min-w-0 items-center justify-between border font-medium transition-colors data-[placeholder]:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate [&>svg]:shrink-0",
+      "flex min-w-0 items-center justify-between border ui-control transition-colors data-[placeholder]:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate [&>svg]:shrink-0",
       variant === "toolbar"
         ? "h-7 gap-1 rounded-lg border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground hover:bg-muted data-[state=open]:bg-muted"
-        : "h-9 w-full gap-2 rounded-[10px] border-input bg-muted/45 px-3 text-[13px] hover:border-foreground/20 data-[state=open]:border-foreground/30",
+        : "h-9 w-full gap-2 rounded-[10px] border-input bg-muted/45 px-3 hover:border-foreground/20 data-[state=open]:border-foreground/30",
       className
     )}
     {...props}

@@ -21,12 +21,12 @@ export const SettingBlockHeader = ({
 }: SettingBlockHeaderProps) => (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <div className="flex items-center gap-2 ui-body font-medium text-foreground">
                 {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
                 {title}
             </div>
             {description && (
-                <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+                <p className="ui-caption">{description}</p>
             )}
         </div>
         {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}

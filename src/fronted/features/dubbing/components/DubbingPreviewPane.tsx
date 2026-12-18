@@ -507,7 +507,7 @@ export default function DubbingPreviewPane({
             return (
                 <div className="flex items-center gap-2 w-44 max-w-full">
                     <Progress value={exportState.progress} className="flex-1 h-1.5" />
-                    <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                    <span className="ui-meta tabular-nums shrink-0">
                         {t('dubbingExport.exporting', { progress: exportState.progress })}
                     </span>
                 </div>
@@ -631,7 +631,7 @@ export default function DubbingPreviewPane({
                 </div>
                 <div className="dubbing-sentence min-w-0">
                     {currentSentence?.text ? (
-                        <div className="text-lg font-semibold text-foreground line-clamp-3 leading-snug [overflow-wrap:anywhere]">
+                        <div className="ui-section text-foreground line-clamp-3 [overflow-wrap:anywhere]">
                             {currentSentence.text}
                         </div>
                     ) : (

@@ -165,8 +165,8 @@ const Favorite = () => {
                 <div className="saved-columns flex-1 min-h-0">
                     {data.length === 0 ? (
                         <div className="w-full h-full flex flex-col gap-3 items-center justify-center text-center text-muted-foreground/60">
-                            <h3 className="text-base font-medium text-foreground/80">{t('savedMoments.empty.title')}</h3>
-                            <p className="text-xs max-w-sm leading-5">
+                            <h3 className="ui-section text-foreground/80">{t('savedMoments.empty.title')}</h3>
+                            <p className="ui-caption max-w-sm">
                                 {t('savedMoments.empty.guideAdd')}
                             </p>
                             <Button type="button" variant="outline" size="sm" className="rounded-lg mt-2" onClick={recoverSavedMoments}>

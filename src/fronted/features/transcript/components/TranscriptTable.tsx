@@ -75,10 +75,10 @@ const TranscriptTable = ({ tasks, onStart, onDelete, onClear }: TranscriptTableP
                         <path stroke="currentColor" opacity=".32" d="M20 57h18 M48 57h36 M30 67h30 M70 67h5" />
                     </g>
                 </svg>
-                <h3 className="text-lg font-semibold tracking-tight mb-1.5">
+                <h3 className="ui-section tracking-tight mb-1.5">
                     {t('subtitleWorkspace.table.empty')}
                 </h3>
-                <p className="text-sm text-muted-foreground max-w-xs leading-relaxed text-balance">
+                <p className="ui-caption max-w-xs text-balance">
                     {t('subtitleWorkspace.table.emptyDesc')}
                 </p>
             </div>
@@ -90,10 +90,10 @@ const TranscriptTable = ({ tasks, onStart, onDelete, onClear }: TranscriptTableP
             {/* 顶部队列工具栏：展示队列摘要与轻量级批量操作 */}
             <div className="flex flex-wrap items-center justify-between gap-2 min-h-10 mb-3 px-2 select-none shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-base font-semibold tracking-tight">
+                    <span className="ui-section tracking-tight">
                         {t('subtitleWorkspace.queueSectionTitle')}
                     </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
+                    <span className="ui-meta tabular-nums">
                         {t('subtitleWorkspace.queueSummary', { count: tasks.length })}
                     </span>
                 </div>

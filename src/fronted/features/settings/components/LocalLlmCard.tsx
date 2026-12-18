@@ -104,14 +104,14 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
         <div className="space-y-2">
             <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="text-[15px] font-semibold">{t('resources.enhance.title')}</h3>
+                    <h3 className="ui-body font-medium">{t('resources.enhance.title')}</h3>
                     {singleModel && (
                         <ModelStatus model={singleModel} />
                     )}
                 </div>
                 {capabilities}
             </div>
-            <p className="text-[13px] leading-5 text-muted-foreground">{t('resources.enhance.description')} {hardwareHint}</p>
+            <p className="ui-caption">{t('resources.enhance.description')} {hardwareHint}</p>
             {/* 模型列表 */}
             <div className="space-y-3">
                 {status?.models.map((model) => {

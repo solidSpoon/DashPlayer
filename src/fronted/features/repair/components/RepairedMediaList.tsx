@@ -116,7 +116,7 @@ function RepairedMediaCard({
                 <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                         <span
-                            className="text-sm font-semibold text-foreground line-clamp-2 [overflow-wrap:anywhere] leading-snug"
+                            className="ui-body text-foreground line-clamp-2 [overflow-wrap:anywhere]"
                             title={mediaPathForDisplay}
                         >
                             {displayName}
@@ -272,7 +272,7 @@ export default function RepairedMediaList({
             <section className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5 px-2">
                     <div className="flex items-center gap-2">
-                        <h2 className="text-base font-semibold tracking-tight">
+                        <h2 className="ui-section tracking-tight">
                             {t('playbackRepair.repairedList.sectionTitle')}
                         </h2>
                         <span className="text-xs tabular-nums text-muted-foreground">

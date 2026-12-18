@@ -43,7 +43,7 @@ export default function DownloadHistory({ sessions, selectedId, onSelect, onDele
                 const time = format(item.createdAt, days <= 1 ? 'HH:mm' : 'yyyy/MM/dd');
                 return (
                     <React.Fragment key={item.sessionId}>
-                        {showGroup && <h3 className="px-3 pb-1.5 pt-5 text-xs font-medium text-muted-foreground">{group}</h3>}
+                        {showGroup && <h3 className="px-3 pb-1.5 pt-5 ui-meta font-medium">{group}</h3>}
                         <div className="download-record" data-selected={selectedId === item.sessionId}>
                             <button
                                 type="button"
@@ -55,7 +55,7 @@ export default function DownloadHistory({ sessions, selectedId, onSelect, onDele
                                 {running && <Loader2 aria-label="处理中" className="size-3.5 shrink-0 animate-spin" />}
                                 {item.status === 'error' && <CircleAlert aria-label="处理异常" className="size-3.5 shrink-0 text-destructive" />}
                                 <span className="min-w-0 flex-1 truncate">{title}</span>
-                                <span className="download-time text-[11px] tabular-nums text-muted-foreground">
+                                <span className="download-time ui-meta tabular-nums">
                                     {running && typeof percent === 'number' ? `${Math.round(percent)}%` : time}
                                 </span>
                             </button>

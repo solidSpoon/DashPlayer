@@ -375,7 +375,7 @@ const RepairItem = ({
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                         <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                                <span className="text-sm font-semibold text-foreground line-clamp-2 [overflow-wrap:anywhere] leading-snug" title={file}>
+                                <span className="ui-body text-foreground line-clamp-2 [overflow-wrap:anywhere]" title={file}>
                                     {file.split(/[/\\]/).pop() || file}
                                 </span>
                                 <span className="text-xs text-muted-foreground truncate" title={detailText()}>

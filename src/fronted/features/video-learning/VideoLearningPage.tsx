@@ -654,7 +654,7 @@ export default function VideoLearningPage() {
             <Film className="w-3.5 h-3.5" />
             <span>{t('vocabularyStudio.sourceVideos.button')}</span>
             {globalQueueStatus?.hasQueuedTasks && (
-              <span className="inline-flex items-center justify-center rounded-full bg-primary/25 text-foreground px-1.5 py-0.2 text-[10px] font-medium tabular-nums">
+              <span className="inline-flex items-center justify-center rounded-full bg-primary/25 text-foreground px-1.5 py-0.2 ui-badge tabular-nums">
                 {globalQueueStatus.queuedCount}
               </span>
             )}
@@ -721,7 +721,7 @@ export default function VideoLearningPage() {
           <div className="studio-focus">
             {showFullEmptyState ? (
               <div className="h-full w-full p-8 flex flex-col gap-4 items-center justify-center text-center">
-                <h3 className="text-base font-semibold">{t('vocabularyStudio.empty.title')}</h3>
+                <h3 className="ui-section">{t('vocabularyStudio.empty.title')}</h3>
                 <p className="text-xs text-muted-foreground leading-5 max-w-sm">
                   {t('vocabularyStudio.empty.guideAdd')}
                 </p>

@@ -187,7 +187,7 @@ export default function DubbingExportPage() {
                             <Mic className="size-12 stroke-[1.7]" />
                             <AudioLines className="size-7 text-primary" />
                         </div>
-                        <h3 className="text-lg font-semibold">{t('dubbingExport.empty.title')}</h3>
+                        <h3 className="ui-section">{t('dubbingExport.empty.title')}</h3>
                         <p className="text-sm text-muted-foreground max-w-sm text-balance leading-relaxed">{t('dubbingExport.empty.guide')}</p>
                     </div>
                 ) : (
@@ -226,7 +226,7 @@ export default function DubbingExportPage() {
                                                 )}
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <div className="text-sm font-semibold text-foreground group-hover:underline underline-offset-4 line-clamp-2 [overflow-wrap:anywhere]" title={entry.videoPath}>
+                                                <div className="ui-body text-foreground group-hover:underline underline-offset-4 line-clamp-2 [overflow-wrap:anywhere]" title={entry.videoPath}>
                                                     {entry.videoName}
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-1.5">
@@ -240,7 +240,7 @@ export default function DubbingExportPage() {
                                         {state?.stage === 'running' && (
                                             <div className="flex items-center gap-2 mt-2">
                                                 <Progress value={state.progress} className="flex-1 h-1" />
-                                                <span className="text-[10px] text-muted-foreground tabular-nums">
+                                                <span className="ui-meta tabular-nums">
                                                     {state.progress}%
                                                 </span>
                                             </div>

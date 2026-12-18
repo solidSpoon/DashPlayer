@@ -17,8 +17,7 @@
 }
 
 .appearance-section h2 {
-    font-size: 20px;
-    font-weight: 650;
+    font: var(--ui-section);
     letter-spacing: -.02em;
 }
 
@@ -28,12 +27,11 @@
     align-items: center;
     gap: 24px;
 }
-.appearance-row h3 { font-size: 15px; font-weight: 550; }
+.appearance-row h3 { font: var(--ui-body); font-weight: 500; }
 .appearance-row p {
     color: hsl(var(--muted-foreground));
-    font-size: 13px;
+    font: var(--ui-caption);
     margin-top: 4px;
-    line-height: 1.55;
     text-wrap: pretty;
 }
 

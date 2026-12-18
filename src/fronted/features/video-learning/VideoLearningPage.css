@@ -33,8 +33,7 @@
     gap: 4px;
 }
 .studio-tabs button {
-    font-weight: 550;
-    font-size: 13px;
+    font: var(--ui-control);
     color: hsl(var(--muted-foreground));
     padding: 7px 0;
     border-bottom: 2px solid transparent;

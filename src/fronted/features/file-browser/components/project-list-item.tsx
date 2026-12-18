@@ -93,7 +93,7 @@ const ProjectListItem = ({ video, onSelected }: {
                         )}
                         {(showDuration || video.isFolder) && (
                             <div
-                                className={cn('z-10 absolute bottom-1.5 right-1.5 text-white/95 bg-black/60 rounded-md px-1.5 py-0.5 text-[11px] font-medium flex items-center gap-1 shadow-2xs')}>
+                                className={cn('z-10 absolute bottom-1.5 right-1.5 text-white/95 bg-black/60 rounded-md px-1.5 py-0.5 ui-meta font-medium flex items-center gap-1 shadow-2xs')}>
                                 {!video.isFolder ? TimeUtil.secondToTimeStrCompact(video?.duration) : <>
                                     <ListVideo className={'w-3.5 h-3.5'} /></>}
                             </div>
@@ -106,7 +106,7 @@ const ProjectListItem = ({ video, onSelected }: {
                         )}
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                        <div className="text-[15px] font-medium text-foreground truncate group-hover:text-foreground/85 transition-colors" title={video.fileName}>
+                        <div className="ui-body text-foreground truncate group-hover:text-foreground/85 transition-colors" title={video.fileName}>
                             {title}
                         </div>
                     </div>

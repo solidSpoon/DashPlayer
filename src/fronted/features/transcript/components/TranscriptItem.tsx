@@ -278,7 +278,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                                 }
                             />
                             <div className="min-w-0 flex-1 overflow-hidden">
-                                <div className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
+                                <div className="line-clamp-2 ui-body [overflow-wrap:anywhere]">
                                     {fInfo?.baseName || file}
                                 </div>
                                 <div className="mt-1 truncate text-xs text-muted-foreground">{subMeta}</div>

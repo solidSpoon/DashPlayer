@@ -126,7 +126,7 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                         </div>
                                         {badge}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ui-meta tabular-nums">
                                         {pv?.updatedAt && (
                                             <span>{TimeUtil.dateToRelativeTime(pv.updatedAt)}</span>
                                         )}

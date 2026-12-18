@@ -57,8 +57,7 @@
     gap: 13px;
     min-height: clamp(40px, 5.4vh, 48px);
     border-radius: 15px;
-    font-size: 16px;
-    font-weight: 500;
+    font: var(--ui-nav);
     cursor: pointer;
     transition: background-color .18s;
 }
@@ -69,7 +68,6 @@
 .workspace-link:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .workspace-link[aria-current] {
     background: var(--workspace-surface);
-    font-weight: 650;
     box-shadow: 0 3px 14px rgb(40 31 10 / 5%);
 }
 

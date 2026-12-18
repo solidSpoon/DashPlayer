@@ -27,9 +27,9 @@ const BackNavItem = ({ root, currentPath, onClick }: BackNavItemProps) => {
             onClick={onClick}
         >
             <Icon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', !root && 'group-hover:-translate-x-0.5')} />
-            <span className="shrink-0 text-sm font-semibold">{title}</span>
+            <span className="shrink-0 ui-body font-medium">{title}</span>
             {!root && label && (
-                <span className="truncate text-xs text-muted-foreground">{label}</span>
+                <span className="truncate ui-meta">{label}</span>
             )}
         </button>
     );

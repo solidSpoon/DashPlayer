@@ -170,7 +170,7 @@ export default function ClipFilmstrip({
       {/* 顶部微信息栏：片段总数与紧凑翻页 */}
       <div className="flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold text-sm text-foreground">
+          <span className="ui-body font-medium text-foreground">
             {tPages('vocabularyStudio.filmstrip.title')}
           </span>
           <span className="text-muted-foreground tabular-nums">
@@ -315,18 +315,18 @@ export default function ClipFilmstrip({
 
                 {/* 左上角状态标识 */}
                 {isPlaying && (
-                  <div className="absolute top-1.5 left-1.5 bg-primary text-primary-foreground text-[10px] font-medium px-1.5 py-0.5 rounded shadow-2xs">
+                  <div className="absolute top-1.5 left-1.5 bg-primary text-primary-foreground ui-badge px-1.5 py-0.5 rounded shadow-2xs">
                     {tCommon('clipGridPlaying')}
                   </div>
                 )}
                 {clip.sourceType === 'local' && !isPlaying && (
-                  <div className="absolute top-1.5 left-1.5 bg-amber-500/90 text-white text-[10px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1 shadow-2xs">
+                  <div className="absolute top-1.5 left-1.5 bg-amber-500/90 text-white ui-badge px-1.5 py-0.5 rounded flex items-center gap-1 shadow-2xs">
                     <div className="w-1.5 h-1.5 bg-current rounded-full animate-pulse" />
                     {tCommon('clipGridProcessing')}
                   </div>
                 )}
                 {isDisliked && !isPlaying && clip.sourceType !== 'local' && (
-                  <div className="absolute top-1.5 left-1.5 bg-black/45 backdrop-blur-xs text-white/85 text-[10px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1 shadow-2xs">
+                  <div className="absolute top-1.5 left-1.5 bg-black/45 backdrop-blur-xs text-white/85 ui-badge px-1.5 py-0.5 rounded flex items-center gap-1 shadow-2xs">
                     <ThumbsDown className="w-2.5 h-2.5" />
                     <span>{tPages('vocabularyStudio.filmstrip.dislikedTag')}</span>
                   </div>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fronted/styles/typography.css";
 @config "../tailwind.config.js";
 
 

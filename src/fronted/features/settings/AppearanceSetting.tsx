@@ -177,7 +177,7 @@ const AppearanceSetting = () => {
                 </div>
                 <div>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-[15px] font-medium" id="appearance-preview">{t('appearance.subtitlePreviewTitle')}</h3>
+                        <h3 className="ui-body font-medium" id="appearance-preview">{t('appearance.subtitlePreviewTitle')}</h3>
                         <div className="flex gap-4" role="group" aria-labelledby="appearance-preview">
                             {(['main', 'side'] as const).map(mode => (
                                 <button
@@ -185,7 +185,7 @@ const AppearanceSetting = () => {
                                     type="button"
                                     aria-pressed={previewMode === mode}
                                     onClick={() => setPreviewMode(mode)}
-                                    className="cursor-pointer border-b-2 border-transparent py-1 text-[13px] font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground"
+                                    className="cursor-pointer border-b-2 border-transparent py-1 ui-control text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground"
                                 >
                                     {t(mode === 'main' ? 'appearance.subtitlePreviewMain' : 'appearance.subtitlePreviewSide')}
                                 </button>

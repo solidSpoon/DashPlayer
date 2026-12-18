@@ -34,19 +34,17 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    font-size: 20px;
-    font-weight: 650;
+    font: var(--ui-section);
     letter-spacing: -.02em;
 }
 .settings-section-heading h2 svg { width: 19px; height: 19px; stroke-width: 1.75; }
 .settings-field > :first-child { flex: 1 1 190px; min-width: 0; }
 .settings-field > :last-child { max-width: 100%; }
-.settings-field h3 { font-size: 15px; font-weight: 550; }
+.settings-field h3 { font: var(--ui-body); font-weight: 500; }
 .settings-caption {
     margin-top: 4px;
     color: hsl(var(--muted-foreground));
-    font-size: 13px;
-    line-height: 1.55;
+    font: var(--ui-caption);
     overflow-wrap: anywhere;
     text-wrap: pretty;
 }
@@ -69,8 +67,7 @@
     padding: 9px 4px;
     border-radius: 10px;
     cursor: pointer;
-    font-size: 14px;
-    font-weight: 500;
+    font: var(--ui-control);
     text-align: center;
     color: hsl(var(--muted-foreground));
 }
@@ -87,5 +84,4 @@
 @container (max-width: 480px) {
     .proxy-fields .settings-field > :last-child { width: 100%; }
     .settings-field { column-gap: 14px; }
-    .proxy-modes label { font-size: 13px; }
 }

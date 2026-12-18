@@ -15,8 +15,7 @@
 }
 
 .shortcut-section h2 {
-    font-size: 20px;
-    font-weight: 650;
+    font: var(--ui-section);
     letter-spacing: -.02em;
     margin: 0 10px 8px;
 }
@@ -87,8 +86,7 @@
     background: hsl(var(--background));
     box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 14%), 0 2px 0 hsl(var(--foreground) / 12%);
     font: inherit;
-    font-size: 13px;
-    font-weight: 550;
+    font: var(--ui-control);
 }
 
 .dark .shortcut-keys kbd { background: #29292c; }

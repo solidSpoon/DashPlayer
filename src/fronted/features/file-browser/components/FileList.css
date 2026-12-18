@@ -33,9 +33,7 @@
 
 .file-list-name {
     min-width: 0;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.4;
+    font: var(--ui-body);
     overflow-wrap: anywhere;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -58,14 +56,14 @@
     padding: 1px 5px;
     background: rgb(0 0 0 / 65%);
     color: white;
-    font-size: 10px;
+    font: var(--ui-badge);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
 }
 
 @container (max-width: 350px) {
     .file-list-row { padding-inline: 5px; gap: 5px; }
-    .file-list-name { font-size: 13px; }
+    .file-list-name { font: var(--ui-caption); }
     .file-list-cover { width: 24cqw; }
     .file-list-separator { display: none; }
 }

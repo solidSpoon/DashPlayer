@@ -51,8 +51,7 @@
     gap: 14px;
     min-height: 47px;
     padding: 9px 12px;
-    font-size: 16px;
-    font-weight: 500;
+    font: var(--ui-nav);
     border-radius: 15px;
     transition: background-color .18s;
 }
@@ -79,9 +78,8 @@
 }
 
 .launch-heading h1 {
-    font-size: 29px;
-    font-weight: 680;
-    letter-spacing: -.04em;
+    font: var(--ui-title);
+    letter-spacing: -.02em;
 }
 
 .launch-actions { gap: 10px; }
@@ -104,7 +102,7 @@
     border-radius: 17px;
     background: var(--pill);
     color: var(--ink);
-    font-size: 14px;
+    font: var(--ui-body);
 }
 
 .launch-link > svg, .launch-link input::placeholder {
@@ -136,7 +134,7 @@
 }
 
 .launch-earlier { margin-top: 34px; }
-.launch-earlier h2 { font-size: 18px; font-weight: 640; margin-bottom: 8px; }
+.launch-earlier h2 { font: var(--ui-section); margin-bottom: 8px; }
 
 .launch-content[data-empty="true"] {
     display: flex;

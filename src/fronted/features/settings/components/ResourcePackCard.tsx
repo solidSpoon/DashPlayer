@@ -349,7 +349,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
         <div className="space-y-2">
             <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="text-[15px] font-semibold">{t('resources.pack.title')}</h3>
+                    <h3 className="ui-body font-medium">{t('resources.pack.title')}</h3>
                     <InstallationBadge installed={allReady} />
                     <span className="text-xs text-muted-foreground">
                         {allReady
@@ -364,7 +364,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 {capabilities}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 flex-[1_1_200px] text-[13px] leading-5 text-muted-foreground">{t('resources.pack.description')}</p>
+                <p className="min-w-0 flex-[1_1_200px] ui-caption">{t('resources.pack.description')}</p>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                     {allReady ? (
                         <AlertDialog>

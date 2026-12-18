@@ -106,7 +106,7 @@ const ProjectListCard = ({ video, onSelected }: {
                         {(showDuration || position || video.isFolder) && (
                             <div
                                 className={cn(
-                                    'z-10 absolute bottom-2.5 right-2.5 text-white/95 bg-black/65 rounded-lg px-2 py-0.5 text-xs font-medium flex items-center gap-1 shadow-2xs'
+                                    'z-10 absolute bottom-2.5 right-2.5 bg-black/65 rounded-lg px-2 py-0.5 ui-meta font-medium text-white/95 flex items-center gap-1 shadow-2xs'
                                 )}
                                 title={showDuration ? TimeUtil.secondToTimeStrCompact(video.duration) : undefined}
                             >
@@ -149,7 +149,7 @@ const ProjectListCard = ({ video, onSelected }: {
 
                     <div
                         className={cn(
-                            'w-full text-[15px] font-semibold text-foreground line-clamp-2 break-words leading-[1.45] group-hover:text-foreground/80 transition-colors'
+                            'w-full ui-body text-foreground line-clamp-2 break-words group-hover:text-foreground/80 transition-colors'
                         )}
                         title={video.fileName}
                     >

@@ -127,7 +127,7 @@ export const PiRuntimeCard: React.FC<{ capabilities: React.ReactNode }> = ({ cap
         <div className="space-y-2 text-sm">
             <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="text-[15px] font-semibold">{t('title')}</h3>
+                    <h3 className="ui-body font-medium">{t('title')}</h3>
                     {loading && !status && (
                         <span className="inline-flex items-center gap-2 text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" />
@@ -144,7 +144,7 @@ export const PiRuntimeCard: React.FC<{ capabilities: React.ReactNode }> = ({ cap
             {status && (
                 <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <p className="min-w-0 flex-[1_1_200px] text-[13px] leading-5 text-muted-foreground">{t('description')}</p>
+                        <p className="min-w-0 flex-[1_1_200px] ui-caption">{t('description')}</p>
                         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                             {isDownloading ? (
                                 <Button type="button" variant="outline" size="sm" onClick={handleCancel}>

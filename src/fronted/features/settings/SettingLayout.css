@@ -38,8 +38,7 @@
     padding-left: 6px;
     white-space: nowrap;
     margin-bottom: 16px;
-    font-size: 20px;
-    font-weight: 650;
+    font: var(--ui-title);
 }
 
 .settings-navigation-title button {
@@ -62,13 +61,11 @@
     overflow: hidden;
     margin-bottom: 4px;
     padding: 8px 14px;
-    font-size: 14px;
-    font-weight: 500;
+    font: var(--ui-nav);
     border-radius: 13px;
 }
 
 .settings-category svg { flex: none; }
-.settings-category[aria-current] { font-weight: 650; }
 .settings-category:hover, .settings-navigation-title button:hover {
     background: color-mix(in srgb, currentColor 6%, transparent);
 }

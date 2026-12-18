@@ -44,7 +44,7 @@ function RecentItemBadge({
     const { t } = useTranslation('pages');
     if (isCached) {
         return (
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 ui-badge text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="h-2.5 w-2.5" />
                 {t('playbackRepair.recent.cachedBadge')}
             </span>
@@ -52,7 +52,7 @@ function RecentItemBadge({
     }
     if (isQueued) {
         return (
-            <span className="inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 py-0.5 ui-badge text-muted-foreground">
                 {t('playbackRepair.recent.queuedBadge')}
             </span>
         );

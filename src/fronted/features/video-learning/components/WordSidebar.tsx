@@ -321,7 +321,7 @@ export default function WordSidebar({
             </Select>
           </div>
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground/80 px-0.5 tabular-nums">
+          <div className="flex items-center justify-between gap-2 ui-meta px-0.5 tabular-nums">
             <div className="flex items-center gap-2 min-w-0 truncate">
               <span className="truncate">{t('wordCount', { count: statusScopedWords.length })}</span>
               {(searchTerm || onlyWithClips) && (
@@ -440,7 +440,7 @@ export default function WordSidebar({
                       {clipCount > 0 && (
                         <div
                           className={cn(
-                            'text-[11px] px-1.5 py-0.5 rounded-md shrink-0 tabular-nums',
+                            'ui-badge px-1.5 py-0.5 rounded-md shrink-0 tabular-nums',
                             active
                               ? 'bg-background/65 text-foreground font-medium'
                               : 'bg-muted text-muted-foreground font-medium'

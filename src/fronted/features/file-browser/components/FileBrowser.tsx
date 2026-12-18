@@ -76,7 +76,7 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
         return (
             <span
                 title={t('repairedBadgeTooltip')}
-                className="inline-flex items-center rounded px-1 py-0.5 text-[9.5px] font-medium leading-none bg-muted/80 text-muted-foreground/85 shrink-0"
+                className="inline-flex items-center rounded px-1 py-0.5 ui-badge leading-none bg-muted/80 text-muted-foreground/85 shrink-0"
             >
                 {t('repairedBadge')}
             </span>
