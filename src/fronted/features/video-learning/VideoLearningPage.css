@@ -1,12 +1,12 @@
 .word-studio {
     --studio-space: clamp(16px, 1.8vw, 32px);
-    --studio-selection: #ffeb9e;
+    --studio-selection: #f5f3ed;
     --studio-current: #fff8df;
     --studio-divider: hsl(var(--border) / 65%);
 }
 
 .dark .word-studio {
-    --studio-selection: #50401d;
+    --studio-selection: #292824;
     --studio-current: #302918;
 }
 
