@@ -16,6 +16,7 @@ import { cn } from '@/fronted/lib/utils';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { useTranslation } from 'react-i18next';
 
+/** 在收藏筛选栏选择日期区间，未选择时显示日期入口。 */
 const DatePickerWithRange = ({
                                  className,
                                  dateRange,
@@ -53,15 +54,15 @@ const DatePickerWithRange = ({
                 <PopoverTrigger asChild>
                     <Button
                         id="date"
-                        variant={'outline'}
+                        variant="ghost"
                         size="sm"
                         className={cn(
-                            'h-9 justify-start text-left font-normal rounded-xl border-border/80 text-sm px-3',
+                            'h-9 justify-start text-left font-normal rounded-lg text-sm px-3',
                             dateEmpty && 'text-muted-foreground',
                             className
                         )}
                     >
-                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+                        <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
                         {displayDateRange.from ? (
                             displayDateRange.to ? (
                                 <>

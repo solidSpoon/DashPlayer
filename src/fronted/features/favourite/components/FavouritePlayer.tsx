@@ -225,7 +225,7 @@ const FavouritePlayer = ({ clips }: FavouritePlayerProps) => {
   }
 
   return (
-    <div className="w-full flex flex-col gap-3 select-none">
+    <div className="saved-player mx-auto flex flex-col gap-2 select-none">
       {/* 视频主播放窗口 */}
       <AspectRatio ratio={16 / 9} className="w-full">
         <div className="w-full h-full rounded-xl overflow-hidden bg-black shadow-xs">
@@ -308,11 +308,8 @@ const FavouritePlayer = ({ clips }: FavouritePlayerProps) => {
         </div>
       </TooltipProvider>
 
-      {/* 标签管理 */}
-      <TagSelector />
-
-      {/* 当前精读金句与翻译 */}
       <FavouriteMainSrt />
+      <TagSelector />
 
       <VideoPlayerShortcut
         onPlayPause={() => playerActions.togglePlay()}

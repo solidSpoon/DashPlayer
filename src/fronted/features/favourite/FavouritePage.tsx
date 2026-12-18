@@ -18,11 +18,13 @@ import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import toast from 'react-hot-toast';
 import { Button } from '@/fronted/components/ui/button';
-import PageHeader from '@/fronted/components/shared/common/PageHeader';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
+
+import './FavouritePage.css';
 
 const logger = getRendererLogger('FavouritePage');
 
+/** 仅在有片段生成任务时显示进度。 */
 const TaskStatusIndicator = () => {
     const { t } = useI18nTranslation('pages');
     const { data: unfinishedLength = 0 } = useSWR(apiPath('favorite-clips/task-info'), favouriteApi.getTaskInfo, {
@@ -43,7 +45,7 @@ const TaskStatusIndicator = () => {
     );
 };
 
-
+/** 在筛选栏显示生成进度，下方联动收藏列表和播放器。 */
 const Favorite = () => {
     const { t } = useI18nTranslation('pages');
     const virtuosoRef = useRef<VirtuosoHandle | null>(null);
@@ -140,18 +142,11 @@ const Favorite = () => {
 
     return (
         <div className="w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
-            {/* 顶栏标题区：统一排版 */}
-            <div className="px-6 pt-5 pb-2">
-                <PageHeader
-                    title={t('savedMoments.title')}
-                    description={t('savedMoments.description')}
-                    rightSlot={<TaskStatusIndicator />}
-                />
-            </div>
+            <h1 className="sr-only">{t('savedMoments.title')}</h1>
 
-            <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-1 gap-3.5 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col saved-library pb-5 pt-10 gap-5 overflow-hidden">
                 {/* 顶部搜索与筛选控制条 */}
-                <div className="w-full flex flex-wrap items-center gap-2.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <StringQuery
                         query={keyword}
                         setQuery={setKeyword}
@@ -163,16 +158,11 @@ const Favorite = () => {
                         setTagRelation(r);
                         setIncludeNoTag(includeNoTag);
                     }} />
+                    <TaskStatusIndicator />
                 </div>
 
                 {/* 内容主体：左侧列表 + 右侧播放器与金句 */}
-                <div
-                    className="flex-1 min-h-0 grid gap-6"
-                    style={{
-                        gridTemplateColumns: 'minmax(0, 1.2fr) minmax(360px, 0.8fr)',
-                        gridTemplateRows: '100%'
-                    }}
-                >
+                <div className="saved-columns flex-1 min-h-0">
                     {data.length === 0 ? (
                         <div className="w-full h-full flex flex-col gap-3 items-center justify-center text-center text-muted-foreground/60">
                             <h3 className="text-base font-medium text-foreground/80">{t('savedMoments.empty.title')}</h3>
@@ -184,17 +174,17 @@ const Favorite = () => {
                             </Button>
                         </div>
                     ) : (
-                        <div className="w-full h-full min-h-0 overflow-hidden pr-2 border-r border-border/40">
+                        <div className="w-full h-full min-h-0 overflow-hidden">
                             <Virtuoso
                                 ref={virtuosoRef}
                                 className="w-full h-full scrollbar-none"
                                 data={data}
-                                defaultItemHeight={80}
+                                defaultItemHeight={128}
                                 itemContent={(_index, item) => <FavouriteItem item={item} />}
                             />
                         </div>
                     )}
-                    <div className="w-full h-full min-h-0 overflow-y-auto pl-1 pr-1 scrollbar-none">
+                    <div className="w-full h-full min-h-0 min-w-0 overflow-y-auto scrollbar-none">
                         <FavouritePlayer clips={data} />
                     </div>
                 </div>
