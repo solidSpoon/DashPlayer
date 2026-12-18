@@ -13,6 +13,7 @@ export interface TitleBarWindowsProps {
 }
 
 const api = backendClient;
+/** 绘制自定义标题栏，按窗口权限启用最大化，并让关闭按钮与面板右上圆角同心。 */
 const TitleBarWindows = ({ maximizable, className }: TitleBarWindowsProps) => {
     const { t } = useTranslation('common');
     const showSideBar = useLayout((s) => s.showSideBar);
@@ -24,7 +25,8 @@ const TitleBarWindows = ({ maximizable, className }: TitleBarWindowsProps) => {
     return (
         <div
             className={cn(
-                'absolute top-0 left-0 right-0 w-full h-9 z-50 select-none drag flex items-center justify-end pr-4 pt-4',
+                // 面板外距 10 加圆角半径 16，减去胶囊半径 13，得到胶囊的上、右边距。
+                'absolute top-0 left-0 right-0 w-full h-9 z-50 select-none drag flex items-center justify-end pr-[13px] pt-4',
                 className,
             )}
         >
@@ -36,7 +38,7 @@ const TitleBarWindows = ({ maximizable, className }: TitleBarWindowsProps) => {
             >
                 <div
                     className={cn(
-                        'flex justify-center items-center px-2.5 py-1.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15 border border-black/5 dark:border-white/10 shadow-xs backdrop-blur-md traffic-lights transition-all duration-200',
+                        'flex justify-center items-center p-1.5 rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15 border border-black/5 dark:border-white/10 shadow-xs backdrop-blur-md traffic-lights transition-all duration-200',
                         !trafficLightsVisible && 'opacity-0 pointer-events-none',
                     )}
                 >
