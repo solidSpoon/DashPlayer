@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.0.0](https://github.com/solidSpoon/DashPlayer/compare/v6.33.0...v7.0.0) (2026-12-18)
+
+
+### Features
+
+* **desktop:** 下载记录支持按日期分组和收起，优化下载入口与任务详情 ([07699af](https://github.com/solidSpoon/DashPlayer/commit/07699af64750bdc67e308386950ae809bc4bb200))
+* **desktop:** 优化快捷键检索与录制并保留鼠标松开后的输入焦点 ([1a86da9](https://github.com/solidSpoon/DashPlayer/commit/1a86da942fdf50db034e79e411439bd6720caa25))
+* **desktop:** 优化收藏片段筛选与原句排版，扩大双语播放区 ([aad45c2](https://github.com/solidSpoon/DashPlayer/commit/aad45c2350c45a1ac949c62d9d515787bccfe77a))
+* **desktop:** 优化词汇工坊布局与片段选中样式，适配窄窗口 ([12175cc](https://github.com/solidSpoon/DashPlayer/commit/12175ccc14afc53fd4deb5e5f0a44ab97d0d6f72))
+* **desktop:** 统一外观设置布局并按实际字幕字号预览 ([43b16ca](https://github.com/solidSpoon/DashPlayer/commit/43b16cad7de84f7da37f912a9235e0abe841c2c9))
+* **desktop:** 统一字幕生成与播放修复的任务布局和进度展示 ([56b8c5f](https://github.com/solidSpoon/DashPlayer/commit/56b8c5f34c8ad72b79ab438ffe4d5c05c4eed34d))
+* **desktop:** 统一文件浏览器样式，保留已播放文件的正常显示 ([fd658b6](https://github.com/solidSpoon/DashPlayer/commit/fd658b61f26b489e61bec2e1b86ee637d6c05f8b))
+* **desktop:** 统一桌面界面，优化首页、设置中心和播放训练控件 ([f177663](https://github.com/solidSpoon/DashPlayer/commit/f1776638ca6e392e1a04710885cff4f650905b63))
+* **desktop:** 统一设置分组与滚动条并整理本地资源和空间清理操作 ([527bdb4](https://github.com/solidSpoon/DashPlayer/commit/527bdb47c4502e165e064c0ef252d74e3114c081))
+* **desktop:** 记住星星合体状态并加入视线跟随和眨眼动效 ([a69627a](https://github.com/solidSpoon/DashPlayer/commit/a69627a0779d18399bebabb5edc4ab4b5c66459e))
+* **desktop:** 设置中心支持收起二级导航并统一双侧栏布局 ([cfbc056](https://github.com/solidSpoon/DashPlayer/commit/cfbc056916ae25b457ae9ad1b19ad1d71363e925))
+* **desktop:** 配音导出展示录音波形，与收藏片段共用封面播放动效 ([c7b78e0](https://github.com/solidSpoon/DashPlayer/commit/c7b78e014432137447a9144723b683be50ed40e6))
+* **desktop:** 重设计启动首页并同步最近观看记录和播放进度 ([0928746](https://github.com/solidSpoon/DashPlayer/commit/092874614323f3bfb2edebc4e0d12fd152d2f367))
+* **player:** 统一悬浮控制条与播放菜单，支持直接输入训练参数 ([2afd729](https://github.com/solidSpoon/DashPlayer/commit/2afd729240d7e35ed82ca270d3d7325a706881aa))
+* **settings:** 记住设置中心二级导航的折叠状态 ([8b01723](https://github.com/solidSpoon/DashPlayer/commit/8b01723ffc455c960de55c53c98864c5fdbcd1a8))
+* 将播放控制区改为从悬浮播放器背后升起的仪表盘 ([8ee852d](https://github.com/solidSpoon/DashPlayer/commit/8ee852da3bd710ed81e148e4de1b6705fe1ff33d))
+
+
+### Bug Fixes
+
+* **desktop:** 减轻封面蒙层并降低声波动效幅度 ([9bece49](https://github.com/solidSpoon/DashPlayer/commit/9bece4979b990653b9addf93e3af3035ad0eef38))
+* **desktop:** 用封面外轮廓标记当前视频并精简配音试听控件 ([1ebec2e](https://github.com/solidSpoon/DashPlayer/commit/1ebec2e0d53eb854fc8d428bf3ed98ba5e7b1d23))
+* **desktop:** 降低词汇工坊选中单词的背景对比度 ([84e544a](https://github.com/solidSpoon/DashPlayer/commit/84e544ae35c71a1f21f89bdac76a356c3f1118cb))
+* **video-learning:** 避免词汇工坊首次选词和释义更新时视频跳动 ([ea7cbd1](https://github.com/solidSpoon/DashPlayer/commit/ea7cbd1993b1da1aba95dfcf1061ece4b3aefb89))
+* 降低共用文件列表的标题字重 ([7ee1aec](https://github.com/solidSpoon/DashPlayer/commit/7ee1aecee96927998ee0f6118094c4ccead885bd))
+
+
+### Miscellaneous Chores
+
+* release 7.0.0 ([cb18205](https://github.com/solidSpoon/DashPlayer/commit/cb18205d5d06be045ccb8560ec3045bd31dce03e))
+
 ## [6.33.0](https://github.com/solidSpoon/DashPlayer/compare/v6.32.1...v6.33.0) (2026-12-17)
 
 
