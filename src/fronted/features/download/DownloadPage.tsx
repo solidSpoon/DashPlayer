@@ -733,7 +733,7 @@ export default function DownloadPage() {
     return (
         <div className="download-desk select-none" data-collapsed={collapsed}>
             <div className="download-history" id="download-history" inert={collapsed} aria-hidden={collapsed}>
-                <aside aria-label="下载记录">
+                <aside aria-label="下载记录" className="pt-10">
                     <div className="px-4">
                         <Button
                             type="button"
@@ -754,7 +754,7 @@ export default function DownloadPage() {
                 </aside>
             </div>
             <div className="flex min-w-0 flex-col">
-                <header className="flex shrink-0 items-center gap-3 px-5 pt-[34px] pb-3">
+                <header className="flex shrink-0 items-center gap-3 px-5 pt-10 pb-3">
                     <Button
                         type="button"
                         variant="ghost"
@@ -768,11 +768,11 @@ export default function DownloadPage() {
                     >
                         <ToggleHistory />
                     </Button>
-                    <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+                    <h1 className={session ? "min-w-0 flex-1 truncate text-[15px] font-semibold" : "sr-only"}>
                         {session ? sessionTitle(session) : '视频下载'}
                     </h1>
                     {collapsed && (
-                        <Button type="button" variant="ghost" size="sm" className="download-new gap-2 rounded-lg" onClick={reset}>
+                        <Button type="button" variant="ghost" size="sm" className="download-new ml-auto gap-2 rounded-lg" onClick={reset}>
                             <Plus />新建下载
                         </Button>
                     )}

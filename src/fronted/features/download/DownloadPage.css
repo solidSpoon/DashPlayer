@@ -22,7 +22,6 @@
     flex-direction: column;
     width: var(--history-width);
     height: 100%;
-    padding-top: 34px;
 }
 
 .download-desk .download-new {
