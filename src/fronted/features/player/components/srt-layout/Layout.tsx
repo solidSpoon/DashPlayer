@@ -5,10 +5,8 @@ import PodcastViewer from '@/fronted/features/player/components/subtitles/Podcas
 import MainSubtitle from './MainSubtitle';
 import Subtitle from './components/Subtitle';
 import React, { useEffect, useRef, useState } from 'react';
-import useFile from '@/fronted/features/file-browser/fileStore';
 import useLayout from '@/fronted/hooks/useLayout';
 import { useLocalStorage } from '@uidotdev/usehooks';
-import StrUtil from '@/common/utils/str-util';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { usePlayerBridge } from '@/fronted/features/player/hooks/usePlayerBridge';
 import { useNavigate } from 'react-router-dom';
@@ -40,9 +38,8 @@ interface AmbientGeometry {
     videoHeight: number;
 }
 
-const PlaybackLayout = () => {
-    const hasSubTitle = useFile((s) => StrUtil.isNotBlank(s.subtitlePath));
-    const showSideBar = useLayout((state) => state.showSideBar);
+/** 仅在预览时绘制边框和阴影，返回沉浸模式时直接恢复全幅画面。 */
+const PlaybackLayout = ({ isPreview }: { isPreview: boolean }) => {
     const fullScreen = useLayout((s) => s.fullScreen);
     const podcastMode = useLayout(s => s.podcastMode);
     const hasSource = usePlayerState((s) => !!s.src);
@@ -228,9 +225,11 @@ const PlaybackLayout = () => {
     // 根容器禁止使用 CSS filter（如 drop-shadow-*），否则会迫使包含 video 的整棵树每帧走离屏 RenderPass，
     // 破坏 Windows 硬件 Video Overlay 并堵塞 GPU 主线程；仅在侧栏缩略预览态使用 box-shadow。
     const containerClass = cn(
-        'relative w-full h-full flex flex-col border-0 border-white/90 overflow-hidden bg-stone-200 dark:bg-black',
-        hasSubTitle && 'border-r-0',
-        showSideBar && 'overflow-hidden border-[30px] border-background/80 rounded-[45px] shadow-lg'
+        'relative w-full h-full flex flex-col overflow-hidden bg-stone-200 dark:bg-black',
+        isPreview && [
+            'rounded-[34px] ring-2 ring-black/20 dark:ring-white/15',
+            'shadow-[0_4px_12px_rgb(0_0_0/0.08),0_18px_40px_rgb(0_0_0/0.12)]'
+        ]
     );
 
     if (!hasSource) {

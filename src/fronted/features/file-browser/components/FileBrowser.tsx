@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/fronted/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/fronted/components/ui/card';
+import { Card, CardContent } from '@/fronted/components/ui/card';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListComp from '@/fronted/features/file-browser/components/project-list-comp';
 import { Folder, X } from 'lucide-react';
@@ -20,28 +20,17 @@ import { repairApi } from '@/fronted/features/repair/repairApi';
 import { useTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('FileBrowser');
-/** 展示播放侧栏的文件与目录，按窗口高度决定是否显示标题。 */
-const FileBrowser = () => {
+/** 展示播放侧栏的文件与目录，仅在顶行按需预留窗口拖动区。 */
+const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
     const navigate = useNavigate();
     const { t } = useTranslation('common');
     const file = useFile(state => state.videoPath);
     const playbackPath = useFile(state => state.playbackPath);
     const videoId = useFile(state => state.videoId);
-    const cardRef = useRef<HTMLDivElement>(null);
-    const [showTitle, setShowTitle] = useState(true);
     const [visibleMediaPaths, setVisibleMediaPaths] = useState<string[]>([]);
 
     const [previousData, setPreviousData] = useState<WatchHistoryVO | null>(null);
 
-    useEffect(() => {
-        const checkHeight = () => {
-            setShowTitle(window.innerHeight > 800);
-        };
-
-        checkHeight();
-        window.addEventListener('resize', checkHeight);
-        return () => window.removeEventListener('resize', checkHeight);
-    }, []);
     const { data } = useSWR(
         [apiPath('watch-history/detail'), videoId],
         ([_p, v]) => fileBrowserApi.getWatchHistoryDetail(v ?? ''),
@@ -95,18 +84,14 @@ const FileBrowser = () => {
 
     return (
         <Card
-            ref={cardRef}
+            role="region"
+            aria-label={t('videoExplorer')}
             onClick={(e) => {
                 e.stopPropagation();
             }}
             className="workspace-surface h-full w-full flex flex-col rounded-2xl overflow-hidden"
         >
-            {showTitle && (
-                <CardHeader className="pb-3.5 pt-4 px-4 shrink-0">
-                    <CardTitle className="text-base font-semibold tracking-tight text-foreground">{t('videoExplorer')}</CardTitle>
-                </CardHeader>
-            )}
-            <CardContent className={cn('h-0 flex-1 w-full flex flex-col gap-3.5 p-4 pt-0 overflow-hidden')}>
+            <CardContent className={cn('h-0 flex-1 w-full flex flex-col gap-3.5 p-4 overflow-hidden', reserveTitleBar && 'pt-9')}>
                 <div className="flex items-center gap-2.5 shrink-0">
                     <div className="flex-1 min-w-0">
                         <FileSelector

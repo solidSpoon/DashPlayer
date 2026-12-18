@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { swrMutate, SWR_KEY } from '@/fronted/lib/swr-util';
 import { cn } from '@/fronted/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/fronted/components/ui/card';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
@@ -93,13 +92,8 @@ const getShortcut = (key: RuntimeSettingKey) => {
   return useSetting.getState().setting(key);
 };
 
-/**
- * 渲染播放器控制面板。
- *
- * 该面板聚合字幕显示、播放行为和窗口模式等控制项，
- * 并通过 i18n 文案展示标题与说明，便于快速识别面板用途。
- */
-export default function ControlBox() {
+/** 展示播放控制项，按需在卡片内为窗口拖动区留出顶部空间。 */
+export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boolean }) {
   const { t } = useI18nTranslation('player');
   const {
     showEn,
@@ -164,20 +158,15 @@ export default function ControlBox() {
   }, [autoPlayNextSetting]);
 
   return (
-    <Card className="workspace-surface w-full flex flex-col overflow-hidden rounded-2xl">
-      <CardHeader className="shrink-0 px-4 pt-4 pb-3.5">
-        <CardTitle className="text-base font-semibold tracking-tight text-foreground">
-          {t('controlBox.title')}
-        </CardTitle>
-      </CardHeader>
-
-      {/* 内容区：高度随网格行数自适应，底边距与左右边距对齐 */}
-      <CardContent
-        className={cn(
-          '@container w-full px-4 pt-0 pb-4',
-          'scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-thumb-rounded scrollbar-track-transparent'
-        )}
-      >
+    <div
+      role="group"
+      aria-label={t('controlBox.title')}
+      className={cn(
+        '@container w-full overflow-y-auto p-4',
+        reserveTitleBar && 'pt-9',
+        'scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-thumb-rounded scrollbar-track-transparent'
+      )}
+    >
         <div className="playback-controls-grid grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
           {/* 字幕轨道：单一扁平网格内按公约数跨列（6 列占 3、10 列占 5，与侧栏 1:1 均分首行） */}
           <div
@@ -341,7 +330,6 @@ export default function ControlBox() {
           <AutoClipButton className="col-span-1 @[620px]:col-span-2 w-full" />
           <ClearAdjustButton className="col-span-1 @[620px]:col-span-2 w-full h-9 rounded-xl border border-border/70 bg-muted/25 hover:bg-muted/50 hover:border-border px-3 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors shadow-none" />
         </div>
-      </CardContent>
-    </Card>
+    </div>
   );
 }
