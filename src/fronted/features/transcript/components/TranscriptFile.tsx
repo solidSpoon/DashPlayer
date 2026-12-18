@@ -27,9 +27,9 @@ const TranscriptFile = ({ tasks, onEnqueue }: TranscriptFileProps) => {
     const queue = new Set(tasks.map((task) => task.file));
 
     return (
-        <div className="flex-1 flex flex-col h-full min-h-0 rounded-2xl border border-border/70 bg-card p-3 overflow-hidden shadow-2xs">
+        <div className="flex-1 flex flex-col h-full min-h-0 gap-3 overflow-hidden">
             {/* 顶部快速选择按钮 */}
-            <div className="flex items-center gap-2 pb-3 border-b border-border/50">
+            <div className="flex shrink-0 items-center gap-2">
                 <div className="flex-1 min-w-0">
                     <FileSelector
                         onSelected={async (ps) => {
@@ -54,7 +54,7 @@ const TranscriptFile = ({ tasks, onEnqueue }: TranscriptFileProps) => {
             </div>
 
             {/* 最近浏览列表 */}
-            <div className="flex-1 min-h-0 pt-2 overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-hidden">
                 <ProjectListComp
                     backEle={(root, currentPath, hc) => (
                         <BackNavItem

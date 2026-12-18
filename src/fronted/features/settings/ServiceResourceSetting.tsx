@@ -3,7 +3,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import useSWR from 'swr';
 import toast from 'react-hot-toast';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
-import { AlertTriangle, BookA, Captions, Cloud, Eraser, HardDrive, Languages, Loader2, Settings2, Sparkles, Terminal, Volume2 } from 'lucide-react';
+import { AlertTriangle, BookA, Captions, Cloud, Download, Eraser, HardDrive, Languages, Loader2, Settings2, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
 import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import { Button } from '@/fronted/components/ui/button';
@@ -40,18 +40,19 @@ const GPU_ACCELERATION_LABELS: Record<'metal' | 'vulkan', string> = {
     vulkan: 'Vulkan',
 };
 
-/** 卡片头右侧的能力图标。 */
+/** 标注各资源支持的功能。 */
 interface CapabilityIcon {
     /** 图标组件。 */
     icon: React.ElementType;
     /** 能力名文案键。 */
     labelKey: string;
-    /** 是否能在下方「翻译与查词偏好」里切换（决定悬停提示文案）。 */
+    /** 是否能在下方「功能偏好」里切换（决定悬停提示文案）。 */
     configurable: boolean;
 }
 
 const CAPABILITY_TRANSLATION: CapabilityIcon = { icon: Languages, labelKey: 'resources.capability.translation', configurable: true };
 const CAPABILITY_DICTIONARY: CapabilityIcon = { icon: BookA, labelKey: 'resources.capability.dictionary', configurable: true };
+const CAPABILITY_DOWNLOAD: CapabilityIcon = { icon: Download, labelKey: 'resources.preference.downloadAgentLabel', configurable: true };
 const CAPABILITY_SENTENCE: CapabilityIcon = { icon: Sparkles, labelKey: 'resources.capability.sentence', configurable: true };
 const CAPABILITY_TRANSCRIPTION: CapabilityIcon = { icon: Captions, labelKey: 'resources.capability.transcription', configurable: false };
 const CAPABILITY_TTS: CapabilityIcon = { icon: Volume2, labelKey: 'resources.capability.tts', configurable: false };
@@ -81,8 +82,7 @@ const parseEngineValue = (value: string): { engine: string; model: string | null
 /**
  * 服务与资源设置页。
  *
- * 把“服务与模型”与“功能设置”两页合并成四块：本地基础资源包（发音/字幕识别/轻量翻译三合一）、
- * 本地增强（可选）、云端服务（可选）、翻译与查词偏好。
+ * 按本地资源、云端服务与凭据、功能偏好分组，两份表单独立保存。
  */
 const ServiceResourceSetting: React.FC = () => {
     const { t } = useI18nTranslation('settings');
@@ -143,8 +143,6 @@ const ServiceResourceSetting: React.FC = () => {
     const subtitleMode = watched.openai?.subtitleTranslationMode;
     /** 词典补充是否走本地增强资源包 / 云端模型。 */
     const dictionaryEngine = watched.providers?.dictionaryEngine;
-    /** 整句讲解是否启用。 */
-    const sentenceLearningEnabled = watched.openai?.enableSentenceLearning === true;
     /** 哪些引擎是开启的：决定缓存清理行是否展示、清理时跳过谁。 */
     const cacheTargets = {
         subtitle: subtitleEngine !== undefined && subtitleEngine !== 'none' && subtitleEngine !== 'invalid',
@@ -482,30 +480,25 @@ const ServiceResourceSetting: React.FC = () => {
     const cloudFallback = Boolean(fallbackState?.subtitleTranslation || fallbackState?.dictionary);
 
     /**
-     * 卡片头右侧的能力小图标：标明这一档资源能顶哪些功能。
+     * 标明每种资源能支持的功能。
      *
-     * 当前由这一档承担的能力会点亮，其余保持喑淡；悬停弹出说明。
-     *
-     * @param items 该卡片覆盖的能力及其是否在用。
+     * @param items 该资源支持的功能，悬停可查看说明。
      * @param showFallback 是否附带回退警告（仅云端卡片传 true）。
      */
     const renderCapabilityIcons = (
-        items: { cap: CapabilityIcon; active: boolean }[],
+        items: CapabilityIcon[],
         showFallback = false,
     ) => (
-        <TooltipProvider delayDuration={150}>
-            <div className="flex items-center gap-1.5">
-                {items.map(({ cap, active }) => {
+        <TooltipProvider delayDuration={150} disableHoverableContent>
+            <div className="ml-auto flex shrink-0 self-start items-center gap-1.5 pt-0.5">
+                {items.map((cap) => {
                     const Icon = cap.icon;
                     const name = t(cap.labelKey);
                     return (
                         <Tooltip key={cap.labelKey}>
                             <TooltipTrigger asChild>
                                 <span className="inline-flex cursor-default items-center p-0.5">
-                                    <Icon className={cn(
-                                        'h-3.5 w-3.5 transition-colors',
-                                        active ? 'text-primary' : 'text-muted-foreground/40',
-                                    )} />
+                                    <Icon className="size-3.5 text-muted-foreground" />
                                 </span>
                             </TooltipTrigger>
                             <TooltipContent>
@@ -554,7 +547,6 @@ const ServiceResourceSetting: React.FC = () => {
             <SettingsPageShell
                 title={t('resources.title')}
                 description={t('resources.description')}
-                contentClassName="space-y-6"
             >
                 {credentialSaveStatus === 'error' && credentialSaveError && (
                     <div
@@ -573,96 +565,76 @@ const ServiceResourceSetting: React.FC = () => {
                     </div>
                 )}
 
-                {/* ① 本地基础资源包：发音 + 字幕识别 + 轻量翻译 */}
-                <SettingCard
-                    title={t('resources.pack.title')}
-                    description={t('resources.pack.description')}
-                    icon={HardDrive}
-                    headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TTS, active: true },
-                        { cap: CAPABILITY_TRANSCRIPTION, active: true },
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'local-mt' },
-                    ])}
-                >
-                    <ResourcePackCard
-                        ttsStatus={resourceStatus?.tts ?? null}
-                        transcriptionStatus={resourceStatus?.transcription ?? null}
-                        localMtStatus={resourceStatus?.localMt ?? null}
-                        onRefresh={() => { void refreshResourceStatus(); }}
-                    />
+                <SettingCard title={t('resources.localTitle')} icon={HardDrive}>
+                    <div className="grid gap-3 *:min-w-0 *:rounded-2xl *:bg-foreground/[0.04] *:p-4 @min-[560px]:*:px-5 dark:*:bg-white/[0.06]">
+                        <ResourcePackCard
+                            capabilities={renderCapabilityIcons([
+                                CAPABILITY_TTS,
+                                CAPABILITY_TRANSCRIPTION,
+                                CAPABILITY_TRANSLATION,
+                            ])}
+                            ttsStatus={resourceStatus?.tts ?? null}
+                            transcriptionStatus={resourceStatus?.transcription ?? null}
+                            localMtStatus={resourceStatus?.localMt ?? null}
+                            onRefresh={() => { void refreshResourceStatus(); }}
+                        />
+                        <LocalLlmCard
+                            capabilities={renderCapabilityIcons([
+                                CAPABILITY_TRANSLATION,
+                                CAPABILITY_DICTIONARY,
+                            ])}
+                            status={localAiStatus}
+                            busy={localAiBusy}
+                            testingModelId={testingModelId}
+                            hardwareHint={enhanceHardwareHint}
+                            deleteLabel={t('resources.enhance.delete')}
+                            deleteConfirmTitle={t('resources.enhance.deleteConfirmTitle')}
+                            testResultsMap={testResultsMap}
+                            onUseModel={(modelId) => {
+                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
+                                if (!model) return;
+                                void runLocalAiAction(
+                                    model,
+                                    () => settingsApi.useLocalAiModel(modelId),
+                                    t('serviceCredentials.localAi.useSuccess'),
+                                );
+                            }}
+                            onTestModel={(modelId) => testLocalAiModel(modelId).catch(() => null)}
+                            onDownloadModel={(modelId) => downloadLocalAi(modelId).catch(() => null)}
+                            onCancelDownload={() => {
+                                setLocalAiBusy(true);
+                                settingsApi.cancelLocalAiDownload()
+                                    .catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
+                                    .finally(() => {
+                                        setLocalAiBusy(false);
+                                        void refreshResourceStatus();
+                                    });
+                            }}
+                            onDeleteModel={(modelId) => {
+                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
+                                if (!model) return;
+                                void runLocalAiAction(
+                                    model,
+                                    () => settingsApi.deleteLocalAi(modelId),
+                                    t('serviceCredentials.localAi.deleteSuccess'),
+                                );
+                            }}
+                            onOpenFolder={(path) => openFolder(path).catch(() => null)}
+                            onCopy={(text) => copyText(text).catch(() => null)}
+                            onOpenUrl={(url) => openUrl(url).catch(() => null)}
+                        />
+                        <PiRuntimeCard capabilities={renderCapabilityIcons([CAPABILITY_DOWNLOAD, CAPABILITY_SENTENCE])} />
+                    </div>
                 </SettingCard>
 
-                {/* ② 本地增强资源包：可选的本地大模型，文案强调“在资源包基础上再提升” */}
-                <SettingCard
-                    title={t('resources.enhance.title')}
-                    description={t('resources.enhance.description')}
-                    icon={Sparkles}
-                    headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'local' },
-                        { cap: CAPABILITY_DICTIONARY, active: dictionaryEngine === 'local' },
-                    ])}
-                >
-                    <LocalLlmCard
-                        status={localAiStatus}
-                        busy={localAiBusy}
-                        testingModelId={testingModelId}
-                        hardwareHint={enhanceHardwareHint}
-                        deleteLabel={t('resources.enhance.delete')}
-                        deleteConfirmTitle={t('resources.enhance.deleteConfirmTitle')}
-                        testResultsMap={testResultsMap}
-                        onUseModel={(modelId) => {
-                            const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                            if (!model) return;
-                            void runLocalAiAction(
-                                model,
-                                () => settingsApi.useLocalAiModel(modelId),
-                                t('serviceCredentials.localAi.useSuccess'),
-                            );
-                        }}
-                        onTestModel={(modelId) => testLocalAiModel(modelId).catch(() => null)}
-                        onDownloadModel={(modelId) => downloadLocalAi(modelId).catch(() => null)}
-                        onCancelDownload={() => {
-                            setLocalAiBusy(true);
-                            settingsApi.cancelLocalAiDownload()
-                                .catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
-                                .finally(() => {
-                                    setLocalAiBusy(false);
-                                    void refreshResourceStatus();
-                                });
-                        }}
-                        onDeleteModel={(modelId) => {
-                            const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                            if (!model) return;
-                            void runLocalAiAction(
-                                model,
-                                () => settingsApi.deleteLocalAi(modelId),
-                                t('serviceCredentials.localAi.deleteSuccess'),
-                            );
-                        }}
-                        onOpenFolder={(path) => openFolder(path).catch(() => null)}
-                        onCopy={(text) => copyText(text).catch(() => null)}
-                        onOpenUrl={(url) => openUrl(url).catch(() => null)}
-                    />
-                </SettingCard>
-
-                {/* Agent 运行环境：为视频学习、视频下载等 Agent 功能提供独立运行支持 */}
-                <SettingCard
-                    title="Agent 运行环境"
-                    description="为应用内的视频学习对话、视频下载等 Agent 功能提供独立运行支持。"
-                    icon={Terminal}
-                >
-                    <PiRuntimeCard />
-                </SettingCard>
-
-                {/* ③ 云端服务：可选的云端模型与密钥 */}
                 <SettingCard
                     title={t('resources.cloud.title')}
                     description={t('resources.cloud.description')}
                     icon={Cloud}
                     headerAction={renderCapabilityIcons([
-                        { cap: CAPABILITY_TRANSLATION, active: subtitleEngine === 'openai' },
-                        { cap: CAPABILITY_DICTIONARY, active: dictionaryEngine === 'openai' },
-                        { cap: CAPABILITY_SENTENCE, active: sentenceLearningEnabled },
+                        CAPABILITY_TRANSLATION,
+                        CAPABILITY_DICTIONARY,
+                        CAPABILITY_SENTENCE,
                     ], true)}
                 >
                     <OpenAiCredentialCard
@@ -682,11 +654,10 @@ const ServiceResourceSetting: React.FC = () => {
                     />
                 </SettingCard>
 
-                {/* ④ 翻译与查词偏好 */}
                 <SettingCard
                     title={t('resources.preference.title')}
                     description={t('resources.preference.description')}
-                    icon={Languages}
+                    icon={Settings2}
                 >
                     <SettingRow
                         title={t('resources.preference.subtitleLabel')}
@@ -725,12 +696,8 @@ const ServiceResourceSetting: React.FC = () => {
                     </SettingRow>
 
                     {/* 翻译风格：下拉与其它行一样靠右，自定义提示词单独占满整行 */}
-                    <div className="space-y-3 p-4 transition-colors hover:bg-muted/10">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                                <Settings2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                <span>{t('resources.preference.styleLabel')}</span>
-                            </div>
+                    <div className="space-y-3">
+                        <SettingRow title={t('resources.preference.styleLabel')} icon={Settings2}>
                             {subtitleEngine === 'local-mt' ? (
                                 <div className="text-xs text-muted-foreground">{t('resources.preference.localMtZhOnlyHint')}</div>
                             ) : (
@@ -748,7 +715,7 @@ const ServiceResourceSetting: React.FC = () => {
                                     </SelectContent>
                                 </Select>
                             )}
-                        </div>
+                        </SettingRow>
                         {subtitleEngine !== 'local-mt' && (
                             <Textarea
                                 value={subtitleMode === 'custom'

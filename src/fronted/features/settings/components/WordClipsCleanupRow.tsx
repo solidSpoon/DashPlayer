@@ -2,8 +2,8 @@ import * as React from 'react';
 import useSWR from 'swr';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Scissors, Sparkles, Trash2 } from 'lucide-react';
-import { SettingCard, SettingRow } from '@/fronted/features/settings/components/form';
+import { Loader2, Trash2 } from 'lucide-react';
+import { SettingRow } from '@/fronted/features/settings/components/form';
 import { Button } from '@/fronted/components/ui/button';
 import {
     Select,
@@ -48,18 +48,16 @@ function formatBytes(bytes: number): string {
     return `${value.toFixed(decimals)} ${units[unitIndex]}`;
 }
 
-export interface WordClipsCleanupCardProps {
+/** 清理项共用媒体库可用状态和用量刷新回调。 */
+export interface WordClipsCleanupRowProps {
     /** 当前媒体库目录是否可用且未处于脏状态。 */
     enabled: boolean;
     /** 清理完成后的回调，用于刷新存储用量统计。 */
     onCleaned: () => void;
 }
 
-/**
- * 存储设置页「词汇工坊片段精简」卡片：
- * 为每个单词设置保留片段上限（8 / 10 / 12 个），预览可清理规模并确认后安全删除多余片段。
- */
-const WordClipsCleanupCard = ({ enabled, onCleaned }: WordClipsCleanupCardProps) => {
+/** 按每个单词的保留上限预估可释放空间，确认后清理多余片段。 */
+const WordClipsCleanupRow = ({ enabled, onCleaned }: WordClipsCleanupRowProps) => {
     const { t } = useTranslation('settings');
     const [maxClipsPerWord, setMaxClipsPerWord] = React.useState<number>(12);
     const [cleaning, setCleaning] = React.useState(false);
@@ -131,22 +129,22 @@ const WordClipsCleanupCard = ({ enabled, onCleaned }: WordClipsCleanupCardProps)
     }, [enabled, previewLoading, preview, maxClipsPerWord, t]);
 
     return (
-        <SettingCard
+        <SettingRow
             title={t('storage.wordClipsCleanup.title')}
-            description={t('storage.wordClipsCleanup.description')}
-            icon={Scissors}
+            description={(
+                <>
+                    <p>{t('storage.wordClipsCleanup.limitDescription')}</p>
+                    <p className="mt-1 text-foreground/80">{previewText}</p>
+                </>
+            )}
         >
-            <SettingRow
-                title={t('storage.wordClipsCleanup.limitTitle')}
-                description={t('storage.wordClipsCleanup.limitDescription')}
-                icon={Sparkles}
-            >
+            <div className="flex flex-col items-stretch gap-2">
                 <Select
                     value={String(maxClipsPerWord)}
                     onValueChange={(value) => setMaxClipsPerWord(Number(value))}
                     disabled={!enabled || cleaning}
                 >
-                    <SelectTrigger className="w-36 h-8 text-xs">
+                    <SelectTrigger aria-label={t('storage.wordClipsCleanup.limitTitle')}>
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -157,13 +155,6 @@ const WordClipsCleanupCard = ({ enabled, onCleaned }: WordClipsCleanupCardProps)
                         ))}
                     </SelectContent>
                 </Select>
-            </SettingRow>
-
-            <SettingRow
-                title={t('storage.wordClipsCleanup.actionTitle')}
-                description={previewText}
-                icon={Trash2}
-            >
                 <AlertDialog>
                     <AlertDialogTrigger asChild>
                         <Button
@@ -198,7 +189,7 @@ const WordClipsCleanupCard = ({ enabled, onCleaned }: WordClipsCleanupCardProps)
                         <AlertDialogFooter>
                             <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
                             <AlertDialogAction
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                destructive
                                 onClick={() => void handlePrune()}
                             >
                                 {t('storage.wordClipsCleanup.confirmOk')}
@@ -206,9 +197,9 @@ const WordClipsCleanupCard = ({ enabled, onCleaned }: WordClipsCleanupCardProps)
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>
-            </SettingRow>
-        </SettingCard>
+            </div>
+        </SettingRow>
     );
 };
 
-export default WordClipsCleanupCard;
+export default WordClipsCleanupRow;

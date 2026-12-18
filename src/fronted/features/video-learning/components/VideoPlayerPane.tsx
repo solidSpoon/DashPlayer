@@ -15,7 +15,6 @@ import SubtitleList from './SubtitleList';
 import VideoPlayerShortcut from './VideoPlayerShortcut';
 import type { VideoClip } from '../types';
 import type { WordItem } from './WordSidebar';
-import { AspectRatio } from '@/fronted/components/ui/aspect-ratio';
 import { Button } from '@/fronted/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
@@ -30,6 +29,8 @@ import { cn } from '@/fronted/lib/utils';
 export interface VideoPlayerPaneProps {
   /** 当前选中待播放的学习片段。 */
   clip: VideoClip | null;
+  /** 正在确定首个片段时保持播放控制挂载，避免丢失切词时的播放意图。 */
+  waitingForClip: boolean;
   /** 当前选中的学习单词；为空表示处于“全部片段”浏览态。 */
   selectedWord: WordItem | null;
   /** 当前激活的字幕行下标。 */
@@ -71,6 +72,7 @@ export interface VideoPlayerPaneProps {
  */
 export default function VideoPlayerPane({
   clip,
+  waitingForClip,
   selectedWord,
   lineIdx,
   onLineIdxChange,
@@ -135,7 +137,7 @@ export default function VideoPlayerPane({
 
   // 主播放器同款 Emerald 生词高亮，替代偏浅的黄色高亮以保证浅深色模式下清晰可读
   const vocabHighlightClass =
-    'text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-500/12 dark:bg-emerald-400/15 rounded px-1 underline decoration-emerald-600/50 dark:decoration-emerald-400/50 underline-offset-[0.22em] transition-colors';
+    'text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-500/12 dark:bg-emerald-400/15 rounded px-1 underline decoration-emerald-600/50 dark:decoration-emerald-400/50 underline-offset-[0.22em] transition-colors';
 
   const wordHoverClass = 'hover:bg-muted rounded px-0.5 transition-colors';
 
@@ -144,11 +146,11 @@ export default function VideoPlayerPane({
    */
   const renderHeaderBar = () => (
     <TooltipProvider delayDuration={300}>
-      <div className="flex flex-wrap items-start justify-between gap-4 pb-3.5 border-b border-border/40 shrink-0">
+      <div className="flex flex-wrap items-start justify-between gap-4 shrink-0">
         {selectedWord ? (
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h2 className="text-2xl font-bold tracking-tight text-foreground leading-none mr-0.5">
+              <h2 className="text-[clamp(26px,2.3vw,38px)] font-medium tracking-tight text-foreground leading-tight break-all mr-1">
                 {selectedWord.word}
               </h2>
               <Tooltip>
@@ -226,13 +228,14 @@ export default function VideoPlayerPane({
               )}
             </div>
 
-            <p className="text-sm text-muted-foreground leading-relaxed line-clamp-2">
+            {/* 预留两行释义，切词或刷新释义时保持视频和字幕的位置。 */}
+            <p className="min-h-[2lh] text-[15px] text-foreground/75 leading-relaxed line-clamp-2">
               {selectedWord.translate || tCommon('noDefinition')}
             </p>
           </div>
         ) : (
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="text-base font-semibold tracking-tight text-foreground">
+            <div className="text-base font-medium tracking-tight text-foreground">
               {tPages('vocabularyStudio.stage.allClipsTitle')}
             </div>
             {clip && clip.vocabulary.length > 0 && (
@@ -242,7 +245,7 @@ export default function VideoPlayerPane({
                     key={entry.word}
                     type="button"
                     onClick={() => onSelectVocabularyWord?.(entry.word)}
-                    className="px-2 py-0.5 rounded-md text-xs font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                    className="px-2 py-0.5 rounded-md text-xs font-medium bg-primary/20 text-foreground hover:bg-primary/35 transition-colors cursor-pointer"
                   >
                     {entry.word}
                   </button>
@@ -255,6 +258,17 @@ export default function VideoPlayerPane({
     </TooltipProvider>
   );
 
+  if (waitingForClip) {
+    return (
+      <div className="h-full flex flex-col gap-4 min-h-0">
+        {selectedWord && renderHeaderBar()}
+        <div className="flex flex-1 items-center justify-center" role="status" aria-label={tCommon('loading')}>
+          <Loader2 className="size-5 text-muted-foreground motion-safe:animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
   // 选中了单词但该单词还没有任何视频片段
   if (!clip) {
     return (
@@ -266,7 +280,7 @@ export default function VideoPlayerPane({
               <Film className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-foreground">
+              <h3 className="text-sm font-medium text-foreground">
                 {selectedWord
                   ? tPages('vocabularyStudio.stage.wordEmptyTitle', { word: selectedWord.word })
                   : tPages('vocabularyStudio.empty.title')}
@@ -293,11 +307,11 @@ export default function VideoPlayerPane({
     <div className="h-full flex flex-col gap-4 min-h-0">
       {renderHeaderBar()}
 
-      {/* 主学习舞台：左侧纯净 16:9 画面，右侧始终展示完整上下文双语字幕流 */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,1fr)] gap-5 items-stretch">
+      {/* 宽屏并排显示视频和字幕，窄屏上下排列 */}
+      <div className="studio-media">
         {/* 左列：纯净视频画面（点击画面播放/暂停）+ 极简来源文件名 */}
-        <div className="flex flex-col justify-center min-w-0 min-h-0 gap-2">
-          <AspectRatio ratio={16 / 9} className="w-full max-h-full">
+        <div className="studio-video-column">
+          <div className="studio-video-frame">
             <div className="relative w-full h-full rounded-xl overflow-hidden bg-black shadow-sm border border-black/10 group">
               <PlayerEngine
                 width="100%"
@@ -320,21 +334,21 @@ export default function VideoPlayerPane({
                 )}
               >
                 {!playing && (
-                  <span className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                  <span className="w-12 h-12 rounded-full bg-black/60 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
                     <Play className="w-5 h-5 fill-current translate-x-0.5" />
                   </span>
                 )}
               </button>
             </div>
-          </AspectRatio>
+          </div>
 
-          <div className="px-1 text-[11px] text-muted-foreground/75 truncate" title={clip.videoName}>
+          <div className="w-full px-1 text-xs text-muted-foreground truncate" title={clip.videoName}>
             {tPages('vocabularyStudio.stage.sourceFile', { name: videoTitle })}
           </div>
         </div>
 
         {/* 右列：静态清爽上下文双语字幕列表 */}
-        <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-muted/20 border border-border/50 px-3.5 py-3 gap-2">
+        <div className="min-w-0 min-h-0 flex flex-col gap-2">
           <TooltipProvider delayDuration={300}>
             <div className="flex items-center justify-between gap-2 px-1 shrink-0">
               <Tooltip>
@@ -343,9 +357,9 @@ export default function VideoPlayerPane({
                     type="button"
                     onClick={handleToggleLoopMode}
                     className={cn(
-                      'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer',
+                      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer',
                       singleRepeat
-                        ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                        ? 'bg-primary/25 text-foreground hover:bg-primary/40'
                         : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted/80'
                     )}
                   >
@@ -365,7 +379,7 @@ export default function VideoPlayerPane({
               </Tooltip>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground/70">
+                <span className="text-xs text-muted-foreground">
                   {tPages('vocabularyStudio.stage.clickLineHint')}
                 </span>
                 {clip.sourceType !== 'local' && onToggleDislikeClip && (
@@ -421,10 +435,10 @@ export default function VideoPlayerPane({
                     className={cn(
                       'w-full max-w-full p-0 text-left leading-relaxed break-words whitespace-normal',
                       isTargetLine
-                        ? 'text-base sm:text-[17px] font-semibold text-foreground'
+                        ? 'text-[17px] font-medium text-foreground'
                         : isActive
-                          ? 'text-sm font-normal text-foreground'
-                          : 'text-sm font-normal text-muted-foreground/75'
+                          ? 'text-[15px] font-normal text-foreground'
+                          : 'text-[15px] font-normal text-foreground/70'
                     )}
                     wordClassNames={{
                       hover: wordHoverClass,

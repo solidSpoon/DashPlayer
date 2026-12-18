@@ -305,12 +305,12 @@ export default function LearningPage() {
 
                         <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3 scrollbar-thin">
                             {loadingSessions && sessions.length === 0 ? (
-                                <div className="flex items-center justify-center py-10 text-[13px] text-muted-foreground">
+                                <div className="flex items-center justify-center py-10 ui-caption">
                                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                                     加载中...
                                 </div>
                             ) : filteredSessions.length === 0 ? (
-                                <div className="space-y-2 px-3 py-12 text-center text-[13px] text-muted-foreground/75">
+                                <div className="space-y-2 px-3 py-12 text-center ui-caption">
                                     <p>
                                         {sessionFilter === 'current'
                                             ? '当前视频暂无对话'
@@ -355,11 +355,11 @@ export default function LearningPage() {
                                                     {itemRunning && (
                                                         <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
                                                     )}
-                                                    <span className={cn('truncate text-[13px]', isSelected ? 'font-medium text-foreground' : 'text-foreground/85')}>
+                                                    <span className={cn('truncate ui-body', isSelected ? 'text-foreground' : 'text-foreground/85')}>
                                                         {item.title}
                                                     </span>
                                                 </div>
-                                                <div className={cn('flex items-center gap-1.5 text-[11px]', isSelected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
+                                                <div className={cn('flex items-center gap-1.5 ui-meta', isSelected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
                                                     {sessionFilter === 'all' && (
                                                         <span className={cn('inline-flex items-center gap-0.5 truncate max-w-[120px]', isOtherVideo && 'text-foreground/75')}>
                                                             <Film className="h-2.5 w-2.5 shrink-0" />
@@ -397,7 +397,7 @@ export default function LearningPage() {
                 <ResizablePanel defaultSize={59} minSize={38}>
                     <main className="flex h-full min-w-0 flex-col">
                 <header className={cn('flex shrink-0 items-center justify-between gap-4 px-6 pb-2 select-none', isMac ? 'pt-11' : 'pt-3.5')}>
-                    <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+                    <div className="flex min-w-0 items-center gap-2 ui-caption">
                         <span className="truncate font-medium text-foreground/80">{currentVideoTitle}</span>
                         {isCrossVideoSession && activeSession && (
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
@@ -413,11 +413,11 @@ export default function LearningPage() {
                             stopAudioPreview();
                             hideLearning();
                         }}
-                        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground"
+                        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 ui-caption transition-colors hover:bg-muted/65 hover:text-foreground"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span>返回播放</span>
-                        <kbd className="rounded border border-border/60 bg-muted/40 px-1 py-px font-mono text-[10px] text-muted-foreground/80">
+                        <kbd className="rounded border border-border/60 bg-muted/40 px-1 py-px font-mono ui-badge text-muted-foreground">
                             Esc
                         </kbd>
                     </button>
@@ -460,7 +460,7 @@ export default function LearningPage() {
                                 <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-muted/60 text-foreground/75">
                                     <Sparkles className="h-4 w-4" />
                                 </div>
-                                <h2 className="text-base font-medium tracking-tight text-foreground">
+                                <h2 className="ui-section tracking-tight text-foreground">
                                     围绕视频内容随时提问
                                 </h2>
                                 <p className="mt-1 max-w-md text-[13px] leading-relaxed text-muted-foreground/80">
@@ -481,7 +481,7 @@ export default function LearningPage() {
                                                     : 'cursor-not-allowed opacity-50',
                                             )}
                                         >
-                                            <span className="text-[13px] font-medium text-foreground">
+                                            <span className="ui-control text-foreground">
                                                 {starter.label}
                                             </span>
                                             <span className="line-clamp-1 text-xs text-muted-foreground/80">
@@ -579,7 +579,7 @@ export default function LearningPage() {
                         )}
 
                         {isRunning && (
-                            <div className="flex items-center gap-2 text-[13px] text-muted-foreground/80">
+                            <div className="flex items-center gap-2 ui-caption">
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 <span>正在生成...</span>
                             </div>

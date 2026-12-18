@@ -10,7 +10,7 @@ import {
 } from '@/fronted/components/ui/tooltip';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import { usePlayer } from '@/fronted/features/player/playerStore';
-import { DARK_BAR_BUTTON_HOVER } from '@/fronted/features/player/components/PlaybackGlobalControls';
+import { DARK_BAR_BUTTON_HOVER } from '../playbackBarStyles';
 
 /** 训练提醒动效时长（毫秒）：进度类训练模式开启且未钉住时，轻轻呼吸几秒后自行收起。 */
 const PIN_NUDGE_DURATION_MS = 4000;
@@ -71,9 +71,9 @@ export default function ControlBarPinButton() {
                         aria-pressed={pinned}
                         aria-label={pinned ? t('controlBar.pinAriaPinned') : t('controlBar.pinAriaIdle')}
                         className={cn(
-                            'relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors',
+                            'relative size-8 @max-[440px]/bar:size-7 rounded-lg flex items-center justify-center shrink-0 transition-colors',
                             pinned
-                                ? 'text-white bg-white/20 hover:bg-white/25'
+                                ? 'text-primary bg-primary/15 hover:bg-primary/20'
                                 : nudging
                                 ? 'text-amber-300 hover:bg-white/15'
                                 : cn('text-white/80', DARK_BAR_BUTTON_HOVER)

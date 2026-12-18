@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
     BookmarkPlus,
-    Check,
-    Minus,
     Plus,
     RotateCcw,
     Save,
@@ -15,7 +13,7 @@ import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { Input } from '@/fronted/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/fronted/components/ui/popover';
 import { Slider } from '@/fronted/components/ui/slider';
-import { Switch } from '@/fronted/components/ui/switch';
+import { InlineStepper, PlaybackSegments, ParameterSwitchRow, parameterSlider } from './PlaybackParameters';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import { CONTROL_POPOVER_PANEL } from '@/fronted/features/player/components/ControlPopover';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
@@ -31,17 +29,7 @@ import {
 } from '@/fronted/features/player/trainingStore';
 import useSetting from '@/fronted/features/settings/settingsStore';
 import { cn } from '@/fronted/lib/utils';
-
-/** 深色控制条上按钮的 hover 外观（与 PlaybackGlobalControls 保持一致）。 */
-const DARK_BAR_BUTTON_HOVER = 'hover:bg-white/15 hover:text-white';
-
-/** 深色控制条上带文字/徽章的按钮外观。 */
-const TEXT_BUTTON_CLASS =
-    'flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium leading-none transition-colors shrink-0';
-
-/** 控制条按钮上的状态徽章（倍速 / 第 N 遍 / 停顿倒计时 / 等待）。 */
-const MODE_BADGE_CLASS =
-    'font-mono text-[10px] font-medium leading-none bg-white/15 text-white/90 px-1.5 py-0.5 rounded';
+import { DARK_BAR_BUTTON_HOVER, playbackMenuButton } from './playbackBarStyles';
 
 /** 倍速常用档位（固定模式与递进模式共用，最高可通过步进器或滑块调至 4.0x）。 */
 const SPEED_QUICK_CHOICES = [0.5, 0.75, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0] as const;
@@ -157,10 +145,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
     const activePresetId = usePlayer((s) => s.activePresetId);
     const singleRepeat = usePlayer((s) => s.singleRepeat);
     const sentenceGapMode = usePlayer((s) => s.sentenceGapMode);
-    const sentenceGapPause = usePlayer((s) => s.sentenceGapPause);
     const sentenceLoop = usePlayer((s) => s.sentenceLoop);
-    const activePlan = usePlayer((s) => s.activePlan);
-    const loopPassThrough = usePlayer((s) => s.loopPassThrough);
 
     const presets = useTrainingModeStore((s) => s.presets);
     const trainingConfig = useTrainingModeStore((s) => s.config);
@@ -182,8 +167,8 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
     const loopRatesActive = sentenceLoop !== null && !!sentenceLoop.rates;
     const gapActive = sentenceGapMode !== 'off';
     const isNormalFlow = !singleRepeat && sentenceLoop === null && !gapActive;
-    const hasNonDefaultPlayback =
-        !isNormalFlow || Math.abs(playbackRate - 1.0) > 0.001 || skipGap || rewindOnResume;
+    const showRate = Math.abs(playbackRate - 1) > 0.001;
+    const hasNonDefaultPlayback = !isNormalFlow || showRate || skipGap || rewindOnResume;
     const canPassThrough = !isNormalFlow;
 
     // 实时播放态快照（用于与当前选中的预设比对是否经过微调，以及保存为预设）
@@ -260,8 +245,8 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
         return parts.join(' · ');
     };
 
-    // 控制条按钮展示文本与徽章
-    const buttonLabel = !isNormalFlow
+    // 按钮名称保持固定，读屏时补充当前训练模式。
+    const modeDescription = !isNormalFlow
         ? activePreset && activePreset.id !== 'normal'
             ? getPresetDisplayName(activePreset)
             : singleRepeat
@@ -275,11 +260,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
             : sentenceGapMode === 'dynamic'
             ? t('controlBar.modeShadowing')
             : t('controlBar.modeGapFixed')
-        : t('playbackMode.buttonIdle');
-
-    const loopCountText = activePlan
-        ? `${String(activePlan.loopDone + 1).padStart(String(activePlan.loopTotal).length, '0')}/${activePlan.loopTotal}`
-        : '';
+        : null;
 
     // 右侧实时调节动作
     const handleSelectFixedSpeed = (rate: number) => {
@@ -307,6 +288,20 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
         const next = liveRates.map((v, i) => (i === safeSelectedRateIdx ? clamped : v));
         handleUpdateProgressiveRates(next);
     };
+
+    // 递进模式下只编辑当前选中的步骤，实际正在播放的速度可能与之不同。
+    const editedRate = loopRatesActive ? liveRates[safeSelectedRateIdx] : playbackRate;
+    const editRate = loopRatesActive ? handleAdjustSelectedRate : handleSelectFixedSpeed;
+    const speedChoices = (
+        <PlaybackSegments
+            label={t('playbackMode.speedLabel')}
+            options={SPEED_QUICK_CHOICES.map(rate => ({
+                label: `${formatNum(rate)}x`,
+                selected: Math.abs(editedRate - rate) < 0.001,
+                onSelect: () => editRate(rate),
+            }))}
+        />
+    );
 
     const handleSelectRepeatCount = (count: number) => {
         if (count === Infinity) {
@@ -404,53 +399,15 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                             <button
                                 type="button"
                                 aria-expanded={open}
-                                className={cn(
-                                    TEXT_BUTTON_CLASS,
-                                    hasNonDefaultPlayback
-                                        ? 'text-white bg-white/15 ring-1 ring-white/20 hover:bg-white/20'
-                                        : cn('text-white/80', DARK_BAR_BUTTON_HOVER)
-                                )}
+                                className={cn(playbackMenuButton, DARK_BAR_BUTTON_HOVER)}
                             >
                                 <SlidersHorizontal
-                                    className={cn(
-                                        'w-3.5 h-3.5 shrink-0 transition-colors',
-                                        hasNonDefaultPlayback && 'text-primary'
-                                    )}
+                                    className={cn('size-4 shrink-0 transition-colors', hasNonDefaultPlayback && 'text-primary')}
                                 />
-                                <span className="font-sans max-w-[7rem] truncate">{buttonLabel}</span>
-
-                                {/* 统一徽章区：放行态 > 循环/倒计时/倍速 */}
-                                {loopPassThrough ? (
-                                    <span className={cn(MODE_BADGE_CLASS, 'bg-primary/25 text-primary animate-pulse')}>
-                                        {t('controlBar.badgePassThrough')}
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center gap-1">
-                                        {loopTimesActive && activePlan ? (
-                                            <span className={MODE_BADGE_CLASS}>{loopCountText}</span>
-                                        ) : loopRatesActive && activePlan ? (
-                                            <>
-                                                <span className={MODE_BADGE_CLASS}>{playbackRate.toFixed(2)}x</span>
-                                                <span className="text-[10px] font-mono text-white/65">{`(${loopCountText})`}</span>
-                                            </>
-                                        ) : (
-                                            <span className={cn(MODE_BADGE_CLASS, Math.abs(playbackRate - 1.0) > 0.001 && 'text-primary bg-primary/15')}>
-                                                {`${formatNum(playbackRate)}x`}
-                                            </span>
-                                        )}
-                                        {sentenceGapPause ? (
-                                            sentenceGapPause.untilTs !== null ? (
-                                                <GapCountdown
-                                                    key={sentenceGapPause.untilTs}
-                                                    untilTs={sentenceGapPause.untilTs}
-                                                />
-                                            ) : (
-                                                <span className={cn(MODE_BADGE_CLASS, 'bg-primary/20 text-primary')}>
-                                                    {t('playbackMode.badgeManualWait')}
-                                                </span>
-                                            )
-                                        ) : null}
-                                    </span>
+                                <span className="@max-[560px]/bar:sr-only">{t('playbackMode.buttonIdle')}</span>
+                                {modeDescription && <span className="sr-only">{modeDescription}</span>}
+                                {showRate && (
+                                    <span className="tabular-nums">{formatNum(playbackRate)}×</span>
                                 )}
                             </button>
                         </PopoverTrigger>
@@ -471,10 +428,16 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
             </TooltipProvider>
 
             <PopoverContent
+                onEscapeKeyDown={event => {
+                    // 编辑时先取消数字输入，下一次按退出键才关闭整个菜单。
+                    if (event.target instanceof HTMLInputElement && event.target.hasAttribute('data-playback-value')) {
+                        event.preventDefault();
+                    }
+                }}
                 side="top"
                 align="end"
                 sideOffset={popoverOffset}
-                className={cn('w-[652px] max-w-[92vw] p-0 overflow-hidden', CONTROL_POPOVER_PANEL)}
+                className={cn(CONTROL_POPOVER_PANEL, 'w-[652px] max-w-[92vw] p-0 overflow-hidden')}
             >
                 <div className="flex min-h-[372px]">
                     {/* 左栏：预设方案列表 */}
@@ -504,7 +467,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                 </div>
                             ) : (
                                 <>
-                                    <span className="text-xs font-semibold text-white">
+                                    <span className="ui-control text-white">
                                         {t('playbackMode.panelTitle')}
                                     </span>
                                     {hasBuiltinChanges && (
@@ -525,6 +488,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                         <div className="flex-1 flex flex-col gap-0.5 overflow-y-auto pr-1 max-h-[304px] [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.2)_transparent] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 hover:[&::-webkit-scrollbar-thumb]:bg-white/35">
                             {presets.map((preset) => {
                                 const selected = activePresetId === preset.id;
+                                const adjusted = selected && isModifiedFromPreset;
                                 const displayName = getPresetDisplayName(preset);
                                 const summary = getPresetSummary(preset);
 
@@ -540,29 +504,26 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                     >
                                         <button
                                             type="button"
+                                            aria-current={selected}
+                                            title={adjusted ? t('playbackMode.adjustedHint') : undefined}
                                             onClick={() => {
                                                 setSavingNew(false);
                                                 setConfirmRestore(false);
                                                 playerActions.applyTrainingPreset(preset);
                                             }}
-                                            className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-left cursor-pointer"
+                                            className="flex-1 min-w-0 px-2 py-1.5 text-left cursor-pointer"
                                         >
-                                            <span className="w-3.5 shrink-0 flex items-center justify-center">
-                                                {selected && <Check className="w-3.5 h-3.5 text-primary stroke-[2.5]" />}
-                                            </span>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center gap-1 min-w-0">
-                                                    <span className="text-xs font-medium truncate">
-                                                        {displayName}
+                                            <span className="flex items-center gap-1.5 text-xs font-medium">
+                                                <span className="truncate">{displayName}</span>
+                                                {adjusted && (
+                                                    <span className="size-1.5 shrink-0 rounded-full bg-amber-400">
+                                                        <span className="sr-only">{t('playbackMode.adjustedHint')}</span>
                                                     </span>
-                                                    {selected && isModifiedFromPreset && (
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" title={t('playbackMode.modifiedTag')} />
-                                                    )}
-                                                </div>
-                                                <div className="text-[10px] font-mono text-neutral-400 truncate">
-                                                    {summary}
-                                                </div>
-                                            </div>
+                                                )}
+                                            </span>
+                                            <span className="block text-[10px] font-mono text-neutral-400 truncate">
+                                                {summary}
+                                            </span>
                                         </button>
 
                                         <div className="flex items-center gap-1 pr-1.5 shrink-0">
@@ -629,78 +590,54 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                         <span className="text-xs font-medium text-neutral-200 select-none">
                                             {t('playbackMode.speedLabel')}
                                         </span>
-                                        <div
-                                            role="radiogroup"
-                                            aria-label={t('playbackMode.speedLabel')}
-                                            className="inline-flex items-center rounded-md bg-white/10 p-0.5 gap-0.5"
-                                        >
-                                            <MiniTab
-                                                selected={!loopRatesActive}
-                                                label={t('playbackMode.speedFixed')}
-                                                onClick={() => handleSelectFixedSpeed(playbackRate)}
-                                            />
-                                            <MiniTab
-                                                selected={loopRatesActive}
-                                                label={t('playbackMode.speedProgressive')}
-                                                onClick={handleSwitchToProgressive}
-                                            />
-                                        </div>
+                                        <PlaybackSegments
+                                            compact
+                                            label={t('playbackMode.speedLabel')}
+                                            options={[
+                                                {
+                                                    selected: !loopRatesActive,
+                                                    label: t('playbackMode.speedFixed'),
+                                                    onSelect: () => handleSelectFixedSpeed(playbackRate),
+                                                },
+                                                {
+                                                    selected: loopRatesActive,
+                                                    label: t('playbackMode.speedProgressive'),
+                                                    onSelect: handleSwitchToProgressive,
+                                                },
+                                            ]}
+                                        />
                                     </div>
 
-                                    {!loopRatesActive ? (
-                                        <InlineStepper
-                                            valueText={`${playbackRate.toFixed(2)}x`}
-                                            onDec={() => handleSelectFixedSpeed(playbackRate - 0.05)}
-                                            onInc={() => handleSelectFixedSpeed(playbackRate + 0.05)}
-                                            decDisabled={playbackRate <= 0.25}
-                                            incDisabled={playbackRate >= 4.0}
-                                        />
-                                    ) : (
-                                        <InlineStepper
-                                            valueText={`${(liveRates[safeSelectedRateIdx] ?? 1).toFixed(2)}x`}
-                                            onDec={() => handleAdjustSelectedRate((liveRates[safeSelectedRateIdx] ?? 1) - 0.05)}
-                                            onInc={() => handleAdjustSelectedRate((liveRates[safeSelectedRateIdx] ?? 1) + 0.05)}
-                                            decDisabled={(liveRates[safeSelectedRateIdx] ?? 1) <= 0.25}
-                                            incDisabled={(liveRates[safeSelectedRateIdx] ?? 1) >= 4.0}
-                                        />
-                                    )}
+                                    <InlineStepper
+                                        valueText={`${editedRate.toFixed(2)}x`}
+                                        label={t('playbackMode.speedLabel')}
+                                        value={editedRate}
+                                        min={0.25}
+                                        max={4}
+                                        step={0.05}
+                                        decimals={2}
+                                        onChange={editRate}
+                                    />
                                 </div>
 
                                 {/* 固定与递进共用恒定高度（58px）容器，互相切换绝不跳动 */}
                                 <div className="h-[58px] flex flex-col justify-between">
                                     {!loopRatesActive ? (
                                         <>
-                                            <div className="grid grid-cols-8 gap-1">
-                                                {SPEED_QUICK_CHOICES.map((rate) => (
-                                                    <button
-                                                        key={rate}
-                                                        type="button"
-                                                        onClick={() => handleSelectFixedSpeed(rate)}
-                                                        className={cn(
-                                                            'h-6 rounded-md text-[10px] font-mono transition-colors cursor-pointer select-none',
-                                                            Math.abs(playbackRate - rate) < 0.001
-                                                                ? 'bg-primary text-primary-foreground font-semibold'
-                                                                : 'bg-white/[0.06] text-neutral-300 hover:bg-white/15 hover:text-white'
-                                                        )}
-                                                    >
-                                                        {formatNum(rate)}x
-                                                    </button>
-                                                ))}
-                                            </div>
+                                            {speedChoices}
                                             <div className="h-6 flex items-center gap-2 px-0.5">
-                                                <span className="text-[10px] font-mono text-neutral-500 shrink-0">0.25x</span>
+                                                <span className="text-[10px] tabular-nums text-neutral-400 shrink-0">0.25x</span>
                                                 <Slider
                                                     min={0.25}
                                                     max={4.0}
                                                     step={0.05}
                                                     value={[Math.min(Math.max(playbackRate, 0.25), 4.0)]}
-                                                    trackClassName="bg-white/20"
-                                                    thumbClassName="scale-90 opacity-100 bg-white border-primary"
+                                                    {...parameterSlider}
                                                     onValueChange={([v]) => {
                                                         if (typeof v === 'number') handleSelectFixedSpeed(v);
                                                     }}
                                                 />
-                                                <span className="text-[10px] font-mono text-neutral-500 shrink-0">4x</span>
+                                                <span className="text-[10px] tabular-nums text-neutral-400 shrink-0">4x</span>
                                             </div>
                                         </>
                                     ) : (
@@ -716,7 +653,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                                                 className={cn(
                                                                     'inline-flex items-center rounded-md border text-[11px] font-mono transition-colors',
                                                                     active
-                                                                        ? 'border-primary bg-primary/20 text-white'
+                                                                        ? 'border-white/25 bg-white/15 text-white'
                                                                         : 'border-white/15 bg-white/[0.06] text-neutral-200 hover:bg-white/12'
                                                                 )}
                                                             >
@@ -761,23 +698,7 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                                 )}
                                             </div>
                                             {/* 选中步骤的快捷倍速点选（超过 2x 可用右上角步进器调至 4x） */}
-                                            <div className="grid grid-cols-8 gap-1">
-                                                {SPEED_QUICK_CHOICES.map((choice) => (
-                                                    <button
-                                                        key={choice}
-                                                        type="button"
-                                                        onClick={() => handleAdjustSelectedRate(choice)}
-                                                        className={cn(
-                                                            'h-6 rounded-md text-[10px] font-mono transition-colors cursor-pointer select-none',
-                                                            Math.abs((liveRates[safeSelectedRateIdx] ?? 1) - choice) < 0.001
-                                                                ? 'bg-primary text-primary-foreground font-semibold'
-                                                                : 'bg-white/[0.06] text-neutral-300 hover:bg-white/15 hover:text-white'
-                                                        )}
-                                                    >
-                                                        {formatNum(choice)}x
-                                                    </button>
-                                                ))}
-                                            </div>
+                                            {speedChoices}
                                         </>
                                     )}
                                 </div>
@@ -802,29 +723,32 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                             valueText={t('playbackMode.timesLabel', {
                                                 times: loopTimesActive ? sentenceLoop.times : 1,
                                             })}
-                                            onDec={() => handleSelectRepeatCount((loopTimesActive ? sentenceLoop.times : 1) - 1)}
-                                            onInc={() => handleSelectRepeatCount((loopTimesActive ? sentenceLoop.times : 1) + 1)}
-                                            decDisabled={!loopTimesActive || sentenceLoop.times <= 1}
-                                            incDisabled={loopTimesActive && sentenceLoop.times >= 20}
+                                            label={t('playbackMode.repeatLabel')}
+                                            value={loopTimesActive ? sentenceLoop.times : 1}
+                                            min={1}
+                                            max={20}
+                                            step={1}
+                                            decimals={0}
+                                            onChange={handleSelectRepeatCount}
                                         />
                                     )}
                                 </div>
-                                <div className="grid grid-cols-5 gap-1.5">
-                                    {REPEAT_PRESETS.map((n) => (
-                                        <OptionPill
-                                            key={n}
-                                            selected={!loopRatesActive && !singleRepeat && (loopTimesActive ? sentenceLoop.times : 1) === n}
-                                            label={n === 1 ? t('playbackMode.summaryOne') : `×${n}`}
-                                            onClick={() => handleSelectRepeatCount(n)}
-                                        />
-                                    ))}
-                                    <OptionPill
-                                        selected={singleRepeat}
-                                        label="∞"
-                                        title={repeatShortcut ? `${t('controlBar.rowSingleRepeat')} (${repeatShortcut})` : t('controlBar.rowSingleRepeat')}
-                                        onClick={() => handleSelectRepeatCount(Infinity)}
-                                    />
-                                </div>
+                                <PlaybackSegments
+                                    label={t('playbackMode.repeatLabel')}
+                                    options={[
+                                        ...REPEAT_PRESETS.map(n => ({
+                                            label: n === 1 ? t('playbackMode.summaryOne') : `×${n}`,
+                                            selected: !loopRatesActive && !singleRepeat && (loopTimesActive ? sentenceLoop.times : 1) === n,
+                                            onSelect: () => handleSelectRepeatCount(n),
+                                        })),
+                                        {
+                                            label: '∞',
+                                            title: t('controlBar.rowSingleRepeat') + formatShortcut(repeatShortcut),
+                                            selected: singleRepeat,
+                                            onSelect: () => handleSelectRepeatCount(Infinity),
+                                        },
+                                    ]}
+                                />
                             </div>
 
                             {/* 3. 句末停顿（常驻 − / + 步进器，固定最高 30s，高度恒定） */}
@@ -836,18 +760,24 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                     {sentenceGapMode === 'fixed' ? (
                                         <InlineStepper
                                             valueText={`${trainingConfig.gapFixedSeconds.toFixed(1)}s`}
-                                            onDec={() => handleSetFixedGap(trainingConfig.gapFixedSeconds - 0.5)}
-                                            onInc={() => handleSetFixedGap(trainingConfig.gapFixedSeconds + 0.5)}
-                                            decDisabled={trainingConfig.gapFixedSeconds <= 0.5}
-                                            incDisabled={trainingConfig.gapFixedSeconds >= 30.0}
+                                            label={t('playbackMode.gapLabel')}
+                                            value={trainingConfig.gapFixedSeconds}
+                                            min={0.5}
+                                            max={30}
+                                            step={0.5}
+                                            decimals={1}
+                                            onChange={handleSetFixedGap}
                                         />
                                     ) : sentenceGapMode === 'dynamic' ? (
                                         <InlineStepper
                                             valueText={`${trainingConfig.gapDynamicRatio.toFixed(1)}x`}
-                                            onDec={() => handleSetDynamicGap(trainingConfig.gapDynamicRatio - 0.1)}
-                                            onInc={() => handleSetDynamicGap(trainingConfig.gapDynamicRatio + 0.1)}
-                                            decDisabled={trainingConfig.gapDynamicRatio <= 0.5}
-                                            incDisabled={trainingConfig.gapDynamicRatio >= 3.0}
+                                            label={t('playbackMode.gapLabel')}
+                                            value={trainingConfig.gapDynamicRatio}
+                                            min={0.5}
+                                            max={3}
+                                            step={0.1}
+                                            decimals={1}
+                                            onChange={handleSetDynamicGap}
                                         />
                                     ) : (
                                         <span className="text-[11px] text-neutral-400">
@@ -858,48 +788,46 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                                     )}
                                 </div>
                                 <div className="flex flex-col gap-1.5">
-                                    <div className="grid grid-cols-6 gap-1.5">
-                                        <OptionPill
-                                            selected={sentenceGapMode === 'off'}
-                                            label={t('playbackMode.gapOff')}
-                                            onClick={() => playerActions.setSentenceGapMode('off')}
-                                        />
-                                        {FIXED_GAP_PRESETS.map((sec) => (
-                                            <OptionPill
-                                                key={sec}
-                                                selected={sentenceGapMode === 'fixed' && Math.abs(trainingConfig.gapFixedSeconds - sec) < 0.01}
-                                                label={`${sec}s`}
-                                                onClick={() => handleSetFixedGap(sec)}
-                                            />
-                                        ))}
-                                        <OptionPill
-                                            selected={sentenceGapMode === 'manual'}
-                                            label={t('playbackMode.gapManual')}
-                                            onClick={() => playerActions.setSentenceGapMode('manual')}
-                                        />
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-1.5">
-                                        {DYNAMIC_GAP_PRESETS.map((ratio) => (
-                                            <OptionPill
-                                                key={ratio}
-                                                selected={sentenceGapMode === 'dynamic' && Math.abs(trainingConfig.gapDynamicRatio - ratio) < 0.01}
-                                                label={t('playbackMode.gapDynamicChip', { ratio: formatNum(ratio) })}
-                                                onClick={() => handleSetDynamicGap(ratio)}
-                                            />
-                                        ))}
-                                    </div>
+                                    <PlaybackSegments
+                                        label={t('playbackMode.gapLabel')}
+                                        options={[
+                                            {
+                                                label: t('playbackMode.gapOff'),
+                                                selected: sentenceGapMode === 'off',
+                                                onSelect: () => playerActions.setSentenceGapMode('off'),
+                                            },
+                                            ...FIXED_GAP_PRESETS.map(sec => ({
+                                                label: `${sec}s`,
+                                                selected: sentenceGapMode === 'fixed' && Math.abs(trainingConfig.gapFixedSeconds - sec) < 0.01,
+                                                onSelect: () => handleSetFixedGap(sec),
+                                            })),
+                                            {
+                                                label: t('playbackMode.gapManual'),
+                                                selected: sentenceGapMode === 'manual',
+                                                onSelect: () => playerActions.setSentenceGapMode('manual'),
+                                            },
+                                        ]}
+                                    />
+                                    <PlaybackSegments
+                                        label={t('controlBar.modeShadowing')}
+                                        options={DYNAMIC_GAP_PRESETS.map(ratio => ({
+                                            label: t('playbackMode.gapDynamicChip', { ratio: formatNum(ratio) }),
+                                            selected: sentenceGapMode === 'dynamic' && Math.abs(trainingConfig.gapDynamicRatio - ratio) < 0.01,
+                                            onSelect: () => handleSetDynamicGap(ratio),
+                                        }))}
+                                    />
                                 </div>
                             </div>
 
                             {/* 4. 辅助行为（合并进预设，双列平铺） */}
                             <div className="grid grid-cols-2 gap-2 pt-0.5">
-                                <CompactSwitchCard
+                                <ParameterSwitchRow
                                     label={t('controlBar.rowSkipGap')}
                                     description={t('controlBar.skipGapTitle')}
                                     checked={skipGap}
                                     onCheckedChange={(v) => playerActions.setSkipGap(v)}
                                 />
-                                <CompactSwitchCard
+                                <ParameterSwitchRow
                                     label={t('controlBar.rowRewindOnResume')}
                                     description={t('controlBar.rewindTitle')}
                                     checked={rewindOnResume}
@@ -983,174 +911,5 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                 </div>
             </PopoverContent>
         </Popover>
-    );
-}
-
-/**
- * 标题行内的微型两段切换标签（固定 / 递进）。
- */
-function MiniTab({
-    selected,
-    label,
-    onClick,
-}: {
-    selected: boolean;
-    label: string;
-    onClick: () => void;
-}) {
-    return (
-        <button
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={onClick}
-            className={cn(
-                'px-2 py-0.5 rounded text-[10px] font-medium leading-none transition-colors cursor-pointer select-none',
-                selected
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-neutral-300 hover:text-white'
-            )}
-        >
-            {label}
-        </button>
-    );
-}
-
-/**
- * 标题行右侧常驻紧凑步进器（− 值 +），永远不撑高面板。
- */
-function InlineStepper({
-    valueText,
-    onDec,
-    onInc,
-    decDisabled,
-    incDisabled,
-}: {
-    valueText: string;
-    onDec: () => void;
-    onInc: () => void;
-    decDisabled?: boolean;
-    incDisabled?: boolean;
-}) {
-    return (
-        <div className="inline-flex items-center gap-1">
-            <button
-                type="button"
-                disabled={decDisabled}
-                onClick={onDec}
-                aria-label="-"
-                className="w-5 h-5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center text-white transition-colors cursor-pointer"
-            >
-                <Minus className="w-3 h-3" />
-            </button>
-            <span className="font-mono text-[11px] tabular-nums text-white font-medium min-w-[2.9rem] text-center select-none">
-                {valueText}
-            </span>
-            <button
-                type="button"
-                disabled={incDisabled}
-                onClick={onInc}
-                aria-label="+"
-                className="w-5 h-5 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center text-white transition-colors cursor-pointer"
-            >
-                <Plus className="w-3 h-3" />
-            </button>
-        </div>
-    );
-}
-
-/**
- * 平铺选项胶囊按钮。
- */
-function OptionPill({
-    selected,
-    label,
-    title,
-    onClick,
-}: {
-    selected: boolean;
-    label: string;
-    title?: string;
-    onClick: () => void;
-}) {
-    return (
-        <button
-            type="button"
-            title={title}
-            onClick={onClick}
-            className={cn(
-                'h-7 px-1.5 rounded-lg text-[11px] font-medium truncate transition-colors cursor-pointer select-none',
-                selected
-                    ? 'bg-primary text-primary-foreground shadow-sm font-semibold'
-                    : 'bg-white/[0.07] text-neutral-200 hover:bg-white/14 hover:text-white'
-            )}
-        >
-            {label}
-        </button>
-    );
-}
-
-/**
- * 双列平铺的紧凑开关卡片。
- */
-function CompactSwitchCard({
-    label,
-    description,
-    checked,
-    onCheckedChange,
-}: {
-    label: string;
-    description: string;
-    checked: boolean;
-    onCheckedChange: (checked: boolean) => void;
-}) {
-    return (
-        <div
-            role="switch"
-            tabIndex={0}
-            aria-checked={checked}
-            title={description}
-            onClick={() => onCheckedChange(!checked)}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onCheckedChange(!checked);
-                }
-            }}
-            className={cn(
-                'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer select-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-white/40',
-                checked ? 'bg-white/12 text-white' : 'bg-white/[0.05] text-neutral-300 hover:bg-white/10 hover:text-white'
-            )}
-        >
-            <span className="text-[11px] truncate">{label}</span>
-            <Switch
-                checked={checked}
-                onCheckedChange={onCheckedChange}
-                onClick={(event) => event.stopPropagation()}
-                aria-label={label}
-                className="scale-[0.68] origin-right shrink-0 data-[state=unchecked]:bg-white/25"
-            />
-        </div>
-    );
-}
-
-/**
- * 句末停顿剩余秒数徽章：按 200ms tick 派生渲染剩余时间。
- * 独立成子组件以隔离高频刷新；setState 仅在定时器回调中发生，挂载阶段无同步写状态。
- *
- * @param untilTs 停顿结束的时间戳（毫秒）
- */
-function GapCountdown({ untilTs }: { untilTs: number }) {
-    const [secondsLeft, setSecondsLeft] = useState(() => Math.max(Math.ceil((untilTs - Date.now()) / 1000), 0));
-    useEffect(() => {
-        const intervalId = setInterval(() => {
-            setSecondsLeft(Math.max(Math.ceil((untilTs - Date.now()) / 1000), 0));
-        }, 200);
-        return () => clearInterval(intervalId);
-    }, [untilTs]);
-    return (
-        <span className={cn(MODE_BADGE_CLASS, 'animate-pulse')}>
-            {String(secondsLeft).padStart(2, '0')}s
-        </span>
     );
 }

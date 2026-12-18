@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
+import { DARK_BAR_BUTTON_HOVER, playbackPanel, playbackProgress, playbackVolume } from '../playbackBarStyles';
 import VolumeSlider from '../VolumeSlider';
 import AudioEnhanceControl from '../AudioEnhanceControl';
 import { Slider } from '@/fronted/components/ui/slider';
@@ -13,7 +14,6 @@ import { playerActions } from '@/fronted/features/player/components/PlayerAction
 import FullscreenToggleButton from '@/fronted/features/player/components/subtitles/FullscreenToggleButton';
 import ControlBarPinButton from '@/fronted/features/player/components/subtitles/ControlBarPinButton';
 import {
-    DARK_BAR_BUTTON_HOVER,
     PlaybackModeControls,
     PlaybackNavControls
 } from '@/fronted/features/player/components/PlaybackGlobalControls';
@@ -31,6 +31,7 @@ export interface PlaybackControlBarProps {
     onTimeChange?: (time: number) => void;
 }
 
+/** 普通播放使用双行控制条，进度条与操作行共享面板。 */
 const PlaybackControlBar = ({
     className,
     onTimeChange
@@ -117,21 +118,22 @@ const PlaybackControlBar = ({
         >
             <div
                 className={cn(
-                    'relative z-20 w-full px-2 lg:px-4 py-3 rounded-2xl border border-white/10 bg-black/60 shadow-2xl transition-opacity duration-200 ease-out pointer-events-auto',
-                    (barVisible || maskAdjust.ghost) && 'backdrop-blur-md',
+                    playbackPanel,
+                    'relative z-20 pt-1 pb-3',
                     maskAdjust.ghost
                         ? 'opacity-40 pointer-events-none'
                         : barVisible
                         ? 'opacity-100'
-                        : 'opacity-0 pointer-events-none'
+                        : 'opacity-0 pointer-events-none motion-safe:translate-y-1'
                 )}
                 onMouseMove={(e) => {
                     e.stopPropagation();
                     handleMouseMoveIn();
                 }}
             >
-                <div className="flex flex-col items-center justify-between w-full gap-2.5">
+                <div className="flex flex-col items-center justify-between w-full gap-1">
                     <Slider
+                        {...playbackProgress}
                         max={Math.max(duration, 0.1)}
                         min={0}
                         step={0.1}
@@ -139,23 +141,21 @@ const PlaybackControlBar = ({
                         value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
                         {...sliderProps}
                     />
-                    <div className="w-full flex justify-between items-center">
-                        <div className="flex gap-2 items-center">
+                    <div className="w-full flex justify-between items-center gap-1 overflow-x-auto scrollbar-none py-1 -my-1">
+                        <div className="flex gap-2 items-center shrink-0 @max-[500px]/bar:gap-1">
                             {/* 上一句 / 播放暂停 / 下一句：与全屏控制条共用同一份控件 */}
                             <PlaybackNavControls />
-                            <div className="h-full flex items-center font-mono text-xs text-white/80 tabular-nums">
-                                <span>{TimeUtil.secondToTimeStr(displayValue)}</span>
-                                {/* lg 以下只留当前时间：总时长在窄窗里是纯装饰，却要为它挤掉最右的图标 */}
-                                <span className="hidden lg:inline-flex items-center">
+                            <div className="h-full flex items-center text-xs font-medium text-white/90 tabular-nums tracking-wide">
+                                <span>{TimeUtil.secondToTimeStrCompact(displayValue)}</span>
+                                {/* 窄面板只留当前时间：总时长在窄窗里是纯装饰，却要为它挤掉最右的图标 */}
+                                <span className="hidden @min-[680px]/bar:inline-flex items-center">
                                     <span className="mx-1.5 text-white/40">/</span>
-                                    <span className="text-white/60">{TimeUtil.secondToTimeStr(duration)}</span>
+                                    <span className="text-white/55">{TimeUtil.secondToTimeStrCompact(duration)}</span>
                                 </span>
                             </div>
                         </div>
-                        <div className="h-full flex-1" />
-                        {/* 右侧按钮组：xl 以下收紧间隙。窄窗时这一排摆不下，gap-2 的间隙白花掉十几像素，
-                            最右那颗图标就会被容器边缘切掉一半；缩小间隙比藏掉控件代价小得多 */}
-                        <div className="flex justify-center items-center gap-1 xl:gap-2">
+                        {/* 右侧按钮间距跟随播放器可用宽度。 */}
+                        <div className="flex shrink-0 justify-center items-center gap-0.5 @min-[620px]/bar:gap-1.5">
                             {/* 播放模式（含倍速与预设）/ 字幕轨道：与全屏控制条共用同一份控件 */}
                             <PlaybackModeControls
                                 popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
@@ -167,7 +167,8 @@ const PlaybackControlBar = ({
                                 volume={volume}
                                 onVolumeChange={(nextVolume) => playerActions.setVolume(nextVolume)}
                                 triggerClassName={DARK_BAR_BUTTON_HOVER}
-                                collapseSliderBelowXl
+                                {...playbackVolume}
+                                compactInBar
                             />
                             <AudioEnhanceControl
                                 popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}

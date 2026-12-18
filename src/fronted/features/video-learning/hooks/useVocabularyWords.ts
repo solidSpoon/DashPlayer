@@ -28,7 +28,9 @@ export function useVocabularyWords({
 }: UseVocabularyWordsParams) {
     const { t } = useTranslation('pages');
     const [words, setWords] = useState<WordItem[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    // 首次选词结束后，导入或刷新词表无需中断当前片段查询。
+    const [initialSelectionPending, setInitialSelectionPending] = useState(true);
 
     const hasInitializedSelectionRef = useRef(false);
     const selectedWordRef = useRef<WordItem | null>(selectedWord);
@@ -89,6 +91,7 @@ export function useVocabularyWords({
             logger.error('获取单词失败', { error });
             toast.error(t('vocabularyStudio.fetchWordsFailed'));
         } finally {
+            setInitialSelectionPending(false);
             setLoading(false);
         }
     }, [setSelectedWord, t]);
@@ -179,6 +182,7 @@ export function useVocabularyWords({
         words,
         setWords,
         loading,
+        initialSelectionPending,
         fetchWords,
         recoverVocabularyStudio,
         exportTemplate,

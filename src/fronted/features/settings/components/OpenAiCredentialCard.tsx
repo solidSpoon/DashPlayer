@@ -125,29 +125,31 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
     };
 
     return (
-        <div className="p-4 space-y-4">
-            <div className="space-y-2">
-                <Label>API Key</Label>
-                <Input type="password" {...register('openai.key')} placeholder="sk-..." />
-                <div className="text-xs text-muted-foreground">{t('serviceCredentials.openai.keyHint')}</div>
-            </div>
-            <div className="space-y-2">
-                <Label>{t('serviceCredentials.openai.apiFormatLabel')}</Label>
-                <Select
-                    value={apiFormat}
-                    onValueChange={(value: AiApiFormat) => setValue('openai.apiFormat', value, { shouldDirty: true })}
-                >
-                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                        {AI_API_FORMATS.map((format) => (
-                            <SelectItem key={format} value={format}>{apiFormatLabelMap[format]}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+        <div className="space-y-5">
+            <div className="grid items-start gap-4 @min-[560px]:grid-cols-[minmax(0,1fr)_13rem]">
+                <div className="space-y-2">
+                    <Label htmlFor="cloud-api-key">API Key</Label>
+                    <Input id="cloud-api-key" type="password" {...register('openai.key')} placeholder="sk-..." />
+                    <div className="text-xs text-muted-foreground">{t('serviceCredentials.openai.keyHint')}</div>
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="cloud-format">{t('serviceCredentials.openai.apiFormatLabel')}</Label>
+                    <Select
+                        value={apiFormat}
+                        onValueChange={(value: AiApiFormat) => setValue('openai.apiFormat', value, { shouldDirty: true })}
+                    >
+                        <SelectTrigger id="cloud-format" className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            {AI_API_FORMATS.map((format) => (
+                                <SelectItem key={format} value={format}>{apiFormatLabelMap[format]}</SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
             </div>
             <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                    <Label>Endpoint</Label>
+                    <Label htmlFor="cloud-endpoint">Endpoint</Label>
                     <Button
                         type="button"
                         variant="outline"
@@ -159,6 +161,7 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
                     </Button>
                 </div>
                 <Input
+                    id="cloud-endpoint"
                     {...register('openai.endpoint')}
                     placeholder={t('serviceCredentials.openai.endpointPlaceholder')}
                 />
@@ -166,7 +169,7 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
             </div>
             <div className="space-y-2">
                 <Label>{t('serviceCredentials.openai.modelsLabel')}</Label>
-                <div className="rounded-md border border-border/70 overflow-hidden">
+                <div className="rounded-xl border border-border/70 overflow-hidden">
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -265,14 +268,14 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
 
             {/* 厂商预设弹窗：选择后回填接口地址与 API 类型 */}
             <Dialog open={presetDialogOpen} onOpenChange={setPresetDialogOpen}>
-                <DialogContent className="sm:max-w-[640px] rounded-xl p-6">
+                <DialogContent className="sm:max-w-[640px]">
                     <DialogHeader>
                         <DialogTitle>{t('serviceCredentials.openai.presetDialogTitle')}</DialogTitle>
                         <DialogDescription>
                             {t('serviceCredentials.openai.presetDialogDescription')}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="max-h-[480px] overflow-y-auto space-y-2 pr-1">
+                    <div className="max-h-[480px] overflow-y-auto scrollbar-thin space-y-2 pr-1">
                         {CLOUD_AI_PROVIDER_PRESETS.map((preset) => (
                             <div
                                 key={preset.id}

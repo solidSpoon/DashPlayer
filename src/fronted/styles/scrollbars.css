@@ -1,0 +1,78 @@
+/* 由滚动容器驱动透明度，滚动条伪元素本身不支持可靠的过渡动画。 */
+@property --subtitle-thumb-opacity {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
+@layer utilities {
+    .subtitle-scrollbar {
+        transition: --subtitle-thumb-opacity 220ms ease-out;
+    }
+
+    .subtitle-scrollbar:is(:hover, [data-manual-scroll]) {
+        --subtitle-thumb-opacity: 1;
+        transition-duration: 100ms;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .subtitle-scrollbar {
+            transition-property: none;
+        }
+    }
+
+    /* 字幕下方的画面明暗随时变化，用反色细边保留滑块轮廓。 */
+    .subtitle-scrollbar::-webkit-scrollbar {
+        width: 11px;
+        background: transparent;
+    }
+
+    .subtitle-scrollbar::-webkit-scrollbar-thumb {
+        min-height: 28px;
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background: hsl(var(--foreground) / calc(58% * var(--subtitle-thumb-opacity))) padding-box;
+        box-shadow: inset 0 0 0 1px hsl(var(--background) / calc(52% * var(--subtitle-thumb-opacity)));
+    }
+
+    .subtitle-scrollbar::-webkit-scrollbar-thumb:hover {
+        background-color: hsl(var(--foreground) / calc(76% * var(--subtitle-thumb-opacity)));
+    }
+
+    .subtitle-scrollbar::-webkit-scrollbar-thumb:active {
+        background-color: hsl(var(--foreground) / calc(90% * var(--subtitle-thumb-opacity)));
+    }
+
+    /* 覆盖框架同名工具类的原生细滚动条，否则浏览器会忽略下方的自定义滑块。 */
+    .scrollbar-thin {
+        scrollbar-width: auto;
+    }
+
+    /* 透明边框保留十像素的拖动区域，滑块本身只占四像素。 */
+    .scrollbar-thin::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+
+    .scrollbar-thin::-webkit-scrollbar-corner,
+    .scrollbar-thin::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+        border: 3px solid transparent;
+        border-radius: 999px;
+        background: hsl(var(--foreground) / 16%) padding-box;
+    }
+
+    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+        background-color: hsl(var(--foreground) / 34%);
+    }
+
+    .scrollbar-thin::-webkit-scrollbar-thumb:active {
+        background-color: hsl(var(--foreground) / 48%);
+    }
+
+    .scrollbar-none { scrollbar-width: none; }
+    .scrollbar-none::-webkit-scrollbar { display: none; }
+}

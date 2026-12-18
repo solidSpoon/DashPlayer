@@ -39,6 +39,7 @@ export class FolderSelectAction {
     }
 }
 
+/** 打开目录选择器，将选中的项目交给当前页面。 */
 const FolderSelector = ({ onSelected, className }: FolderSelectorProps) => {
     const { t } = useTranslation('common');
     const handleClick = async () => {
@@ -55,11 +56,11 @@ const FolderSelector = ({ onSelected, className }: FolderSelectorProps) => {
                 <TooltipTrigger asChild>
                     <Button
                         onClick={() => handleClick()}
-                        variant="outline"
-                        className={cn('w-full rounded-xl flex items-center justify-center gap-2 h-10', className)}
+                        variant="secondary"
+                        className={cn('w-full h-10 rounded-xl px-2 gap-2 hover:bg-foreground/10', className)}
                     >
                         <Folder className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <span>{t('openFolder')}</span>
+                        <span className="truncate">{t('openFolder')}</span>
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>

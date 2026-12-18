@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import useSWR, { useSWRConfig } from 'swr';
 import {
   Shuffle,
+  PanelLeftClose,
+  PanelLeftOpen,
   MoreHorizontal,
   Upload,
   Download,
@@ -34,11 +36,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/fronted/components/ui/dropdown-menu';
 import toast from 'react-hot-toast';
-import PageHeader from '@/fronted/components/shared/common/PageHeader';
+import './VideoLearningPage.css';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('VideoLearning');
@@ -61,16 +64,6 @@ type LearningClipQueryResult = {
 
 const PAGE_SIZE = 30;
 const CLIP_SEARCH_PREFIX = `${apiPath('video-learning/search')}::`;
-const DEFAULT_LEARNING_RESPONSE: LearningClipQueryResult = {
-  success: true,
-  queryWord: '',
-  data: {
-    items: [],
-    total: 0,
-    page: 1,
-    pageSize: PAGE_SIZE,
-  },
-};
 
 /**
  * 判断键盘事件发生时用户是否正处于输入控件、弹层或菜单交互中。
@@ -154,6 +147,7 @@ export default function VideoLearningPage() {
     words,
     setWords,
     loading,
+    initialSelectionPending,
     fetchWords,
     recoverVocabularyStudio,
     exportTemplate,
@@ -168,8 +162,9 @@ export default function VideoLearningPage() {
 
   const selectedWordValue = selectedWord?.word ?? '';
   const searchKey = `${CLIP_SEARCH_PREFIX}word=${selectedWordValue}::page=${page}::size=${PAGE_SIZE}`;
-  const { data: learningClips = DEFAULT_LEARNING_RESPONSE, isValidating } = useSWR(
-    searchKey,
+  // 首次选词前的空值不代表用户选择了全部片段，避免先展示另一组视频。
+  const { data: learningClips, isValidating, isLoading } = useSWR(
+    initialSelectionPending ? null : searchKey,
     async (): Promise<LearningClipQueryResult> => {
       const res = await videoLearningApi.search({
         word: selectedWordValue,
@@ -181,7 +176,7 @@ export default function VideoLearningPage() {
         queryWord: selectedWordValue,
       };
     },
-    { fallbackData: DEFAULT_LEARNING_RESPONSE, keepPreviousData: true },
+    { keepPreviousData: true },
   );
 
   const clips: VideoClip[] = useMemo(() => {
@@ -193,7 +188,7 @@ export default function VideoLearningPage() {
   const totalClips = learningClips?.success ? learningClips.data.total : 0;
   const totalPages = totalClips > 0 ? Math.ceil(totalClips / PAGE_SIZE) : 1;
   const loadedPage = learningClips?.success ? learningClips.data.page : page;
-  const loadedWord = learningClips.queryWord;
+  const loadedWord = learningClips?.queryWord;
   const isCurrentQueryLoaded = loadedWord === selectedWordValue && loadedPage === page;
   const isPageSwitching = isValidating && !isCurrentQueryLoaded;
 
@@ -596,106 +591,108 @@ export default function VideoLearningPage() {
     }
   }, [clips, currentClipIndex, deletingClipKey, fetchWords, invalidateAllClipSearches, page, t, totalClips]);
 
-  const showFullEmptyState = !selectedWord && clips.length === 0;
+  const SidebarIcon = sidebarCollapsed ? PanelLeftOpen : PanelLeftClose;
+  const sidebarLabel = sidebarCollapsed ? t('vocabularyStudio.expandSidebar') : t('vocabularyStudio.collapseSidebar');
+  // 查询与选中首个片段之间也有一次渲染，此时不展示空库或无片段提示。
+  const waitingForClip = initialSelectionPending || (!currentClip && (
+    isLoading || (isCurrentQueryLoaded && clips.length > 0)
+  ));
+  const showFullEmptyState = !waitingForClip && !selectedWord && clips.length === 0;
 
   return (
-    <div className="w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
-      {/* 顶栏标题与轻量入口 */}
-      <div className="px-6 pt-5 pb-2 shrink-0">
-        <PageHeader
-          title={t('vocabularyStudio.title')}
-          description={t('vocabularyStudio.description')}
-          rightSlot={(
-            <div className="flex items-center gap-2">
+    <div className="word-studio w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
+      <header className="studio-toolbar shrink-0 pt-10">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0 rounded-lg"
+          aria-expanded={!sidebarCollapsed}
+          aria-label={sidebarLabel}
+          title={sidebarLabel}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setSidebarCollapsed((prev) => !prev);
+          }}
+        >
+          <SidebarIcon />
+        </Button>
+        <h1 className="sr-only">{t('vocabularyStudio.title')}</h1>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="h-9 text-sm font-normal gap-2 rounded-lg"
+            disabled={wordsWithClips.length === 0}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              handleWanderRandomWord();
+            }}
+          >
+            <Shuffle className="w-3.5 h-3.5" />
+            <span>{t('vocabularyStudio.wander')}</span>
+            <kbd className="hidden xl:inline-flex items-center rounded bg-white/40 px-1.5 py-0.5 text-[10px] font-sans font-medium leading-none">
+              Enter
+            </kbd>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9 text-sm font-normal gap-1.5 rounded-lg"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setSourceVideosOpen(true);
+            }}
+          >
+            <Film className="w-3.5 h-3.5" />
+            <span>{t('vocabularyStudio.sourceVideos.button')}</span>
+            {globalQueueStatus?.hasQueuedTasks && (
+              <span className="inline-flex items-center justify-center rounded-full bg-primary/25 text-foreground px-1.5 py-0.2 ui-badge tabular-nums">
+                {globalQueueStatus.queuedCount}
+              </span>
+            )}
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="h-8 text-xs rounded-lg"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setSidebarCollapsed((prev) => !prev);
-                }}
+                className="h-9 text-sm font-normal gap-1.5 rounded-lg"
               >
-                {sidebarCollapsed
-                  ? t('vocabularyStudio.expandSidebar')
-                  : t('vocabularyStudio.collapseSidebar')}
+                <MoreHorizontal className="w-3.5 h-3.5" />
+                <span>{t('vocabularyStudio.libraryMenu')}</span>
               </Button>
-
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="h-8 text-xs gap-2 rounded-lg shadow-2xs"
-                disabled={wordsWithClips.length === 0}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  handleWanderRandomWord();
-                }}
-              >
-                <Shuffle className="w-3.5 h-3.5" />
-                <span>{t('vocabularyStudio.wander')}</span>
-                <kbd className="hidden sm:inline-flex items-center rounded bg-primary-foreground/20 px-1.5 py-0.5 text-[10px] font-sans font-medium leading-none">
-                  Enter
-                </kbd>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5 rounded-lg"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setSourceVideosOpen(true);
-                }}
-              >
-                <Film className="w-3.5 h-3.5" />
-                <span>{t('vocabularyStudio.sourceVideos.button')}</span>
-                {globalQueueStatus?.hasQueuedTasks && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-primary/15 text-primary px-1.5 py-0.2 text-[10px] font-medium tabular-nums">
-                    {globalQueueStatus.queuedCount}
-                  </span>
-                )}
-              </Button>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs gap-1.5 rounded-lg"
-                  >
-                    <MoreHorizontal className="w-3.5 h-3.5" />
-                    <span>{t('vocabularyStudio.libraryMenu')}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuItem onClick={() => void handleImportMenuClick()}>
-                    <Upload className="w-4 h-4" />
-                    <span>{tCommon('importExcel')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => void exportTemplate()}>
-                    <Download className="w-4 h-4" />
-                    <span>{tCommon('exportTemplate')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => void recoverVocabularyStudio()}>
-                    <RotateCcw className="w-4 h-4" />
-                    <span>{t('vocabularyStudio.recover.button')}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
-        />
-      </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => void handleImportMenuClick()}>
+                  <Upload />
+                  <span>{tCommon('importExcel')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void exportTemplate()}>
+                  <Download />
+                  <span>{tCommon('exportTemplate')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void recoverVocabularyStudio()}>
+                  <RotateCcw />
+                  <span>{t('vocabularyStudio.recover.button')}</span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
 
       {/* 主体工作区：左窄词表 + 右沉浸主舞台 */}
-      <div className="flex-1 min-h-0 flex gap-4 px-6 pb-5 pt-1 overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden">
         {!sidebarCollapsed && (
-          <div className="w-[280px] shrink-0 flex flex-col rounded-2xl border border-border/70 bg-card p-3.5 shadow-2xs min-h-0">
+          <div className="studio-dictionary">
             <WordSidebar
               words={words}
               loading={loading}
@@ -716,11 +713,11 @@ export default function VideoLearningPage() {
           </div>
         )}
 
-        <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0 overflow-hidden">
-          <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-border/70 bg-card p-5 shadow-2xs overflow-hidden">
+        <div className="studio-stage scrollbar-thin">
+          <div className="studio-focus">
             {showFullEmptyState ? (
-              <div className="h-full w-full rounded-xl border border-dashed border-border/60 p-8 flex flex-col gap-4 items-center justify-center text-center">
-                <h3 className="text-base font-semibold">{t('vocabularyStudio.empty.title')}</h3>
+              <div className="h-full w-full p-8 flex flex-col gap-4 items-center justify-center text-center">
+                <h3 className="ui-section">{t('vocabularyStudio.empty.title')}</h3>
                 <p className="text-xs text-muted-foreground leading-5 max-w-sm">
                   {t('vocabularyStudio.empty.guideAdd')}
                 </p>
@@ -731,6 +728,7 @@ export default function VideoLearningPage() {
             ) : (
               <VideoPlayerPane
                 clip={currentClip}
+                waitingForClip={waitingForClip}
                 selectedWord={selectedWord}
                 lineIdx={currentLineIndex}
                 onLineIdxChange={goToLine}
@@ -752,7 +750,7 @@ export default function VideoLearningPage() {
           </div>
 
           {clips.length > 0 && (
-            <div className="shrink-0 rounded-2xl border border-border/70 bg-card px-4 py-3 shadow-2xs">
+            <div className="studio-filmstrip">
               <ClipFilmstrip
                 clips={clips}
                 playingKey={playingKey}

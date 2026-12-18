@@ -3,7 +3,7 @@ import useSWR from 'swr';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { Copy, ExternalLink, Link2, Smartphone, Wifi } from 'lucide-react';
+import { Copy, ExternalLink, Link2, Smartphone } from 'lucide-react';
 
 import {
     SettingCard,
@@ -179,9 +179,9 @@ const MobileAccessSetting = () => {
     const renderUrl = (url: string) => (
         <div
             key={url}
-            className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/70 px-3 py-2"
+            className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-4 py-3"
         >
-            <span className="min-w-0 select-text break-all font-mono text-xs text-foreground/90">
+            <span className="min-w-0 select-text break-all ui-caption font-mono text-foreground">
                 {url}
             </span>
             <div className="flex shrink-0 items-center gap-1">
@@ -225,7 +225,6 @@ const MobileAccessSetting = () => {
             <SettingsPageShell
                 title={t('mobile.title')}
                 description={t('mobile.description')}
-                contentClassName="space-y-6"
             >
                 {errorText && (
                     <div
@@ -244,9 +243,9 @@ const MobileAccessSetting = () => {
                     <SettingRow
                         title={t('mobile.enabledTitle')}
                         description={t('mobile.enabledDescription')}
-                        icon={Wifi}
                     >
                         <Switch
+                            aria-label={t('mobile.enabledTitle')}
                             checked={enabled}
                             onCheckedChange={(checked) => {
                                 setValue('enabled', checked, {
@@ -260,13 +259,13 @@ const MobileAccessSetting = () => {
                     <SettingRow
                         title={t('mobile.portTitle')}
                         description={t('mobile.portDescription')}
-                        icon={Wifi}
                     >
                         <div className="flex flex-col items-end gap-1">
                             <Input
                                 value={portText}
                                 inputMode="numeric"
                                 pattern="[0-9]*"
+                                aria-label={t('mobile.portTitle')}
                                 className="w-28 text-right font-mono"
                                 onFocus={(event) => {
                                     portFocusedRef.current = true;
@@ -285,14 +284,16 @@ const MobileAccessSetting = () => {
                                 }}
                             />
                             {portError && (
-                                <span className="text-[11px] text-destructive">{portError}</span>
+                                <span className="ui-meta text-destructive">{portError}</span>
                             )}
                         </div>
                     </SettingRow>
                 </SettingCard>
 
-                <SettingCard title={t('mobile.addressTitle')} icon={Link2}>
-                    <div className="space-y-4 p-4">
+                <SettingCard
+                    title={t('mobile.addressTitle')}
+                    icon={Link2}
+                    headerAction={(
                         <div className="flex items-center justify-between gap-3">
                             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                                 <span
@@ -319,7 +320,9 @@ const MobileAccessSetting = () => {
                                 {t('mobile.refresh')}
                             </Button>
                         </div>
-
+                    )}
+                >
+                    <div className="space-y-4">
                         {detail.running ? (
                             <div className="space-y-4">
                                 <div className="space-y-2">
@@ -343,11 +346,11 @@ const MobileAccessSetting = () => {
                             </p>
                         )}
 
-                        <p className="text-xs leading-relaxed text-muted-foreground">
+                        <p className="settings-caption">
                             {t('mobile.remoteHint')}
                         </p>
 
-                        <p className="text-xs leading-relaxed text-muted-foreground">
+                        <p className="rounded-xl bg-muted/50 px-4 py-3 ui-caption text-foreground leading-relaxed">
                             {t('mobile.securityHint')}
                         </p>
                     </div>

@@ -1,4 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import { useIsFirstRender } from '@uidotdev/usehooks';
+import { motion, useReducedMotion } from 'framer-motion';
 import {useLocation, useParams, useSearchParams} from 'react-router-dom';
 import useLayout, {cpW} from '@/fronted/hooks/useLayout';
 import {cn} from '@/fronted/lib/utils';
@@ -30,6 +32,7 @@ import { useDevPlayerEntry } from '@/fronted/features/player/dev/useDevPlayerEnt
 
 const logger = getRendererLogger('PlayerWithControlsPage');
 const MODE_SWITCH_TOAST_ID = 'mode-switch-toast';
+/** 根据窗口尺寸排列控制面板和文件列表，仅让顶行面板避开苹果系统的窗口拖动区。 */
 const PlayerWithControlsPage = () => {
     const {videoId} = useParams();
     const [_searchParams, setSearchParams] = useSearchParams();
@@ -342,10 +345,19 @@ const PlayerWithControlsPage = () => {
             return next;
         });
     }, [setSearchParams]);
+    const showPlayer = w('md') && h('md');
+    const showPreview = showSideBar && showPlayer;
+    const reduceMotion = useReducedMotion();
+    const firstRender = useIsFirstRender();
     const gridRef = useRef<HTMLDivElement>(null);
     const posRef = useRef<HTMLDivElement>(null);
-    const [pos, setPos] = useState({x: 0, y: 0, scale: 1});
+    const [pos, setPos] = useState<{ x: number; y: number; scale: number; lift: number } | null>(null);
+    const preview = showPreview ? pos : null;
     useLayoutEffect(() => {
+        if (!showPreview) {
+            return;
+        }
+        /** 按控制区下方的剩余空间等比缩放，保持播放器内部布局与沉浸模式一致。 */
         const updatePos = () => {
             if (posRef.current === null || gridRef.current === null) {
                 return;
@@ -357,9 +369,11 @@ const PlayerWithControlsPage = () => {
             }
             // 按可用区域宽高同时约束缩放比并居中，避免上方控制区撑高时把视频挤出底边
             const scale = Math.min(rect.width / gridRect.width, rect.height / gridRect.height);
+            const lift = (rect.height - gridRect.height * scale) / 2;
             setPos({
                 x: (rect.left - gridRect.left) + (rect.width - gridRect.width * scale) / 2,
-                y: (rect.top - gridRect.top) + (rect.height - gridRect.height * scale) / 2,
+                y: rect.top - gridRect.top + lift,
+                lift,
                 scale,
             });
         };
@@ -375,9 +389,8 @@ const PlayerWithControlsPage = () => {
             window.removeEventListener('resize', updatePos);
             observer?.disconnect();
         };
-    }, [titleBarHeight]);
+    }, [titleBarHeight, showPreview]);
 
-    const showPlayer = w('md') && h('md');
     const gridTemplate = () => {
         if (showPlayer && w('xl')) {
             return '15% 60% 25%';
@@ -392,16 +405,12 @@ const PlayerWithControlsPage = () => {
     };
     return (
         <div className={cn('relative w-full h-full ')}>
-            <div
-                ref={gridRef}
-                className="absolute inset-0 grid grid-cols-3 grid-rows-2 overflow-hidden"
-                style={{
-                    gridTemplateColumns: gridTemplate(),
-                    gridTemplateRows: 'auto minmax(0, 1fr)' // 播放控制区自适应内容高度，剩余空间全部给播放器
-                }}
-            >
+            <div ref={gridRef} className="absolute inset-0 overflow-hidden">
                 {showSideBar && (
-                    <>
+                    <div
+                        className="absolute inset-0 grid"
+                        style={{ gridTemplateColumns: gridTemplate(), gridTemplateRows: 'auto minmax(0, 1fr)' }}
+                    >
                         <div
                             className={cn(
                                 'col-start-1 col-end-2 row-start-1 row-end-3'
@@ -416,43 +425,51 @@ const PlayerWithControlsPage = () => {
                                 w('md') && 'row-start-1 col-start-3 pl-1'
                             )}
                         >
-                            <FileBrowser/>
+                            <FileBrowser reserveTitleBar={isMac && (w('md') || !h('md'))} />
                         </div>
 
                         <div
                             className={cn(
-                                'hidden row-start-1 row-end-3 col-start-2 col-end-4 p-2.5 pl-1.5 pr-1',
-                                w('md') && 'block col-end-3',
-                                h('md') && 'block row-end-2'
+                                'hidden min-h-0 flex-col row-start-1 row-end-3 col-start-2 col-end-4 my-2.5 mx-3',
+                                w('md') && 'flex col-end-3',
+                                h('md') && 'flex',
+                                !w('md') && 'row-end-2',
+                                // 左侧导航已有内边距，右侧文件列表只留了四像素。
+                                showPlayer && 'mr-7',
+                                showPlayer && !w('xl') && 'ml-5',
+                                showPlayer && isMac && 'mt-10'
                             )}
                         >
-                            <ControlBox/>
+                            <motion.div
+                                className={cn(
+                                    'workspace-surface flex min-h-0 flex-col overflow-hidden rounded-2xl border',
+                                    showPlayer && 'relative mx-[3%] max-h-[46%] -mb-5 rounded-t-[24px] pb-7',
+                                    !showPlayer && 'flex-1'
+                                )}
+                                style={preview ? { top: preview.lift } : undefined}
+                                initial={!firstRender && showPlayer && !reduceMotion ? { y: '55%', opacity: 0 } : false}
+                                animate={{ y: 0, opacity: 1 }}
+                                transition={{ duration: 0.19, ease: [0.2, 0.8, 0.2, 1] }}
+                            >
+                                <ControlBox reserveTitleBar={isMac && !showPlayer} />
+                            </motion.div>
+                            {showPlayer && <div ref={posRef} className="min-h-0 flex-1" />}
                         </div>
-                    </>
+                    </div>
                 )}
-                <div
-                    className="p-4"
-                    style={{
-                        gridArea: '2 / 2 / 2 / 3'
-                    }}
-                >
-                    <div className="w-full h-full" ref={posRef}/>
-                </div>
+                {/* 保持播放器挂载，仅在打开面板时缩放到控制区下方的预留位置。 */}
                 <div
                     className={cn(
-                        'flex flex-col',
-                        showSideBar && 'p-4 pt-2 pr-2',
-                        !((w('md') && h('md')) || !showSideBar) && 'hidden'
+                        'absolute inset-0 flex flex-col origin-top-left',
+                        showSideBar && !showPlayer && 'hidden'
                     )}
                     style={{
-                        gridArea: '1 / 1 / -1 / -1',
-                        transform: showSideBar
-                            ? `translate(${pos.x}px, ${pos.y}px) scale(${pos.scale})`
+                        transform: preview
+                            ? `translate(${preview.x}px, ${preview.y}px) scale(${preview.scale})`
                             : undefined,
-                        transformOrigin: showSideBar ? 'top left' : undefined
                     }}
                 >
-                    <PlaybackLayout/>
+                    <PlaybackLayout isPreview={preview !== null} />
                 </div>
                 {/* 播放类快捷键在学习页打开期间停用（见 PlayerShortcut）；控制面板与字幕列表保持可用 */}
                 <PlayerNoticeDock/>

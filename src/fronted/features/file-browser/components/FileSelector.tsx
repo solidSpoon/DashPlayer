@@ -59,6 +59,7 @@ export class FileAction {
     }
 }
 
+/** 按页面支持的媒体格式选择文件，将选中路径交给调用方。 */
 export default function FileSelector({
                                          onSelected,
                                          withMkv,
@@ -82,11 +83,11 @@ export default function FileSelector({
                 <TooltipTrigger asChild>
                     <Button
                         onClick={() => handleClick()}
-                        variant={'outline'}
-                        className={cn('w-full rounded-xl flex items-center justify-center gap-2 h-10', className)}
+                        variant="secondary"
+                        className={cn('w-full h-10 rounded-xl px-2 gap-2 hover:bg-foreground/10', className)}
                     >
                         <FileVideo className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <span>{t('openFile')}</span>
+                        <span className="truncate">{t('openFile')}</span>
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>

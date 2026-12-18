@@ -1,25 +1,103 @@
-/* 用整数帧控制八列四行的帧图，中途再次点击时从当前姿势折返。 */
-@property --sidebar-duet-frame {
-    syntax: "<integer>";
-    initial-value: 0;
-    inherits: false;
+/* 背景只随展开的导航出现，不在视频或字幕上叠加图层。 */
+.workspace-shell:has(.workspace-nav) {
+    --workspace-base: #e8e7e4;
+    --workspace-surface: rgb(255 255 255 / 92%);
+    --workspace-edge: rgb(57 47 31 / 6%);
+    --workspace-tile: #f4f4f2;
+    --workspace-hover: #eaeae6;
+    --workspace-wash: rgb(255 211 107 / 8%);
+    --workspace-shade: rgb(232 231 228 / 32%);
+    --workspace-art: clamp(360px, 30vw, 560px);
+    background:
+        radial-gradient(ellipse 340px 310px at 7% 9%, var(--workspace-wash), transparent),
+        linear-gradient(var(--workspace-shade), var(--workspace-shade)),
+        url('../../../../assets/brand/star/contour.svg') left bottom / var(--workspace-art) 100% no-repeat,
+        var(--workspace-base);
 }
 
-.sidebar-duet {
-    background-image: url('../../../../assets/brand/star/dock-frames.webp');
-    background-repeat: no-repeat;
-    background-size: 800% 400%;
-    background-position:
-        calc(mod(var(--sidebar-duet-frame), 8) * 100% / 7)
-        calc(round(down, var(--sidebar-duet-frame) / 8, 1) * 100% / 3);
+.dark .workspace-shell:has(.workspace-nav) {
+    --workspace-base: #17181a;
+    --workspace-surface: rgb(35 36 39 / 97%);
+    --workspace-edge: rgb(255 255 255 / 5%);
+    --workspace-tile: #2e2f32;
+    --workspace-hover: #3a3b3e;
+    --workspace-wash: rgb(255 194 71 / 9%);
+    --workspace-shade: rgb(23 24 26 / 73%);
 }
 
-.sidebar-duet[aria-pressed="true"] {
-    --sidebar-duet-frame: 31;
+.workspace-shell:has(.workspace-nav.is-compact) { --workspace-art: 145px; }
+
+.workspace-nav {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-y: auto;
+    scrollbar-width: none;
+    color: #232326;
+    padding: clamp(42px, 6vh, 84px) 0 20px;
+    gap: clamp(18px, 4vh, 46px);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .sidebar-duet {
-        transition: --sidebar-duet-frame 1s linear;
-    }
+.dark .workspace-nav { color: #f3f3f2; }
+
+.workspace-links {
+    width: 100%;
+    flex: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-inline: clamp(10px, 1vw, 22px);
+}
+
+.workspace-link {
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 13px;
+    min-height: clamp(40px, 5.4vh, 48px);
+    border-radius: 15px;
+    font: var(--ui-nav);
+    cursor: pointer;
+    transition: background-color .18s;
+}
+
+.workspace-link svg { flex: none; width: 21px; height: 21px; stroke-width: 1.8; }
+.workspace-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-link:last-child { margin-top: auto; }
+.workspace-link:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.workspace-link[aria-current] {
+    background: var(--workspace-surface);
+    box-shadow: 0 3px 14px rgb(40 31 10 / 5%);
+}
+
+.is-compact .workspace-links { padding-inline: 10px; }
+.is-compact .workspace-link { justify-content: center; padding: 0; }
+.is-compact.workspace-nav { gap: 20px; }
+
+.workspace-surface {
+    background: var(--workspace-surface);
+    border-color: var(--workspace-edge);
+    box-shadow: 0 4px 20px rgb(30 24 12 / 3%);
+}
+
+/* 沿用控制区原有网格与按钮尺寸，只改变表面、描边和选中态。 */
+.playback-controls-grid > :is(button, div) {
+    background-color: var(--workspace-tile);
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.playback-controls-grid > :is(button, div):hover {
+    background-color: var(--workspace-hover);
+}
+
+.playback-controls-grid > button[aria-checked="true"] {
+    background-color: color-mix(in srgb, #ffca3e 21%, var(--workspace-tile));
+}
+
+.playback-controls-grid button[aria-pressed="true"] {
+    background-color: #ffcf51;
+    color: #30230d;
+    box-shadow: none;
 }

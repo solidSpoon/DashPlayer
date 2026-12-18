@@ -88,7 +88,6 @@
         "rowPassThrough": "Play through to next line",
         "rowPassThroughCancel": "Cancel play-through",
         "passThroughTitle": "Suspend current line loop/pause, flow naturally into the next line, then resume",
-        "badgePassThrough": "Next →",
         "tooltipPassThrough": "Loop suspended for this line — flowing into the next line",
         "tooltipPassThroughWithKey": "Loop suspended for this line — flowing into next line (press {{shortcut}} to cancel)",
         "tooltipPassThroughHint": "Press {{shortcut}} to play through to next line",
@@ -125,7 +124,7 @@
         "cycleToggleRemoveHint": "In {{shortcut}} quick cycle (click to remove)",
         "cycleFooterTip": "Toggle {{shortcut}} badge to include in quick cycle",
         "modifiedTag": "Tweaked",
-        "badgeManualWait": "Wait",
+        "adjustedHint": "Current settings differ from this preset",
         "builtin": {
             "normal": "Normal",
             "intensive-repeat": "Repeat drill",

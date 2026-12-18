@@ -20,6 +20,7 @@ import {
   useAudioEnhance,
   useAudioEnhanceStore,
 } from '@/fronted/features/player/audioEnhanceStore';
+import { PlaybackSegments, ParameterSwitchRow, parameterSlider, parameterSwitch } from './PlaybackParameters';
 import { cn } from '@/fronted/lib/utils';
 
 /** 音频优化弹窗控件入参。 */
@@ -47,7 +48,7 @@ interface SegmentedRowProps<T extends string> {
 }
 
 /**
- * 弹窗内「标签 + 三段胶囊选择器」行组件。
+ * 弹窗内「标签 + 三段选择器」行组件。
  *
  * @param props 行标题、悬浮说明、当前值及候选档位
  * @returns 渲染好的分段选择行
@@ -60,75 +61,16 @@ function SegmentedRow<T extends string>({
   onChange,
 }: SegmentedRowProps<T>) {
   return (
-    <div className="flex items-center justify-between gap-2 px-1 py-1" title={description}>
+    <div className="grid grid-cols-[1fr_158px] items-center gap-2 px-1 py-1" title={description}>
       <span className="text-xs text-neutral-200 select-none shrink-0">{label}</span>
-      <div
-        role="radiogroup"
-        aria-label={label}
-        className="inline-flex items-center rounded-lg bg-white/10 p-0.5 gap-0.5"
-      >
-        {options.map((option) => {
-          const selected = option.value === value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => onChange(option.value)}
-              className={cn(
-                'px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer select-none',
-                selected
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-neutral-300 hover:text-white hover:bg-white/10'
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** 弹窗内开关行组件入参。 */
-interface SwitchRowProps {
-  label: string;
-  description: string;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-}
-
-/**
- * 弹窗内「标签 + 紧凑开关」行组件，支持整行点击切换。
- *
- * @param props 行标题、悬浮说明与开关状态回调
- * @returns 渲染好的开关行
- */
-function SwitchRow({ label, description, checked, onCheckedChange }: SwitchRowProps) {
-  return (
-    <div
-      role="switch"
-      tabIndex={0}
-      aria-checked={checked}
-      title={description}
-      onClick={() => onCheckedChange(!checked)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onCheckedChange(!checked);
-        }
-      }}
-      className="flex items-center justify-between gap-2 px-1 py-1 rounded-lg hover:bg-white/5 cursor-pointer select-none transition-colors outline-none focus-visible:bg-white/10"
-    >
-      <span className="text-xs text-neutral-200">{label}</span>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        onClick={(event) => event.stopPropagation()}
-        aria-label={label}
-        className="scale-[0.72] origin-right data-[state=unchecked]:bg-white/25"
+      <PlaybackSegments
+        compact
+        label={label}
+        options={options.map(option => ({
+          label: option.label,
+          selected: option.value === value,
+          onSelect: () => onChange(option.value),
+        }))}
       />
     </div>
   );
@@ -180,7 +122,7 @@ export default function AudioEnhanceControl({
 
   const activeButtonClass =
     tone === 'dark'
-      ? 'text-emerald-200 bg-emerald-500/25 ring-1 ring-emerald-400/30 hover:bg-emerald-500/35 hover:text-emerald-100'
+      ? 'text-primary bg-primary/15 hover:bg-primary/20 hover:text-primary'
       : 'text-primary bg-primary/10 ring-1 ring-primary/25 hover:bg-primary/15 hover:text-primary';
 
   return (
@@ -215,10 +157,10 @@ export default function AudioEnhanceControl({
         side="top"
         align="end"
         sideOffset={popoverOffset}
-        className={cn('w-72 p-3', CONTROL_POPOVER_PANEL)}
+        className={cn(CONTROL_POPOVER_PANEL, 'w-72 p-3')}
       >
         <div className="flex items-center justify-between gap-2 pb-1.5">
-          <span className="text-xs font-semibold text-white">{t('audioEnhance.title')}</span>
+          <span className="ui-control text-white">{t('audioEnhance.title')}</span>
           <div className="flex items-center gap-1.5">
             {customized && (
               <button
@@ -235,7 +177,7 @@ export default function AudioEnhanceControl({
               checked={config.enabled}
               onCheckedChange={setEnabled}
               aria-label={t('audioEnhance.masterSwitch')}
-              className="scale-[0.78] origin-right data-[state=unchecked]:bg-white/25"
+              className={parameterSwitch}
             />
           </div>
         </div>
@@ -253,8 +195,7 @@ export default function AudioEnhanceControl({
               max={200}
               step={5}
               value={[boostPercent]}
-              trackClassName="bg-white/20"
-              thumbClassName="scale-100 opacity-100 bg-white border-primary"
+              {...parameterSlider}
               onValueChange={(values) => {
                 const next = values[0];
                 if (typeof next === 'number') {
@@ -286,14 +227,14 @@ export default function AudioEnhanceControl({
             onChange={setSoften}
           />
 
-          <SwitchRow
+          <ParameterSwitchRow
             label={t('audioEnhance.voiceClarity')}
             description={t('audioEnhance.voiceClarityHint')}
             checked={config.voiceClarity}
             onCheckedChange={setVoiceClarity}
           />
 
-          <SwitchRow
+          <ParameterSwitchRow
             label={t('audioEnhance.mono')}
             description={t('audioEnhance.monoHint')}
             checked={config.mono}

@@ -1,0 +1,25 @@
+.saved-library {
+    container-type: inline-size;
+    padding-inline: clamp(16px, 2vw, 36px);
+}
+
+.saved-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 45fr) minmax(320px, 55fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(16px, 2.2cqw, 40px);
+}
+
+
+.saved-thumbnail { width: clamp(96px, 12cqw, 160px); }
+[aria-current="true"] > .saved-thumbnail {
+    outline: 2px solid hsl(var(--foreground) / 80%);
+    outline-offset: 2px;
+}
+
+.saved-player { width: min(100%, 105vh); }
+
+@container (max-width: 820px) {
+    .saved-columns { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); }
+    .saved-thumbnail { width: 80px; }
+}

@@ -15,6 +15,7 @@ export interface FolderSelectorProps {
     className?: string;
 }
 
+/** 批量选择需要检查的目录，取消选择时不入队。 */
 const RepairFolderSelector = ({ onSelected, className }: FolderSelectorProps) => {
     const { t } = useTranslation('common');
     const handleClick = async () => {
@@ -30,8 +31,8 @@ const RepairFolderSelector = ({ onSelected, className }: FolderSelectorProps) =>
                 <TooltipTrigger asChild>
                     <Button
                         onClick={() => void handleClick()}
-                        variant="outline"
-                        className={cn('w-full gap-1.5 text-xs h-8', className)}
+                        variant="secondary"
+                        className={cn('w-full h-10 rounded-xl px-2 gap-2 hover:bg-foreground/10', className)}
                     >
                         <FolderPlus className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">{t('addFolder')}</span>

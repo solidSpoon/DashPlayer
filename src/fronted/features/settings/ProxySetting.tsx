@@ -2,10 +2,9 @@ import * as React from 'react';
 import useSWR from 'swr';
 import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
 import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/fronted/components/ui/select';
 import { Input } from '@/fronted/components/ui/input';
 import { Textarea } from '@/fronted/components/ui/textarea';
-import { Globe, Shield, Wifi } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/settings/settingsApi';
@@ -25,6 +24,7 @@ const normalizeMode = (value: string | undefined): ProxyFormValues['mode'] => {
     return 'system';
 };
 
+/** 直接切换代理模式，仅在自定义时显示地址和直连规则。 */
 const ProxySetting = () => {
     const { t } = useI18nTranslation('settings');
 
@@ -83,7 +83,6 @@ const ProxySetting = () => {
             <SettingsPageShell
                 title={t('proxy.title')}
                 description={t('proxy.description')}
-                contentClassName="space-y-6"
             >
                 {autoSaveStatus === 'error' && autoSaveError && (
                     <div
@@ -94,38 +93,34 @@ const ProxySetting = () => {
                     </div>
                 )}
 
-                <SettingCard
-                    title={t('proxy.modeTitle')}
-                    icon={Globe}
-                >
-                    <SettingRow
-                        title={t('proxy.modeTitle')}
-                        description={t('proxy.modeDescription')}
-                        icon={Wifi}
-                    >
-                        <Select
-                            value={currentMode}
-                            onValueChange={(value: ProxyFormValues['mode']) => {
-                                setValue('mode', value, { shouldDirty: true, shouldTouch: true });
-                            }}
-                        >
-                            <SelectTrigger className="w-48">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="system">{t('proxy.modeSystem')}</SelectItem>
-                                <SelectItem value="custom">{t('proxy.modeCustom')}</SelectItem>
-                                <SelectItem value="none">{t('proxy.modeNone')}</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </SettingRow>
-
+                <SettingCard title={t('proxy.modeTitle')} icon={Globe}>
+                    <div className="space-y-3">
+                        <div className="proxy-modes" role="radiogroup" aria-label={t('proxy.modeTitle')}>
+                            {([
+                                ['system', t('proxy.modeSystem')],
+                                ['custom', t('proxy.modeCustom')],
+                                ['none', t('proxy.modeNone')],
+                            ] as const).map(([mode, label]) => (
+                                <label key={mode}>
+                                    <input
+                                        type="radio"
+                                        className="sr-only"
+                                        name="proxy-mode"
+                                        value={mode}
+                                        checked={currentMode === mode}
+                                        onChange={() => setValue('mode', mode, { shouldDirty: true, shouldTouch: true })}
+                                    />
+                                    {label}
+                                </label>
+                            ))}
+                        </div>
+                        <p className="settings-caption">{t('proxy.modeDescription')}</p>
+                    </div>
                     {currentMode === 'custom' && (
-                        <>
+                        <div className="proxy-fields">
                             <SettingRow
                                 title={t('proxy.urlTitle')}
                                 description={t('proxy.urlDescription')}
-                                icon={Globe}
                             >
                                 <Input
                                     value={url ?? ''}
@@ -136,13 +131,13 @@ const ProxySetting = () => {
                                             shouldTouch: true,
                                         });
                                     }}
-                                    className="w-64"
+                                    aria-label={t('proxy.urlTitle')}
+                                    className="w-full font-mono text-[13px]"
                                 />
                             </SettingRow>
                             <SettingRow
                                 title={t('proxy.bypassRulesTitle')}
                                 description={t('proxy.bypassRulesDescription')}
-                                icon={Shield}
                                 alignTop
                             >
                                 <Textarea
@@ -155,10 +150,11 @@ const ProxySetting = () => {
                                             shouldTouch: true,
                                         });
                                     }}
-                                    className="w-64 resize-none text-xs"
+                                    aria-label={t('proxy.bypassRulesTitle')}
+                                    className="w-full resize-y font-mono text-[13px]"
                                 />
                             </SettingRow>
-                        </>
+                        </div>
                     )}
                 </SettingCard>
             </SettingsPageShell>

@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/fronted/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/fronted/components/ui/card';
+import { Card, CardContent } from '@/fronted/components/ui/card';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListComp from '@/fronted/features/file-browser/components/project-list-comp';
-import { Folder, X } from 'lucide-react';
-import { apiPath, swrApiMutate } from '@/fronted/lib/swr-util';
+import { Folder } from 'lucide-react';
+import { historyActions } from './FileMenu';
+import { apiPath } from '@/fronted/lib/swr-util';
 import FolderSelector, { FolderSelectAction } from '@/fronted/features/file-browser/components/FolderSelector';
 import FileSelector, { FileAction } from '@/fronted/features/file-browser/components/FileSelector';
-import VideoItem2, { type BrowserItemVariant } from '@/fronted/features/file-browser/components/VideoItem2';
+import VideoItem2 from '@/fronted/features/file-browser/components/VideoItem2';
 import ProjItem2 from '@/fronted/features/file-browser/components/ProjItem2';
 import PathUtil from '@/common/utils/PathUtil';
 import useSWR from 'swr';
@@ -20,27 +21,17 @@ import { repairApi } from '@/fronted/features/repair/repairApi';
 import { useTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('FileBrowser');
-const FileBrowser = () => {
+/** 展示播放侧栏的文件与目录，仅在顶行按需预留窗口拖动区。 */
+const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
     const navigate = useNavigate();
     const { t } = useTranslation('common');
     const file = useFile(state => state.videoPath);
     const playbackPath = useFile(state => state.playbackPath);
     const videoId = useFile(state => state.videoId);
-    const cardRef = useRef<HTMLDivElement>(null);
-    const [showTitle, setShowTitle] = useState(true);
     const [visibleMediaPaths, setVisibleMediaPaths] = useState<string[]>([]);
 
     const [previousData, setPreviousData] = useState<WatchHistoryVO | null>(null);
 
-    useEffect(() => {
-        const checkHeight = () => {
-            setShowTitle(window.innerHeight > 800);
-        };
-
-        checkHeight();
-        window.addEventListener('resize', checkHeight);
-        return () => window.removeEventListener('resize', checkHeight);
-    }, []);
     const { data } = useSWR(
         [apiPath('watch-history/detail'), videoId],
         ([_p, v]) => fileBrowserApi.getWatchHistoryDetail(v ?? ''),
@@ -85,7 +76,7 @@ const FileBrowser = () => {
         return (
             <span
                 title={t('repairedBadgeTooltip')}
-                className="inline-flex items-center rounded px-1 py-0.5 text-[9.5px] font-medium leading-none bg-muted/80 text-muted-foreground/85 shrink-0"
+                className="inline-flex items-center rounded px-1 py-0.5 ui-badge leading-none bg-muted/80 text-muted-foreground/85 shrink-0"
             >
                 {t('repairedBadge')}
             </span>
@@ -94,18 +85,14 @@ const FileBrowser = () => {
 
     return (
         <Card
-            ref={cardRef}
+            role="region"
+            aria-label={t('videoExplorer')}
             onClick={(e) => {
                 e.stopPropagation();
             }}
-            className={cn('h-full w-full flex flex-col rounded-2xl border border-border/70 bg-card shadow-2xs overflow-hidden')}
+            className="workspace-surface h-full w-full flex flex-col rounded-2xl overflow-hidden"
         >
-            {showTitle && (
-                <CardHeader className="pb-3.5 pt-4 px-4 shrink-0">
-                    <CardTitle className="text-base font-semibold tracking-tight text-foreground">{t('videoExplorer')}</CardTitle>
-                </CardHeader>
-            )}
-            <CardContent className={cn('h-0 flex-1 w-full flex flex-col gap-3.5 p-4 pt-0 overflow-hidden')}>
+            <CardContent className={cn('h-0 flex-1 w-full flex flex-col gap-3.5 p-4 overflow-hidden', reserveTitleBar && 'pt-9')}>
                 <div className="flex items-center gap-2.5 shrink-0">
                     <div className="flex-1 min-w-0">
                         <FileSelector
@@ -135,12 +122,6 @@ const FileBrowser = () => {
                         )}
                         videoEle={(pv) => {
                             const itemPath = PathUtil.join(pv.basePath, pv.fileName);
-                            let variant: BrowserItemVariant = 'normal';
-                            if (file === itemPath) {
-                                variant = 'highlight';
-                            } else if (pv.current_position > 5) {
-                                variant = 'lowlight';
-                            }
                             return (
                                 <VideoItem2
                                     onClick={() => navigate(`/player/${pv.id}`)}
@@ -154,39 +135,16 @@ const FileBrowser = () => {
                                                 await fileBrowserApi.openFolder(pv.basePath);
                                             }
                                         }
-                                    ]} variant={variant} />
+                                    ]} variant={file === itemPath ? 'highlight' : 'normal'} />
                             );
                         }}
                         projEle={(p, hc) => {
                             const itemPath = PathUtil.join(p.basePath, p.fileName);
-                            const ctxMenus = [
-                                {
-                                    icon: <Folder />,
-                                    text: t('showInExplorer'),
-                                    onClick: async () => {
-                                        await fileBrowserApi.openFolder(p.basePath);
-                                    }
-                                },
-                                {
-                                    icon: <X />,
-                                    text: t('delete'),
-                                    disabled: file === itemPath,
-                                    onClick: async () => {
-                                        await fileBrowserApi.deleteWatchHistoryGroup(p.id);
-                                        await swrApiMutate('watch-history/list');
-                                    }
-                                }
-                            ];
-                            let variant: BrowserItemVariant = 'normal';
-                            if (file === itemPath) {
-                                variant = 'highlight';
-                            } else if (!p.isFolder && p?.current_position > 5) {
-                                variant = 'lowlight';
-                            }
+                            const ctxMenus = historyActions(p, file === itemPath);
                             return (
                                 <ProjItem2 v={p}
                                            badge={!p.isFolder ? renderRepairedBadge(itemPath) : undefined}
-                                           variant={variant}
+                                           variant={file === itemPath ? 'highlight' : 'normal'}
                                            onClick={async () => {
                                                logger.debug('project clicked', { projectId: p.id });
                                                hc();

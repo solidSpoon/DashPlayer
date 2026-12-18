@@ -1,17 +1,11 @@
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import React, { useMemo } from 'react';
-import { Boxes, Command, Compass, Database, Globe, Palette, Smartphone } from 'lucide-react';
+import React from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Boxes, Keyboard, Info, Database, Globe, Palette, Smartphone, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
-import {
-    Breadcrumb,
-    BreadcrumbItem,
-    BreadcrumbLink,
-    BreadcrumbList,
-    BreadcrumbPage,
-    BreadcrumbSeparator,
-} from '@/fronted/components/ui/breadcrumb';
-import { cn } from '@/fronted/lib/utils';
+import './SettingLayout.css';
 
+/** 与设置子路由对应的分类。 */
 export type SettingType =
     | 'resources'
     | 'shortcut'
@@ -21,102 +15,90 @@ export type SettingType =
     | 'mobile'
     | 'about';
 
+/** 分类导航所需的路径、图标和翻译键。 */
 interface SettingNavDef {
     key: SettingType;
     icon: React.ElementType;
     labelKey: string;
 }
 
+const COMPACT_NAV_KEY = 'dashplayer.desktop.settings.compactNavigation';
+
 const SETTING_ITEMS: SettingNavDef[] = [
-    { key: 'shortcut', icon: Command, labelKey: 'sections.shortcut' },
+    { key: 'shortcut', icon: Keyboard, labelKey: 'sections.shortcut' },
     { key: 'appearance', icon: Palette, labelKey: 'sections.appearance' },
     { key: 'resources', icon: Boxes, labelKey: 'sections.resources' },
     { key: 'storage', icon: Database, labelKey: 'sections.storage' },
     { key: 'proxy', icon: Globe, labelKey: 'sections.proxy' },
     { key: 'mobile', icon: Smartphone, labelKey: 'sections.mobile' },
-    { key: 'about', icon: Compass, labelKey: 'sections.about' },
+    { key: 'about', icon: Info, labelKey: 'sections.about' },
 ];
 
+/** 设置分类固定在左侧，长列表与导航独立滚动。设置根路径和通配路由均显示快捷键页。 */
 const SettingLayout = () => {
     const { t } = useI18nTranslation('settings');
-    const location = useLocation();
+    const [compact, setCompact] = React.useState(() => window.localStorage.getItem(COMPACT_NAV_KEY) !== null);
+    const ToggleIcon = compact ? PanelLeftOpen : PanelLeftClose;
+    const toggleLabel = t(compact ? 'expandNavigation' : 'collapseNavigation');
+    const reduceMotion = useReducedMotion();
+    const { pathname } = useLocation();
+    const section = pathname.split('/')[2];
+    const current = SETTING_ITEMS.find(({ key }) => key === section)?.key ?? 'shortcut';
 
-    const currentKey = useMemo<SettingType>(() => {
-        const segments = location.pathname.split('/');
-        const matched = SETTING_ITEMS.find((item) => segments.includes(item.key));
-        return matched ? matched.key : 'shortcut';
-    }, [location.pathname]);
-
-    const activeItem = useMemo(
-        () => SETTING_ITEMS.find((item) => item.key === currentKey) || SETTING_ITEMS[0],
-        [currentKey]
-    );
+    /** 仅在折叠时保存本机标记，首次进入设置中心默认展开。 */
+    const toggleNavigation = () => {
+        if (compact) {
+            window.localStorage.removeItem(COMPACT_NAV_KEY);
+        } else {
+            window.localStorage.setItem(COMPACT_NAV_KEY, '1');
+        }
+        setCompact(!compact);
+    };
 
     return (
-        <div className="flex h-full w-full select-none overflow-hidden rounded-2xl bg-card text-foreground p-3 gap-4">
-            {/* 浮动在白色大背景上的独立侧边栏卡片 */}
-            <aside className="flex h-full w-60 flex-col rounded-xl border border-border/70 bg-card/90 shadow-sm shrink-0 overflow-hidden">
-                {/* 导航菜单列表 */}
-                <div className="flex-1 overflow-y-auto p-3 space-y-1 scrollbar-thin">
-                    {SETTING_ITEMS.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = currentKey === item.key;
-                        const label = t(item.labelKey);
-
-                        return (
-                            <Link
-                                key={item.key}
-                                to={`/settings/${item.key}`}
-                                className={cn(
-                                    'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all',
-                                    isActive
-                                        ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                                        : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-                                )}
-                            >
-                                <Icon
-                                    className={cn(
-                                        'h-4 w-4 shrink-0 transition-colors',
-                                        isActive
-                                            ? 'text-primary-foreground'
-                                            : 'text-muted-foreground group-hover:text-foreground'
-                                    )}
-                                />
-                                <span className="truncate">{label}</span>
-                            </Link>
-                        );
-                    })}
+        <div className="settings-workspace" data-compact={compact}>
+            <motion.nav layoutScroll aria-label={t('layoutTitle')} className="settings-navigation">
+                <div className="settings-navigation-title">
+                    <button
+                        type="button"
+                        aria-label={toggleLabel}
+                        title={toggleLabel}
+                        aria-expanded={!compact}
+                        aria-controls="settings-categories"
+                        onClick={toggleNavigation}
+                    >
+                        <ToggleIcon size={18} strokeWidth={1.7} />
+                    </button>
+                    <Link to="/settings/shortcut">{t('layoutTitle')}</Link>
                 </div>
-            </aside>
-
-            {/* 右侧主内容区域（居中展示） */}
-            <section className="flex flex-1 flex-col h-full min-w-0 overflow-hidden">
-                <header className="flex h-11 shrink-0 items-center px-4">
-                    <Breadcrumb>
-                        <BreadcrumbList>
-                            <BreadcrumbItem className="hidden sm:inline-flex">
-                                <BreadcrumbLink asChild>
-                                    <Link to="/settings/shortcut" className="text-muted-foreground hover:text-foreground text-sm">
-                                        {t('layoutTitle')}
-                                    </Link>
-                                </BreadcrumbLink>
-                            </BreadcrumbItem>
-                            <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                            <BreadcrumbItem>
-                                <BreadcrumbPage className="font-medium text-foreground text-sm">
-                                    {t(activeItem.labelKey)}
-                                </BreadcrumbPage>
-                            </BreadcrumbItem>
-                        </BreadcrumbList>
-                    </Breadcrumb>
-                </header>
-
-                <main role="main" className="flex-1 min-h-0 overflow-y-auto px-4 py-2 md:px-8 md:py-3">
-                    <div className="max-w-4xl mx-auto h-full flex flex-col">
-                        <Outlet />
-                    </div>
-                </main>
-            </section>
+                <div id="settings-categories">
+                    {SETTING_ITEMS.map(({ key, icon: Icon, labelKey }) => (
+                        <Link
+                            key={key}
+                            to={`/settings/${key}`}
+                            aria-current={current === key ? 'page' : undefined}
+                            title={compact ? t(labelKey) : undefined}
+                            className="settings-category"
+                        >
+                            {current === key && (
+                                <motion.span
+                                    aria-hidden="true"
+                                    layoutId="settings-selection"
+                                    transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.2, 0.8, 0.3, 1] }}
+                                    className="settings-highlight"
+                                />
+                            )}
+                            <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
+                            <span className="settings-category-label">{t(labelKey)}</span>
+                        </Link>
+                    ))}
+                </div>
+            </motion.nav>
+            <main className="settings-content">
+                <div className="mx-auto h-full max-w-4xl">
+                    <Outlet />
+                </div>
+            </main>
         </div>
     );
 };

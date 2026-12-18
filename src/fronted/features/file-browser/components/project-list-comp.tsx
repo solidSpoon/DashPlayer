@@ -7,8 +7,11 @@ import StrUtil from '@/common/utils/str-util';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 
+import './FileList.css';
+
 const logger = getRendererLogger('ProjectListComp');
 
+/** 按目录提供行渲染、返回导航和可见条目通知。 */
 export interface ProjectListCompProps {
     projEle: (p: WatchHistoryVO, handleClick: () => void) => React.JSX.Element;
     videoEle: (p: WatchHistoryVO) => React.JSX.Element;
@@ -17,11 +20,10 @@ export interface ProjectListCompProps {
     enterProj?: string;
     /** 当前展示的列表数据变化时回调（用于外部按可见路径查询附加状态）。 */
     onItemsChange?: (items: WatchHistoryVO[]) => void;
-    /** 当前浏览路径变化时回调（根目录为空字符串）。 */
-    onPathChange?: (currentPath: string) => void;
 }
 
-const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = '', onItemsChange, onPathChange }: ProjectListCompProps) => {
+/** 根据当前目录切换最近浏览和目录内容，保留调用页面传入的行操作。 */
+const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = '', onItemsChange }: ProjectListCompProps) => {
     const [basePath, setBasePath] = React.useState<string|null>(null);
     const finalPath = basePath ?? enterProj;
     logger.debug('Project list final path', { finalPath });
@@ -32,9 +34,6 @@ const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = ''
     const [fullData, setFullData] = React.useState<typeof basicData>(undefined);
     const data = fullData ?? basicData;
     const isRoot = StrUtil.isBlank(finalPath);
-    React.useEffect(() => {
-        onPathChange?.(isRoot ? '' : finalPath);
-    }, [finalPath, isRoot, onPathChange]);
     React.useEffect(() => {
         onItemsChange?.(data ?? []);
     }, [data, onItemsChange]);
@@ -64,13 +63,9 @@ const ProjectListComp = ({ className, videoEle, projEle, backEle, enterProj = ''
         setBasePath('');
     });
     return (
-        <div className={cn('flex flex-col h-full', className)}>
-            <div className={cn('h-0 flex-1 overflow-y-auto scrollbar-none flex flex-col gap-1 pr-0.5')}>
-                {backNode && (
-                    <div className="mb-1">
-                        {backNode}
-                    </div>
-                )}
+        <div className={cn('file-list flex flex-col h-full', className)}>
+            {backNode && <div className="mb-1 shrink-0">{backNode}</div>}
+            <div className="h-0 flex-1 overflow-y-auto scrollbar-none flex flex-col gap-0.5">
                 {isRoot && data?.map((item) => {
                     const handleClick = () => {
                         if (item.isFolder) {

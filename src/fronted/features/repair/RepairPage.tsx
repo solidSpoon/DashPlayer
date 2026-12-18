@@ -15,13 +15,14 @@ import {
 import Eb from '@/fronted/components/shared/common/Eb';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { repairApi } from './repairApi';
-import PageHeader from '@/fronted/components/shared/common/PageHeader';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
-import { Trash2, Wrench } from 'lucide-react';
+import { ListChecks, Wrench } from 'lucide-react';
 import useSWR from 'swr';
 import { SWR_KEY, swrApiMutate } from '@/fronted/lib/swr-util';
 import { probeClientMediaSupport } from '@/fronted/features/player/probeMediaCapability';
 import toast from 'react-hot-toast';
+
+import '@/fronted/components/shared/common/MediaTasks.css';
 
 const logger = getRendererLogger('RepairPage');
 
@@ -61,7 +62,7 @@ const probeTask = async (file: string): Promise<void> => {
  * 播放修复双栏工作台：
  * - 左栏：本地导入 + 最近浏览快速选择（直接标识「已优化」缓存态，支持整文件夹一键入队）；
  * - 右栏：分组队列管理、症状化重修、单条缓存清理与去播放跳转；
- * - 顶栏：受管缓存占汇总览与「清空已完成」。
+ * - 队列标题栏：修复说明与「清空已完成」。
  */
 const RepairPage = () => {
     const { t } = useI18nTranslation('pages');
@@ -367,32 +368,9 @@ const RepairPage = () => {
 
     return (
         <div className="w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
-            {/* 顶栏：仅保留整理队列用的「清空已完成」，避免把删除修复版放到显眼入口诱导误清 */}
-            <div className="px-6 pt-5 pb-2">
-                <PageHeader
-                    title={t('playbackRepair.title')}
-                    description={t('playbackRepair.description')}
-                    rightSlot={
-                        hasClearableCompleted ? (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={clearingCompleted}
-                                onClick={() => void handleClearCompleted()}
-                                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1 shrink-0"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>{t('playbackRepair.clearCompleted')}</span>
-                            </Button>
-                        ) : undefined
-                    }
-                />
-            </div>
-
-            {/* 双栏工作台主体：左栏最近浏览与导入，右栏上下一屏排布「待处理任务」与「已修复视频」 */}
-            <div className="flex-1 min-h-0 flex gap-5 px-6 pb-5 pt-1 overflow-hidden">
-                <div className="w-[400px] xl:w-[440px] 2xl:w-[480px] shrink-0 min-h-0 flex flex-col">
+            <h1 className="sr-only">{t('playbackRepair.title')}</h1>
+            <div className="media-task-workspace flex-1 min-h-0 pt-10 pb-5">
+                <div className="min-w-0 min-h-0 flex flex-col">
                     <RepairFilePanel
                         queuedFiles={queuedFiles}
                         cacheRevision={cacheRevision}
@@ -405,30 +383,57 @@ const RepairPage = () => {
                 </div>
 
                 <div className={cn(
-                    'flex-1 min-w-0 min-h-0',
+                    'media-task-queue min-w-0 min-h-0',
                     isAllEmpty
                         ? 'flex items-center justify-center'
                         : 'overflow-y-auto scrollbar-thin pr-1',
                 )}>
                     {isAllEmpty ? (
-                        <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center rounded-2xl border border-dashed border-border/70 bg-card/40">
-                            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/60 text-muted-foreground border border-border/60 mb-3 shadow-2xs">
-                                <Wrench className="h-7 w-7 stroke-1 text-muted-foreground/80" />
+                        <div className="flex flex-col items-center px-4 pb-10 text-center">
+                            <div className="relative mb-5">
+                                <svg viewBox="0 0 104 70" className="w-24" fill="none" aria-hidden="true">
+                                    <path d="M72 58H17Q9 58 9 50V17Q9 9 17 9H81Q89 9 89 17V31" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
+                                    <path d="M40 23Q40 20 43 22L61 32Q64 34 61 36L43 46Q40 48 40 45Z" fill="currentColor" />
+                                </svg>
+                                <Wrench className="absolute bottom-0 right-0 size-8 bg-background text-primary" aria-hidden="true" />
                             </div>
-                            <h3 className="text-sm font-medium text-foreground mb-1">
+                            <h3 className="ui-section tracking-tight mb-1.5">
                                 {t('playbackRepair.empty.title')}
                             </h3>
-                            <p className="text-xs text-muted-foreground max-w-sm leading-relaxed">
+                            <p className="ui-caption max-w-xs text-balance">
                                 {t('playbackRepair.empty.guide')}
+                            </p>
+                            <p className="mt-3 max-w-sm text-xs text-muted-foreground text-balance">
+                                {t('playbackRepair.description')}
                             </p>
                         </div>
                     ) : (
-                        <div className="flex flex-col gap-6">
+                        <div className="flex flex-col gap-8">
                             {hasQueueGroups && (
                                 <section className="flex flex-col gap-3">
-                                    <h2 className="px-0.5 text-xs font-semibold text-foreground tracking-wide">
-                                        {t('playbackRepair.queueSectionTitle')}
-                                    </h2>
+                                    <div className="px-2">
+                                        <div className="flex min-h-10 items-center justify-between gap-2 flex-wrap">
+                                            <h2 className="ui-section tracking-tight">
+                                                {t('playbackRepair.queueSectionTitle')}
+                                            </h2>
+                                            {hasClearableCompleted && (
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    disabled={clearingCompleted}
+                                                    onClick={() => void handleClearCompleted()}
+                                                    className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1 shrink-0"
+                                                >
+                                                    <ListChecks className="h-3.5 w-3.5" />
+                                                    <span>{t('playbackRepair.clearCompleted')}</span>
+                                                </Button>
+                                            )}
+                                        </div>
+                                        <p className="text-xs leading-relaxed text-muted-foreground">
+                                            {t('playbackRepair.description')}
+                                        </p>
+                                    </div>
                                     <div className="flex flex-col gap-4">
                                         {groups.map((group) => {
                                             const probing = group.tasks.some(isPendingProbe);
@@ -436,44 +441,44 @@ const RepairPage = () => {
                                             const repairable = group.tasks.some((task) => task.status === RepairTaskState.TODO);
                                             return (
                                                 <Eb key={group.key || 'ungrouped'}>
-                                                    <div className="flex flex-col gap-3 border border-border/70 p-4 rounded-2xl bg-card shadow-2xs">
-                                                        <div className="flex items-center gap-2 pb-1.5 border-b border-border/40">
-                                                            <h3 className="text-xs font-semibold text-foreground truncate min-w-0 tracking-wide">
+                                                    <div className="flex flex-col gap-1">
+                                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
+                                                            <h3 className="ui-body font-medium truncate min-w-0 max-w-full" title={groupTitle(group)}>
                                                                 {groupTitle(group)}
                                                             </h3>
-                                                            <span className="text-[11px] text-muted-foreground shrink-0">
+                                                            <span className="text-xs text-muted-foreground shrink-0">
                                                                 {groupSummary(group)}
                                                             </span>
-                                                            <div className="flex-1 min-w-0" />
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                                                                onClick={() => void removeGroup(group)}
-                                                            >
-                                                                {running ? t('playbackRepair.cancel') : t('playbackRepair.removeGroup')}
-                                                            </Button>
-                                                            {(probing || repairable) && (
+                                                            <div className="ml-auto flex flex-wrap justify-end items-center gap-1">
                                                                 <Button
-                                                                    disabled={probing || !repairable}
+                                                                    variant="ghost"
                                                                     size="sm"
-                                                                    className="h-7 px-3 text-xs font-medium"
-                                                                    title={t('playbackRepair.fixNeededHint')}
-                                                                    onClick={() => void repairGroup(group)}
+                                                                    className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                                                    onClick={() => void removeGroup(group)}
                                                                 >
-                                                                    {probing ? t('playbackRepair.probing') : t('playbackRepair.fixNeeded')}
+                                                                    {running ? t('playbackRepair.cancelGroup') : t('playbackRepair.removeGroup')}
                                                                 </Button>
-                                                            )}
+                                                                {(probing || repairable) && (
+                                                                    <Button
+                                                                        disabled={probing || !repairable}
+                                                                        size="sm"
+                                                                        className="h-8 rounded-lg px-3 text-xs font-medium"
+                                                                        title={t('playbackRepair.fixNeededHint')}
+                                                                        onClick={() => void repairGroup(group)}
+                                                                    >
+                                                                        {probing ? t('playbackRepair.probing') : t('playbackRepair.fixNeeded')}
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         </div>
 
-                                                        <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2.5">
+                                                        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,440px),1fr))] gap-1">
                                                             {group.tasks.map((task) => (
                                                                 <Eb key={task.file}>
                                                                     <RepairItem
                                                                         id={buildTaskDomId(task.file)}
                                                                         task={task}
                                                                         highlighted={highlightedFile === task.file}
-                                                                        className="border border-border/50 bg-muted/20 hover:bg-muted/35 transition-colors"
                                                                         onRepair={() => void repair(task.file)}
                                                                         onForceRepair={(recipe, audioStreamIndex) => void forceRepair(task.file, recipe, audioStreamIndex)}
                                                                         onRemove={() => void removeTask(task)}

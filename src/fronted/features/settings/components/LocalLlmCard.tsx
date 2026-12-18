@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
     CheckCircle2,
     Copy,
-    Cpu,
     Download,
     ExternalLink,
     FolderOpen,
@@ -13,6 +12,7 @@ import {
     Trash2,
     XCircle,
 } from 'lucide-react';
+import { InstallationBadge } from './InstallationBadge';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import {
@@ -27,9 +27,11 @@ import {
     AlertDialogTrigger,
 } from '@/fronted/components/ui/alert-dialog';
 import { ManualDownloadGuide } from '@/fronted/components/shared/ManualDownloadGuide';
-import type { LocalAiStatus } from '@/common/contracts/local-ai';
+import type { LocalAiModelStatus, LocalAiStatus } from '@/common/contracts/local-ai';
 
+/** 增强包的可用模型、运行状态和管理操作。 */
 export interface LocalLlmCardProps {
+    capabilities: React.ReactNode;
     status: LocalAiStatus | null;
     busy: boolean;
     testingModelId: string | null;
@@ -56,13 +58,26 @@ export interface LocalLlmCardProps {
     onOpenUrl: (url: string) => void;
 }
 
+/** 单模型时状态和大小跟随资源标题，多模型时分别标注在各模型名旁。 */
+function ModelStatus({ model }: { model: LocalAiModelStatus }) {
+    const { t } = useTranslation('settings');
+    return (
+        <>
+            <InstallationBadge installed={model.ready} />
+            <span className="shrink-0 text-xs text-muted-foreground">
+                {t('serviceCredentials.localAi.aboutSize', { size: model.sizeLabel })}
+            </span>
+        </>
+    );
+}
+
 /**
  * 本地增强资源包卡片：模型下载/启用/删除，以及手动导入指南。
  *
- * 主界面只展示"内置模型/自定义模型 + 状态 + 动作"；模型名、体积、内存占用、
- * 下载地址与目录等实现细节收敛到手动下载教程区。
+ * 显示模型状态、大小及硬件提示；手动导入步骤按需展开。
  */
 export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
+    capabilities,
     status,
     busy,
     testingModelId,
@@ -81,19 +96,22 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
 }) => {
     const { t } = useTranslation('settings');
 
+    const singleModel = status?.models.length === 1 ? status.models[0] : undefined;
     /** 官方目录中的内置模型；手动下载教程以它为示例。 */
     const builtinModel = status?.models.find((model) => !model.custom);
 
     return (
-        <div className="p-4 space-y-4">
-            {/* 硬件条件提示：本地增强模型对内存与算力有一定要求 */}
-            {hardwareHint && (
-                <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                    <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>{hardwareHint}</span>
+        <div className="space-y-2">
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="ui-body font-medium">{t('resources.enhance.title')}</h3>
+                    {singleModel && (
+                        <ModelStatus model={singleModel} />
+                    )}
                 </div>
-            )}
-
+                {capabilities}
+            </div>
+            <p className="ui-caption">{t('resources.enhance.description')} {hardwareHint}</p>
             {/* 模型列表 */}
             <div className="space-y-3">
                 {status?.models.map((model) => {
@@ -104,36 +122,11 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
 
                     return (
                         <div key={model.modelId} className="space-y-2">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="flex flex-1 items-center gap-2 min-w-0">
-                                    {/* 模型名对用户判断“跑的是哪个模型”很重要，内置模型也一并展示 */}
-                                    <span className="text-sm font-medium text-foreground truncate">{model.name}</span>
-                                    {isActive ? (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-600 dark:text-green-400">
-                                            <CheckCircle2 className="h-3 w-3" />
-                                            {t('serviceCredentials.localAi.inUse')}
-                                        </span>
-                                    ) : model.ready ? (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 text-xs text-muted-foreground">
-                                            {t('serviceCredentials.localAi.readyNotInUse')}
-                                        </span>
-                                    ) : model.phase !== 'idle' ? (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-600 dark:text-blue-400">
-                                            <Loader2 className="h-3 w-3 animate-spin" />
-                                            {model.phase === 'verifying'
-                                                ? t('serviceCredentials.localAi.phaseVerifying')
-                                                : t('serviceCredentials.localAi.phaseDownloading')}
-                                        </span>
-                                    ) : (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 text-xs text-muted-foreground">
-                                            {t('common.notDownloaded')}
-                                        </span>
-                                    )}
-
-                                    {/* 模型体积：内置模型也一并展示，让用户知道要占多少空间 */}
-                                    <span className="shrink-0 text-xs text-muted-foreground">
-                                        {t('serviceCredentials.localAi.aboutSize', { size: model.sizeLabel })}
-                                    </span>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span className="text-xs text-muted-foreground">{t('resources.enhance.modelLabel')}</span>
+                                    <span className="truncate text-[13px]" title={model.name}>{model.name}</span>
+                                    {!singleModel && <ModelStatus model={model} />}
 
                                     {/* 测速结果内联展示，不新增行高，避免卡片内元素跳动 */}
                                     {testResult && (
@@ -161,11 +154,12 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
                                     )}
                                 </div>
 
-                                <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
+                                <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                                     {!model.ready && model.phase === 'idle' && (
                                         <Button
                                             type="button"
                                             size="sm"
+                                            variant="outline"
                                             disabled={busy || anyDownloading}
                                             onClick={() => onDownloadModel(model.modelId)}
                                         >
@@ -239,7 +233,7 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
                                                 </AlertDialogHeader>
                                                 <AlertDialogFooter>
                                                     <AlertDialogCancel>{t('serviceCredentials.localAi.cancelDelete')}</AlertDialogCancel>
-                                                    <AlertDialogAction onClick={() => onDeleteModel(model.modelId)}>
+                                                    <AlertDialogAction destructive onClick={() => onDeleteModel(model.modelId)}>
                                                         {t('serviceCredentials.localAi.confirmDelete')}
                                                     </AlertDialogAction>
                                                 </AlertDialogFooter>
@@ -270,7 +264,7 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
 
             {/* 手动下载与导入教程：仅内置模型未就绪时出现，技术细节只在这里 */}
             {builtinModel && !builtinModel.ready && (
-                <ManualDownloadGuide title={t('serviceCredentials.localAi.customGuideTitle')}>
+                <ManualDownloadGuide variant="inline" title={t('serviceCredentials.localAi.customGuideTitle')}>
                     <div className="space-y-1.5">
                         <div className="font-semibold text-foreground">{t('serviceCredentials.localModel.step1Title')}</div>
                         {builtinModel.downloadUrls.length > 0 ? (

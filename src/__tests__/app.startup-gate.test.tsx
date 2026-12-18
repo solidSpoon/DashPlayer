@@ -40,7 +40,7 @@ function stubStartupState(options: {
                     : { failed: false, phase: null, migrationId: null, description: null, errorMessage: null }
             );
         }
-        if (path === 'watch-history/list/basic') {
+        if (path === 'watch-history/list/basic' || path === 'watch-history/list') {
             return Promise.resolve([]);
         }
         return Promise.resolve({});
@@ -65,7 +65,10 @@ describe('应用启动门槛', () => {
 
         render(<App />);
 
-        expect(await screen.findByText('DashPlayer')).toBeDefined();
+        expect(await screen.findByRole('heading', { name: 'emptyWatchTitle' })).toBeDefined();
+        expect(screen.getByRole('button', { name: 'openFile' })).toBeDefined();
+        expect(screen.getByRole('button', { name: 'joinStar' })).toBeDefined();
+        expect(screen.queryByText('DashPlayer')).toBeNull();
         expect(screen.queryByText('steps.storage.heroTitle')).toBeNull();
     });
 

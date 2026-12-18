@@ -1,0 +1,37 @@
+.media-task-workspace {
+    display: grid;
+    grid-template-columns: clamp(280px, 41%, 540px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(18px, 3vw, 56px);
+    padding-inline: clamp(16px, 2vw, 36px);
+}
+
+.media-task-queue { container-type: inline-size; }
+
+.media-task-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+}
+
+.media-task-row:hover { background: hsl(var(--muted) / 65%); }
+/* 操作按钮叠在行底色上，悬停时仍与列表背景保持层次。 */
+.media-task-row button.bg-secondary {
+    background-color: hsl(var(--foreground) / 8%);
+}
+.media-task-row button.bg-secondary:enabled:hover {
+    background-color: hsl(var(--foreground) / 15%);
+}
+.dark .media-task-row button.bg-secondary {
+    background-color: hsl(var(--foreground) / 12%);
+}
+.dark .media-task-row button.bg-secondary:enabled:hover {
+    background-color: hsl(var(--foreground) / 20%);
+}
+
+.media-task-row[data-running="true"] { background: #fff8df; }
+.dark .media-task-row[data-running="true"] { background: #302918; }
+.media-task-preview { width: clamp(84px, 19cqw, 132px); }
+
+.media-task-row[data-highlighted="true"] { background: hsl(var(--primary) / 18%); }

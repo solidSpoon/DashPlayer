@@ -1,7 +1,9 @@
 import * as React from "react"
 
 import { cn } from "@/fronted/lib/utils"
+import { fieldSurface } from "./controlStyles"
 
+/** 多行输入沿用标准输入框外观，允许页面指定高度。 */
 const Textarea = React.forwardRef<
   HTMLTextAreaElement,
   React.ComponentProps<"textarea">
@@ -9,7 +11,8 @@ const Textarea = React.forwardRef<
   return (
     <textarea
       className={cn(
-        "flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+        fieldSurface,
+        "flex ui-body placeholder:text-muted-foreground min-h-20 py-2 scrollbar-thin",
         className
       )}
       ref={ref}

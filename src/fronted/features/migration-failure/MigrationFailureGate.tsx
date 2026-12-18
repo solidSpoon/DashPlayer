@@ -165,7 +165,7 @@ export const MigrationFailureGate: React.FC<MigrationFailureGateProps> = ({ fail
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={acting === 'reset'}>{t('resetConfirmCancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            destructive
                             onClick={(event) => {
                                 event.preventDefault();
                                 setResetDialogOpen(false);

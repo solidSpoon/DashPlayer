@@ -1,0 +1,83 @@
+.appearance-settings {
+    container-type: inline-size;
+    overflow-y: auto;
+    height: 100%;
+    padding: clamp(26px, 4vh, 52px) 5px 32px;
+}
+
+.appearance-section {
+    display: grid;
+    gap: clamp(18px, 3vh, 32px);
+}
+
+.appearance-section + .appearance-section {
+    margin-top: clamp(26px, 4vh, 48px);
+    padding-top: clamp(22px, 3.5vh, 38px);
+    border-top: 1px solid hsl(var(--border) / 65%);
+}
+
+.appearance-section h2 {
+    font: var(--ui-section);
+    letter-spacing: -.02em;
+}
+
+.appearance-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 46cqw, 344px);
+    align-items: center;
+    gap: 24px;
+}
+.appearance-row h3 { font: var(--ui-body); font-weight: 500; }
+.appearance-row p {
+    color: hsl(var(--muted-foreground));
+    font: var(--ui-caption);
+    margin-top: 4px;
+    text-wrap: pretty;
+}
+
+.theme-preview {
+    width: 100%;
+    border-radius: 10px;
+    outline: 1px solid hsl(var(--foreground) / 10%);
+    outline-offset: -1px;
+}
+.appearance-theme[aria-pressed="true"] .theme-preview {
+    outline: 2px solid hsl(var(--foreground) / 85%);
+    outline-offset: 2px;
+}
+.appearance-theme:hover .theme-preview { outline-color: hsl(var(--foreground) / 65%); }
+
+.appearance-sample {
+    min-height: clamp(146px, 22vh, 218px);
+    padding: 24px 16px;
+    border-radius: 16px;
+    background: hsl(var(--muted) / 55%);
+    display: grid;
+    align-content: center;
+    text-align: center;
+    text-wrap: balance;
+}
+
+@container (max-width: 535px) {
+    .appearance-row {
+        grid-template-columns: minmax(0, 1fr) 224px;
+        gap: 16px;
+    }
+}
+@container (max-width: 405px) {
+    .appearance-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+    .appearance-row > :is(button, div[role="group"], .appearance-size) {
+        width: min(100%, 320px);
+        justify-self: start;
+    }
+}
+
+@media (max-height: 720px) {
+    .appearance-settings { padding-block: 24px; }
+    .appearance-section { gap: 16px; }
+    .appearance-section + .appearance-section { margin-top: 20px; padding-top: 18px; }
+    .appearance-sample { min-height: 124px; padding-block: 18px; }
+}

@@ -1,0 +1,111 @@
+/* 只在设置页扩展主导航原有的星形线条，两个导航区域共用一张底图。 */
+.workspace-shell:has(.workspace-nav):has(.settings-workspace) {
+    --workspace-base: #ebe9e4;
+    --workspace-art: clamp(440px, 43vw, 720px);
+    --workspace-wash: rgb(255 209 100 / 18%);
+    --workspace-shade: rgb(235 233 228 / 22%);
+}
+
+.dark .workspace-shell:has(.workspace-nav):has(.settings-workspace) {
+    --workspace-base: #19191b;
+    --workspace-wash: rgb(255 204 98 / 12%);
+    --workspace-shade: rgb(25 25 27 / 67%);
+    --workspace-surface: rgb(255 255 255 / 12%);
+}
+
+.settings-workspace {
+    --expanded-rail: clamp(185px, 16vw, 240px);
+    display: grid;
+    grid-template-columns: var(--expanded-rail) minmax(0, 1fr);
+    grid-template-rows: 100%;
+    height: 100%;
+    color: #222326;
+}
+
+.dark .settings-workspace { color: #f3f3f2; }
+.settings-workspace[data-compact="true"] { grid-template-columns: 60px minmax(0, 1fr); }
+
+.settings-navigation {
+    overflow: hidden auto;
+    scrollbar-width: none;
+    padding: clamp(40px, 6vh, 76px) 14px 20px 0;
+}
+
+.settings-navigation-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 6px;
+    white-space: nowrap;
+    margin-bottom: 16px;
+    font: var(--ui-title);
+}
+
+.settings-navigation-title button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.settings-category {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    overflow: hidden;
+    margin-bottom: 4px;
+    padding: 8px 14px;
+    font: var(--ui-nav);
+    border-radius: 13px;
+}
+
+.settings-category svg { flex: none; }
+.settings-category:hover, .settings-navigation-title button:hover {
+    background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.settings-highlight {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--workspace-surface);
+    box-shadow: 0 3px 14px rgb(40 31 10 / 5%);
+}
+
+.settings-workspace[data-compact="true"] .settings-navigation-title a { display: none; }
+/* 标签宽度固定，收放期间长文字不会反复换行。 */
+.settings-category-label { flex: 0 0 calc(var(--expanded-rail) - 72px); }
+.settings-workspace[data-compact="true"] .settings-category-label { opacity: 0; }
+
+.settings-content {
+    container-type: inline-size;
+    min-width: 0;
+    overflow: hidden;
+    --settings-inset: clamp(18px, 3vw, 52px);
+    padding: 10px var(--settings-inset) 0;
+    border-radius: 20px;
+    color: hsl(var(--foreground));
+    background: hsl(var(--card));
+    box-shadow: 0 1px 3px #00000005, 0 8px 28px #241b0a0a;
+}
+
+/* 借用面板右侧留白放置滚动条，滑块与表单控件分开。 */
+.settings-content :is(.settings-detail, .appearance-settings, .shortcut-list) {
+    /* 宽窗口中正文有最大宽度，滚动条仍贴近面板右缘。 */
+    --scroll-space: calc(50cqw - 50% + var(--settings-inset) - 8px);
+    margin-right: calc(-1 * var(--scroll-space));
+    padding-right: calc(var(--scroll-space) - 5px);
+    scrollbar-gutter: stable;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .settings-workspace { transition: grid-template-columns 240ms cubic-bezier(.2,.75,.25,1); }
+    .settings-category-label { transition: opacity 120ms; }
+}

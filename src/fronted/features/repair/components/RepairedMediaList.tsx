@@ -84,7 +84,7 @@ function RepairedMediaCard({
         <div
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
-            className="group flex gap-3.5 p-3 relative rounded-xl border border-border/60 bg-card hover:bg-muted/25 transition-colors text-foreground select-none"
+            className="media-task-row min-w-0 rounded-xl transition-colors select-none"
         >
             {/* 缩略图：直接使用受管目录中已兼容的修复版输出，悬停支持静音预览 */}
             <HoverVideoThumbnail
@@ -93,7 +93,7 @@ function RepairedMediaCard({
                 thumbnailPath={thumbnail}
                 thumbnailTime={5}
                 alt={displayName}
-                className="w-32 sm:w-36 shrink-0 rounded-lg bg-muted/60 border border-border/40 aspect-video"
+                className="media-task-preview shrink-0 rounded-lg bg-muted aspect-video"
                 fallback={
                     <div className="flex h-full w-full items-center justify-center">
                         {isAudio ? (
@@ -105,7 +105,7 @@ function RepairedMediaCard({
                 }
             >
                 {duration !== undefined && (
-                    <div className="z-10 pointer-events-none absolute bottom-1 right-1 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
+                    <div className="z-10 pointer-events-none absolute bottom-1 right-1 text-white bg-black/70 rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
                         {TimeUtil.secondToTimeStrCompact(duration)}
                     </div>
                 )}
@@ -116,13 +116,13 @@ function RepairedMediaCard({
                 <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                         <span
-                            className="text-xs font-medium text-foreground line-clamp-1 break-all leading-snug"
+                            className="ui-body text-foreground line-clamp-2 [overflow-wrap:anywhere]"
                             title={mediaPathForDisplay}
                         >
                             {displayName}
                         </span>
                         <span
-                            className="text-[11px] text-muted-foreground truncate"
+                            className="text-xs text-muted-foreground truncate"
                             title={item.filePath || t('playbackRepair.repairedList.unknownSource')}
                         >
                             {item.filePath
@@ -140,7 +140,8 @@ function RepairedMediaCard({
                                     type="button"
                                     size="icon"
                                     variant="ghost"
-                                    className="h-6.5 w-6.5 shrink-0 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                    aria-label={t('playbackRepair.playAction')}
+                                    className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
                                     onClick={() => void onPlay(item.filePath)}
                                 >
                                     <Play className="h-3.5 w-3.5 fill-current" />
@@ -151,10 +152,9 @@ function RepairedMediaCard({
                     )}
                 </div>
 
-                <div className="w-full flex items-center justify-between gap-2 mt-2 pt-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2">
                     {/* 极简状态徽章：只显示「修复版 · 体积」 */}
-                    <div className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 truncate min-w-0">
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-emerald-500" />
+                    <div className="inline-flex items-center text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400 min-w-0">
                         <span className="truncate">
                             {sizeText
                                 ? `${t('playbackRepair.status.cached')} · ${sizeText}`
@@ -162,7 +162,7 @@ function RepairedMediaCard({
                         </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
                         {item.sourceExists && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -170,7 +170,8 @@ function RepairedMediaCard({
                                         type="button"
                                         size="icon"
                                         variant="ghost"
-                                        className="h-6.5 w-6.5 text-muted-foreground hover:text-foreground"
+                                        className="size-8 text-muted-foreground hover:text-foreground"
+                                        aria-label={i18n.t('common:showInExplorer')}
                                         onClick={() => void repairApi.openFolder(item.filePath)}
                                     >
                                         <Folder className="h-3.5 w-3.5" />
@@ -186,7 +187,8 @@ function RepairedMediaCard({
                                     type="button"
                                     size="icon"
                                     variant="ghost"
-                                    className="h-6.5 w-6.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                    className="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                    aria-label={t('playbackRepair.clearItemCacheTooltip')}
                                     onClick={() => onRequestDiscard(item)}
                                 >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -208,8 +210,8 @@ function RepairedMediaCard({
                                     <Button
                                         type="button"
                                         size="sm"
-                                        variant="outline"
-                                        className="h-6.5 px-2.5 text-xs gap-1"
+                                        variant="secondary"
+                                        className="px-2.5 gap-1"
                                     >
                                         <RotateCcw className="h-3 w-3" />
                                         <span>{t('playbackRepair.reRepair')}</span>
@@ -268,21 +270,21 @@ export default function RepairedMediaList({
     return (
         <TooltipProvider delayDuration={300}>
             <section className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+                <div className="flex flex-col gap-1.5 px-2">
                     <div className="flex items-center gap-2">
-                        <h2 className="text-xs font-semibold text-foreground tracking-wide">
+                        <h2 className="ui-section tracking-tight">
                             {t('playbackRepair.repairedList.sectionTitle')}
                         </h2>
-                        <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                        <span className="text-xs tabular-nums text-muted-foreground">
                             {items.length} · {totalSizeText}
                         </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
                         {t('playbackRepair.repairedList.summaryHint')}
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,440px),1fr))] gap-1">
                     {items.map((item) => (
                         <RepairedMediaCard
                             key={item.outputPath}
@@ -321,7 +323,7 @@ export default function RepairedMediaList({
                         </AlertDialogCancel>
                         <AlertDialogAction
                             disabled={discarding}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            destructive
                             onClick={(e) => {
                                 e.preventDefault();
                                 void handleConfirmDiscard();

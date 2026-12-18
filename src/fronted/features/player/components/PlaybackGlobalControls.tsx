@@ -27,32 +27,12 @@ import { TrainingModeControl } from '@/fronted/features/player/components/Traini
 import useLayout from '@/fronted/hooks/useLayout';
 import { isSidebarHiddenByEnglish } from '@/fronted/features/player/components/sidePanelVisibility';
 import useSetting from '@/fronted/features/settings/settingsStore';
+import { DARK_BAR_BUTTON_HOVER, playbackMenuButton } from './playbackBarStyles';
 
-/**
- * 深色控制条上按钮的 hover 外观。
- *
- * 视频控制条的底色恒为深色（black/60 上叠白字），与应用主题无关，因此不能按 `dark:` 主题分支取反色：
- * 浅色主题下会退化成「背景加暗 + 文字转黑」，在黑底上等于没有 hover 反馈。
- * 本条上的按钮一律取这一份；宿主是亮色时才另给一套。
- */
-export const DARK_BAR_BUTTON_HOVER = 'hover:bg-white/15 hover:text-white';
-
-/**
- * 图标按钮在深色控制条上的统一样式。
- */
 const ICON_BUTTON_CLASS = cn(
-    'w-7 h-7 flex items-center justify-center rounded-lg text-white/80 transition-colors shrink-0',
+    'size-8 @max-[440px]/bar:size-7 inline-flex items-center justify-center rounded-lg text-white/85 transition-colors shrink-0',
     DARK_BAR_BUTTON_HOVER
 );
-
-/**
- * 深色控制条上带文字/徽章的按钮（训练模式、字幕轨道）。
- *
- * 与同一行里的图标按钮、倍速/音量、全屏保持同高同圆角（h-8 / rounded-lg / text-xs），
- * 只靠水平内边距和字号区分；否则会变成比邻居矮一头的胶囊，一行控件参差不齐。
- */
-const TEXT_BUTTON_CLASS =
-    'flex items-center gap-1 h-8 px-2 rounded-lg text-xs font-medium leading-none transition-colors shrink-0';
 
 /**
  * 把快捷键配置渲染成提示后缀。
@@ -88,14 +68,15 @@ export function PlaybackNavControls() {
 
     return (
         <TooltipProvider delayDuration={300}>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 @max-[500px]/bar:gap-0 shrink-0">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <button
+                            aria-label={t('controlBar.prevSentence')}
                             onClick={() => { void playerActions.prevSentence(); }}
                             className={ICON_BUTTON_CLASS}
                         >
-                            <SkipBack className="w-3.5 h-3.5" />
+                            <SkipBack className="size-4 fill-current" />
                         </button>
                     </TooltipTrigger>
                     <TooltipContent side="top">{t('controlBar.prevSentence')}{formatShortcut(prevShortcut)}</TooltipContent>
@@ -104,10 +85,11 @@ export function PlaybackNavControls() {
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <button
+                            aria-label={playing ? t('controlBar.pause') : t('controlBar.play')}
                             onClick={() => playerActions.togglePlay()}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-white/10 hover:bg-white/20 text-white/95 active:scale-95 transition-all"
+                            className="size-9 rounded-full flex items-center justify-center shrink-0 bg-[#f8f8f5] text-neutral-900 hover:bg-primary motion-safe:active:scale-95 transition-colors"
                         >
-                            {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                            {playing ? <Pause className="size-[18px] fill-current" /> : <Play className="size-[18px] fill-current ml-0.5" />}
                         </button>
                     </TooltipTrigger>
                     <TooltipContent side="top">{playing ? t('controlBar.pause') : t('controlBar.play')}{formatShortcut(playPauseShortcut)}</TooltipContent>
@@ -116,10 +98,11 @@ export function PlaybackNavControls() {
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <button
+                            aria-label={t('controlBar.nextSentence')}
                             onClick={() => { void playerActions.nextSentence(); }}
                             className={ICON_BUTTON_CLASS}
                         >
-                            <SkipForward className="w-3.5 h-3.5" />
+                            <SkipForward className="size-4 fill-current" />
                         </button>
                     </TooltipTrigger>
                     <TooltipContent side="top" className={canPassThrough && passThroughShortcut ? 'max-w-xs' : undefined}>
@@ -179,7 +162,7 @@ export function PlaybackModeControls({
 
     return (
         <TooltipProvider delayDuration={300}>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 @max-[500px]/bar:gap-0.5 shrink-0">
                 {/* 精听与训练控制面板 */}
                 <TrainingModeControl
                     popoverOffset={popoverOffset}
@@ -192,11 +175,11 @@ export function PlaybackModeControls({
                         <TooltipTrigger asChild>
                             <PopoverTrigger asChild>
                                 <button
-                                    className={cn(TEXT_BUTTON_CLASS, 'text-white/80', DARK_BAR_BUTTON_HOVER)}
+                                    className={cn(playbackMenuButton, DARK_BAR_BUTTON_HOVER)}
                                 >
-                                    <Languages className="w-3.5 h-3.5" />
-                                    {/* 轨道标签: 双语/英/中/隐藏；状态只看这个词，不再给按钮加常驻底色 */}
-                                    <span className="font-sans">
+                                    <Languages className="size-4" />
+                                    {/* 窄面板保留图标，当前轨道仍可通过提示查看。 */}
+                                    <span className="font-sans @max-[530px]/bar:sr-only">
                                         {showEn && (showCn || showSourceZh)
                                             ? t('controlBar.tracksBilingual')
                                             : showEn
@@ -306,14 +289,14 @@ function HardsubMaskButton() {
                         aria-pressed={maskOn}
                         aria-label={t('hardsubMask.label')}
                         className={cn(
-                            TEXT_BUTTON_CLASS,
+                            'inline-flex items-center justify-center gap-1 h-8 rounded-lg px-2 @max-[440px]/bar:px-1 text-xs font-medium transition-colors',
                             maskOn
-                                ? 'bg-white/20 text-white ring-1 ring-white/30'
+                                ? 'bg-primary/15 text-primary hover:bg-primary/20'
                                 : cn('text-white/80', DARK_BAR_BUTTON_HOVER)
                         )}
                     >
                         <SquareDashedBottom className="w-3.5 h-3.5" />
-                        <span className="font-sans hidden lg:inline">{t('hardsubMask.label')}</span>
+                        <span className="font-sans hidden @min-[780px]/bar:inline">{t('hardsubMask.label')}</span>
                     </button>
                 </TooltipTrigger>
                 <TooltipContent side="top" align="end">

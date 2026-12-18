@@ -1,0 +1,83 @@
+.download-desk {
+    --history-width: clamp(232px, 22vw, 320px);
+    display: grid;
+    grid-template-columns: var(--history-width) minmax(0, 1fr);
+    grid-template-rows: 100%;
+    height: 100%;
+    color: hsl(var(--foreground));
+    background: hsl(var(--background));
+}
+
+.download-desk[data-collapsed="true"] { grid-template-columns: 0 minmax(0, 1fr); }
+
+.download-history {
+    overflow: hidden;
+    background: #f8f8f7;
+}
+
+.dark .download-history { background: #191919; }
+
+.download-history > aside {
+    display: flex;
+    flex-direction: column;
+    width: var(--history-width);
+    height: 100%;
+}
+
+.download-desk .download-new {
+    background: #191919;
+    color: white;
+    font-weight: 600;
+}
+.download-new svg { color: hsl(var(--primary)); }
+.download-desk .download-new:hover { background: #333; }
+.dark .download-desk .download-new { background: #fafafa; color: #191919; }
+.dark .download-new svg { color: inherit; }
+.dark .download-desk .download-new:hover { background: #e6e6e6; }
+
+.download-record {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-bottom: 2px;
+    font: var(--ui-body);
+    border-radius: 12px;
+}
+
+.download-record:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.download-record[data-selected="true"] {
+    background: #ffe48a;
+    color: #241c08;
+    --muted-foreground: 40 42% 25%;
+}
+
+.download-delete {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 6px;
+    width: 30px;
+    height: 30px;
+    opacity: 0;
+    pointer-events: none;
+    color: hsl(var(--muted-foreground));
+    border-radius: 8px;
+}
+.download-record:is(:hover, :has(:focus-visible)) .download-time { opacity: 0; }
+.download-record:is(:hover, :has(:focus-visible)) .download-delete { opacity: 1; pointer-events: auto; }
+.download-delete:hover { color: hsl(var(--destructive)); background: hsl(var(--destructive) / 10%); }
+
+.download-entry {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 20px;
+    border-radius: 20px;
+    border: 1px solid hsl(var(--border));
+    box-shadow: 0 3px 8px rgb(0 0 0 / 3%), 0 12px 36px rgb(0 0 0 / 5%);
+}
+.download-entry:focus-within { border-color: hsl(var(--primary)); box-shadow: 0 0 0 3px hsl(var(--primary) / 18%); }
+@media (prefers-reduced-motion: no-preference) {
+    .download-desk { transition: grid-template-columns 220ms cubic-bezier(.2,.75,.25,1); }
+    .download-entry { transition: border-color 150ms, box-shadow 150ms; }
+}

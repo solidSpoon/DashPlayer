@@ -105,6 +105,7 @@ export default function SubtitleList({
                 itemRefs.current[idx] = r;
               }}
               role="button"
+              aria-current={isActive}
               tabIndex={0}
               onClick={() => onPickLine?.(idx)}
               onKeyDown={(e) => {
@@ -114,19 +115,18 @@ export default function SubtitleList({
                 }
               }}
               className={cn(
-                'rounded-xl px-3.5 cursor-pointer transition-colors',
+                'studio-line rounded-xl px-3 cursor-pointer transition-colors hover:bg-muted/50',
                 isTarget ? 'py-2.5' : 'py-2',
-                isActive ? 'bg-primary/[0.07]' : 'hover:bg-muted/45'
               )}
             >
               <div
                 className={cn(
                   'leading-relaxed break-words whitespace-normal select-text',
                   isTarget
-                    ? 'text-base sm:text-[17px] font-semibold text-foreground'
+                    ? 'text-[17px] font-medium text-foreground'
                     : isActive
-                      ? 'text-sm font-normal text-foreground'
-                      : 'text-sm font-normal text-muted-foreground/75 hover:text-foreground'
+                      ? 'text-[15px] font-normal text-foreground'
+                      : 'text-[15px] font-normal text-foreground/70 hover:text-foreground'
                 )}
               >
                 {renderInteractiveLine
@@ -141,8 +141,8 @@ export default function SubtitleList({
                     isTarget
                       ? 'text-sm text-muted-foreground'
                       : isActive
-                        ? 'text-xs text-muted-foreground/90'
-                        : 'text-xs text-muted-foreground/50'
+                        ? 'text-[13px] text-foreground/75'
+                        : 'text-[13px] text-muted-foreground'
                   )}
                 >
                   {line.contentZh}

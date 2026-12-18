@@ -29,6 +29,7 @@ const GithubIcon = ({ className }: { className?: string }) => (
     </svg>
 );
 
+/** 展示当前版本、更新结果和项目资源入口。 */
 const AboutSetting = () => {
     const { t } = useI18nTranslation('settings');
     const theme = useSetting((s) => s.values.get('appearance.theme'));
@@ -83,38 +84,37 @@ const AboutSetting = () => {
             description={t('about.slogan', {
                 defaultValue: '专为语言学习与长视频精听打造的智能双语播放器',
             })}
-            contentClassName="space-y-6 max-w-3xl"
         >
             {/* 核心卡片：应用信息与版本状态 */}
-            <div className="rounded-xl border border-border/70 bg-card/50 shadow-xs overflow-hidden">
+            <section className="space-y-5">
                 {/* 顶部主信息栏 */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5">
-                    <div className="flex items-center gap-3.5">
+                <div className="settings-version">
+                    <div className="flex flex-[1_1_320px] items-center gap-4">
                         <img
                             src={theme === 'dark' ? logoDark : logoLight}
                             alt="DashPlayer Logo"
-                            className="w-12 h-12 object-contain select-none shrink-0"
+                            className="size-16 object-contain select-none shrink-0"
                             draggable={false}
                         />
                         <div>
                             <div className="flex items-center gap-2">
-                                <h2 className="text-base font-bold tracking-tight text-foreground font-serif">
+                                <h2 className="text-foreground">
                                     DashPlayer
                                 </h2>
                                 {currentVersion && (
-                                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-mono font-medium text-foreground/80 border border-border">
+                                    <span className="text-xs font-mono text-muted-foreground">
                                         v{currentVersion}
                                     </span>
                                 )}
                             </div>
-                            <p className="text-xs text-muted-foreground mt-0.5">
+                            <p className="settings-caption">
                                 {t('about.description')}
                             </p>
                         </div>
                     </div>
 
                     {/* 右侧主操作区 */}
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button
                             onClick={() => recheckUpdate()}
                             disabled={isCheckingUpdate}
@@ -140,12 +140,12 @@ const AboutSetting = () => {
 
                 {/* 状态展开区域 */}
                 {checking && !updateResult ? (
-                    <div className="flex items-center gap-2 px-4 py-2.5 border-t border-border/50 bg-muted/20 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
                         <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                         <span>{t('about.update.checking')}</span>
                     </div>
                 ) : hasError ? (
-                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-border/50 bg-destructive/5 text-xs text-destructive">
+                    <div className="flex items-center justify-between gap-3 rounded-xl px-4 py-3 bg-destructive/5 text-xs text-destructive">
                         <span>{errorText}</span>
                         <Button
                             onClick={() => recheckUpdate()}
@@ -157,7 +157,7 @@ const AboutSetting = () => {
                         </Button>
                     </div>
                 ) : hasNewRelease ? (
-                    <div className="border-t border-border/50 bg-muted/10 p-4 space-y-2.5">
+                    <div className="rounded-xl bg-muted/45 p-4 space-y-3">
                         {/* 极简版本提示与下载链接 */}
                         <div className="flex items-center justify-between gap-3">
                             <div className="flex items-center gap-2 text-xs">
@@ -181,7 +181,7 @@ const AboutSetting = () => {
                         </div>
 
                         {/* 更新日志正文：仅针对日志内部标题与列表做紧凑覆盖 */}
-                        <div className="rounded-md border border-border/70 bg-background/80 p-3 max-h-48 overflow-y-auto scrollbar-thin text-muted-foreground [&_.prose]:max-w-none [&_.prose]:text-xs [&_.prose_*]:my-0.5 [&_.prose_h1]:text-xs [&_.prose_h1]:font-semibold [&_.prose_h1]:text-foreground [&_.prose_h2]:text-xs [&_.prose_h2]:font-semibold [&_.prose_h2]:text-foreground [&_.prose_h3]:text-xs [&_.prose_h3]:font-semibold [&_.prose_h3]:text-foreground [&_.prose_p]:text-xs [&_.prose_p]:leading-relaxed [&_.prose_ul]:text-xs [&_.prose_ul]:my-1 [&_.prose_ul]:pl-4 [&_.prose_li]:my-0.5 [&_.prose_strong]:text-foreground">
+                        <div className="max-h-64 overflow-y-auto scrollbar-thin text-muted-foreground [&_.prose]:max-w-none [&_.prose]:text-xs [&_.prose_*]:my-0.5 [&_.prose_h1]:text-xs [&_.prose_h1]:font-semibold [&_.prose_h1]:text-foreground [&_.prose_h2]:text-xs [&_.prose_h2]:font-semibold [&_.prose_h2]:text-foreground [&_.prose_h3]:text-xs [&_.prose_h3]:font-semibold [&_.prose_h3]:text-foreground [&_.prose_p]:text-xs [&_.prose_p]:leading-relaxed [&_.prose_ul]:text-xs [&_.prose_ul]:my-1 [&_.prose_ul]:pl-4 [&_.prose_li]:my-0.5 [&_.prose_strong]:text-foreground">
                             <Md>
                                 {(updateResult?.releases ?? []).map((release) => (
                                     codeBlock`
@@ -192,12 +192,12 @@ const AboutSetting = () => {
                         </div>
                     </div>
                 ) : (
-                    <div className="flex items-center gap-2 px-4 py-2 border-t border-border/50 bg-muted/10 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>{t('about.update.upToDateTitle', { defaultValue: '当前已是最新版本' })}</span>
                     </div>
                 )}
-            </div>
+            </section>
 
             {/* 相关资源与开源卡片 */}
             <SettingCard
@@ -214,7 +214,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://solidspoon.xyz/DashPlayer/home.html')}
-                        className="gap-1.5 h-8 text-xs text-muted-foreground hover:text-foreground"
                     >
                         {t('common.viewDocs', { defaultValue: '查看文档' })}
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -230,7 +229,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://github.com/solidSpoon/DashPlayer')}
-                        className="gap-1.5 h-8 text-xs text-muted-foreground hover:text-foreground"
                     >
                         GitHub
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -245,7 +243,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://github.com/solidSpoon/DashPlayer/blob/main/LICENSE')}
-                        className="gap-1.5 h-8 text-xs text-muted-foreground hover:text-foreground"
                     >
                         GNU AGPLv3
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -253,7 +250,7 @@ const AboutSetting = () => {
                 </SettingRow>
             </SettingCard>
 
-            <div className="pt-2 pb-6 text-center text-[11px] text-muted-foreground/60">
+            <div className="pt-10 text-center ui-meta text-muted-foreground/60">
                 {t('about.footer', { defaultValue: '由 solidSpoon 用心打造' })} · GNU AGPLv3
             </div>
         </SettingsPageShell>

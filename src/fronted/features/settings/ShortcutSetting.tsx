@@ -1,6 +1,5 @@
 import * as React from 'react';
-import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
-import { SettingCard, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
+import { SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import { Button } from '@/fronted/components/ui/button';
 import { useRecordHotkeys } from 'react-hotkeys-hook';
 import {
@@ -13,37 +12,30 @@ import {
     DialogTrigger,
 } from '@/fronted/components/ui/dialog';
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableRow,
-} from '@/fronted/components/ui/table';
-import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-} from '@/fronted/components/ui/tooltip';
-import {
     Pencil,
     Plus,
     RotateCcw,
     Search,
     X,
-    PlayCircle,
-    Subtitles,
-    Clock,
-    Sparkles,
-    Radio,
+    Keyboard,
 } from 'lucide-react';
 import { SettingKeyObj } from '@/common/types/store_schema';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, Controller, useWatch } from 'react-hook-form';
 import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/settings/settingsApi';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { Input } from '@/fronted/components/ui/input';
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import useSWR from 'swr';
 import type { ShortcutSettingDetailVO, ShortcutSettingSaveVO } from '@/common/types/vo/shortcut-setting-vo';
+
+import './ShortcutSetting.css';
+
+/** 快捷键表单使用接口定义的全部操作。 */
+type ShortcutFormValues = ShortcutSettingSaveVO;
+/** 可单独编辑的操作名。 */
+type ShortcutKey = keyof ShortcutFormValues;
+/** 默认绑定在设置仓库中的完整键名。 */
+type ShortcutStoreKey = `shortcut.${ShortcutKey}`;
 
 /**
  * 格式化单个按键为标准符号或名称。
@@ -88,49 +80,13 @@ const formatKeySymbol = (key: string): string => {
         case 'arrowright':
         case 'right':
             return '→';
+        case 'slash':
+            return '/';
         case 'tab':
             return '⇥';
         default:
             return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
     }
-};
-
-/**
- * 现代拟物键帽组件
- */
-const KeyCap = ({ label, className = '' }: { label: string; className?: string }) => (
-    <kbd
-        className={`inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 text-xs font-mono font-medium rounded-md border border-border/80 bg-gradient-to-b from-background to-muted/80 text-foreground shadow-[0_1.5px_0_rgba(0,0,0,0.15),0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-[0_1.5px_0_rgba(255,255,255,0.1)] select-none ${className}`}
-    >
-        {formatKeySymbol(label)}
-    </kbd>
-);
-
-/**
- * 快捷键组合展示组件
- */
-const KeyBadge = ({ keys }: { keys: string }) => {
-    if (!keys || keys.trim() === '') {
-        return <span className="text-muted-foreground/60 text-xs italic">—</span>;
-    }
-    const list = keys.split(',').map((k) => k.trim()).filter(Boolean);
-    return (
-        <div className="flex flex-wrap gap-2 items-center">
-            {list.map((shortcut) => (
-                <div
-                    key={shortcut}
-                    className="inline-flex items-center gap-1 bg-muted/40 hover:bg-muted/70 px-1.5 py-1 rounded-md border border-border/50 transition-colors"
-                >
-                    {shortcut.split('+').map((k, idx) => (
-                        <React.Fragment key={idx}>
-                            {idx > 0 && <span className="text-[10px] text-muted-foreground/60 font-semibold">+</span>}
-                            <KeyCap label={k} />
-                        </React.Fragment>
-                    ))}
-                </div>
-            ))}
-        </div>
-    );
 };
 
 /**
@@ -153,81 +109,59 @@ const stringifyShortcutList = (shortcuts: string[]): string => shortcuts.join(',
  */
 const toShortcutStoreKey = (key: ShortcutKey): ShortcutStoreKey => `shortcut.${key}`;
 
-/**
- * 录制快捷键弹窗：提供一键录制、按键实体展示与多快捷键管理。
- */
+/** 每个组合内的按键用加号连接，多个可选组合以文字分隔。 */
+function KeyBadge({ keys }: { keys: string }) {
+    const { t } = useI18nTranslation('settings');
+    const list = parseShortcutList(keys);
+    if (!list.length) {
+        return <span className="text-xs text-muted-foreground">{t('shortcut.unbound')}</span>;
+    }
+    return (
+        <span className="shortcut-keys">
+            {list.map((shortcut, index) => (
+                <span className="inline-flex flex-wrap items-center gap-1" key={shortcut}>
+                    {index > 0 && <span className="mx-1 text-xs text-muted-foreground">{t('shortcut.or')}</span>}
+                    {shortcut.split('+').map((key, i) => (
+                        <React.Fragment key={i}>
+                            {i > 0 && <span className="text-xs text-muted-foreground">+</span>}
+                            <kbd>{formatKeySymbol(key)}</kbd>
+                        </React.Fragment>
+                    ))}
+                </span>
+            ))}
+        </span>
+    );
+}
+
+/** 录制弹窗在本地维护草稿，只有确认保存才替换当前操作的绑定。 */
 const RecordDialog = ({
-    title,
-    value,
-    defaultValue,
-    onChange,
-    triggerRef,
-    dialogTitle,
-    dialogDescription,
-    saveChangesLabel,
-    currentShortcutsLabel,
-    emptyShortcutsLabel,
-    addRecordedLabel,
-    removeShortcutLabel,
-    resetDefaultLabel,
-    listeningPrompt,
-    clearAllLabel,
+    title, description, value, defaultValue, onChange,
 }: {
     title: string;
+    description: string;
     value: string;
     defaultValue: string;
     onChange: (value: string) => void;
-    triggerRef: React.RefObject<HTMLButtonElement>;
-    dialogTitle: string;
-    dialogDescription: string;
-    saveChangesLabel: string;
-    currentShortcutsLabel: string;
-    emptyShortcutsLabel: string;
-    addRecordedLabel: string;
-    removeShortcutLabel: string;
-    resetDefaultLabel: string;
-    listeningPrompt: string;
-    clearAllLabel: string;
 }) => {
     const { t } = useI18nTranslation('settings');
-    const [keys, { start, stop }] = useRecordHotkeys();
+    const [keys, { start, stop, isRecording }] = useRecordHotkeys();
     const [open, setOpen] = React.useState(false);
-    // 初值就取当前字段值：即使弹窗将来改成默认打开，草稿也是对的
-    const [shortcuts, setShortcuts] = React.useState<string[]>(() => parseShortcutList(value));
-    const [isListening, setIsListening] = React.useState(false);
+    const [shortcuts, setShortcuts] = React.useState<string[]>([]);
     const recordContainerRef = React.useRef<HTMLDivElement>(null);
 
     const recordedShortcut = React.useMemo(() => {
         return Array.from(keys).join('+').trim().replaceAll(' ', '');
     }, [keys]);
 
-    /**
-     * 将录制到的快捷键追加到草稿列表，自动去重，并重置当前录制状态以准备下一次录制。
-     */
-    const appendRecordedShortcut = React.useCallback(() => {
-        if (!recordedShortcut) {
-            return;
-        }
-        setShortcuts((previous) => Array.from(new Set([...previous, recordedShortcut])));
-        // 重新启动录制监听，清除上一轮按键
-        stop();
-        setTimeout(() => {
-            start();
-            recordContainerRef.current?.focus();
-        }, 30);
-    }, [recordedShortcut, start, stop]);
+    /** 重新聚焦录制区，由聚焦事件清空上一轮按键。 */
+    const rerecord = () => recordContainerRef.current?.focus();
 
-    /**
-     * 清除当前录制状态，重新开始录制。
-     */
-    const handleRerecord = React.useCallback((e?: React.MouseEvent) => {
-        e?.stopPropagation();
-        stop();
-        setTimeout(() => {
-            start();
-            recordContainerRef.current?.focus();
-        }, 30);
-    }, [start, stop]);
+    /** 将组合键加入草稿，重复录入同一组合只保留一份。 */
+    const appendRecordedShortcut = () => {
+        if (!recordedShortcut) return;
+        setShortcuts(previous => Array.from(new Set([...previous, recordedShortcut])));
+        rerecord();
+    };
 
     /**
      * 从草稿列表移除指定快捷键。
@@ -240,9 +174,10 @@ const RecordDialog = ({
      * 保存弹窗内草稿并回写到表单字段。
      */
     const submitChanges = React.useCallback(() => {
+        stop();
         onChange(stringifyShortcutList(shortcuts));
         setOpen(false);
-    }, [onChange, shortcuts]);
+    }, [onChange, shortcuts, stop]);
 
     /**
      * 重置为默认值。
@@ -258,198 +193,107 @@ const RecordDialog = ({
         setShortcuts([]);
     }, []);
 
-    // 打开时用当前字段值重置草稿（并进入“正在听”态）。
-    // 用「上一次的 open」在渲染期比较来重置，而不是在 effect 里同步 setState：
-    // 同样的语义，但少一轮级联渲染（React 官方对这种“随 prop 变化调整 state”
-    // 给的就是这个写法）。value 变化不参与比较：保存后弹窗已经关掉，
-    // 重新打开自然会重置，没必要在打开期间覆盖用户正在编的草稿。
-    const [lastOpen, setLastOpen] = React.useState(open);
-    if (open !== lastOpen) {
-        setLastOpen(open);
-        if (open) {
-            setShortcuts(parseShortcutList(value));
-            setIsListening(true);
-        } else {
-            setIsListening(false);
-        }
-    }
+    // 退出设置页时也要释放快捷键监听。
+    React.useEffect(() => stop, [stop]);
 
-    // 打开时开启录制监听并聚焦收录区，关闭时停掉监听（外部副作用都收在这里）
-    React.useEffect(() => {
-        if (!open) {
-            stop();
-            return;
-        }
-        start();
-        const focusTimer = window.setTimeout(() => {
-            recordContainerRef.current?.focus();
-        }, 50);
-        return () => window.clearTimeout(focusTimer);
-    }, [open, start, stop]);
+    /** 打开时读取最新绑定，关闭时停止监听，取消编辑不写回草稿。 */
+    const handleOpen = (next: boolean) => {
+        if (next) setShortcuts(parseShortcutList(value));
+        else stop();
+        setOpen(next);
+    };
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={handleOpen}>
             <DialogTrigger asChild>
-                <Button ref={triggerRef} className="hidden" aria-hidden="true" tabIndex={-1}>Open</Button>
+                <button type="button" className="shortcut-edit" title={t('shortcut.edit')}>
+                    <span className="min-w-0">
+                        <span className="block ui-body font-medium">{title}</span>
+                        <span className="mt-0.5 block ui-caption">{description}</span>
+                    </span>
+                    <KeyBadge keys={value} />
+                    <Pencil aria-hidden="true" className="shortcut-pencil size-3.5" />
+                </button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[480px]">
+            <DialogContent
+                className="sm:max-w-[490px]"
+                onOpenAutoFocus={event => {
+                    event.preventDefault();
+                    rerecord();
+                }}
+            >
                 <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        <span>{dialogTitle}</span>
-                        <span className="text-sm font-normal text-muted-foreground">({title})</span>
-                    </DialogTitle>
-                    <DialogDescription>{dialogDescription}</DialogDescription>
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription>{t('shortcut.dialogDescription')}</DialogDescription>
                 </DialogHeader>
-
-                <div className="space-y-4 py-2">
-                    {/* 录制捕获面板 */}
+                <div className="space-y-3">
                     <div
                         ref={recordContainerRef}
-                        // 这块是「聚焦即开始收音」的录制控件：标成 button 语义，
-                        // 屏幕阅读器才会把它读成可操作控件而不是普通容器
+                        data-keep-mouse-focus=""
                         role="button"
-                        aria-label={dialogTitle}
                         tabIndex={0}
-                        onFocus={() => {
-                            setIsListening(true);
-                            start();
-                        }}
-                        onBlur={() => {
-                            setIsListening(false);
-                            stop();
-                        }}
-                        className={`relative group rounded-xl border-2 p-5 flex flex-col items-center justify-center gap-3 transition-all cursor-pointer outline-none ${
-                            isListening
-                                ? 'border-primary/60 bg-primary/5 shadow-inner'
-                                : 'border-dashed border-border/80 hover:border-primary/40 bg-muted/20'
-                        }`}
+                        aria-label={t('shortcut.dialogTitle')}
+                        onFocus={start}
+                        onBlur={stop}
+                        className="shortcut-recorder"
                     >
-                        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                            {isListening ? (
-                                <span className="flex items-center gap-1.5 text-primary animate-pulse">
-                                    <Radio className="w-3.5 h-3.5" />
-                                    {listeningPrompt}
-                                </span>
-                            ) : (
-                                <span>{t('shortcut.clickToListen')}</span>
-                            )}
-                        </div>
-
-                        {/* 录制实时展示 */}
-                        <div className="min-h-[36px] flex items-center justify-center">
-                            {recordedShortcut ? (
-                                <div className="flex items-center gap-1.5 animate-in fade-in zoom-in-95 duration-100">
-                                    {recordedShortcut.split('+').map((k, idx) => (
-                                        <React.Fragment key={idx}>
-                                            {idx > 0 && <span className="text-xs text-muted-foreground font-semibold">+</span>}
-                                            <KeyCap label={k} className="h-8 min-w-[32px] px-2 text-sm shadow-md" />
-                                        </React.Fragment>
-                                    ))}
-                                </div>
-                            ) : (
-                                <span className="text-xs text-muted-foreground/60 italic select-none">
-                                    {t('shortcut.listeningPromptHint')}
-                                </span>
-                            )}
-                        </div>
-
-                        {recordedShortcut && (
-                            <div className="flex items-center gap-2 mt-1">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={handleRerecord}
-                                    className="h-7 text-xs gap-1"
-                                >
-                                    <RotateCcw className="w-3 h-3" />
-                                    {t('shortcut.rerecord')}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="default"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        appendRecordedShortcut();
-                                    }}
-                                    className="h-7 text-xs gap-1 shadow-sm"
-                                >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    {addRecordedLabel}
-                                </Button>
-                            </div>
+                        <span className="flex items-center gap-2 ui-control">
+                            <Keyboard className="size-4" />
+                            {isRecording ? t('shortcut.listeningPrompt') : t('shortcut.clickToListen')}
+                        </span>
+                        {recordedShortcut ? (
+                            <KeyBadge keys={recordedShortcut} />
+                        ) : (
+                            <span className="text-xs text-muted-foreground">{t('shortcut.listeningPromptHint')}</span>
                         )}
                     </div>
-
-                    {/* 当前绑定的快捷键列表 */}
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-foreground">{currentShortcutsLabel}</span>
-                            <div className="flex items-center gap-1">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-[11px] text-muted-foreground hover:text-foreground px-1.5"
-                                    onClick={clearAll}
-                                >
-                                    {clearAllLabel}
-                                </Button>
-                                <span className="text-border">|</span>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-[11px] text-muted-foreground hover:text-foreground px-1.5 gap-1"
-                                    onClick={resetToDefault}
-                                >
-                                    <RotateCcw className="w-3 h-3" />
-                                    {resetDefaultLabel}
-                                </Button>
-                            </div>
+                    {recordedShortcut && (
+                        <div className="flex justify-end gap-2">
+                            <Button type="button" size="sm" variant="ghost" onClick={rerecord}>
+                                <RotateCcw />{t('shortcut.rerecord')}
+                            </Button>
+                            <Button type="button" size="sm" variant="secondary" onClick={appendRecordedShortcut}>
+                                <Plus />{t('shortcut.dialogAddRecorded')}
+                            </Button>
                         </div>
-
-                        <div className="rounded-lg border border-border/70 bg-muted/20 p-3 min-h-[72px] flex flex-wrap gap-2 items-center content-start">
-                            {shortcuts.length === 0 ? (
-                                <div className="w-full text-center text-xs text-muted-foreground/60 py-2">
-                                    {emptyShortcutsLabel}
-                                </div>
-                            ) : (
-                                shortcuts.map((shortcut) => (
-                                    <div
-                                        key={shortcut}
-                                        className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-md border border-border/70 bg-background shadow-xs text-xs font-mono"
-                                    >
-                                        <div className="flex items-center gap-1">
-                                            {shortcut.split('+').map((k, idx) => (
-                                                <React.Fragment key={idx}>
-                                                    {idx > 0 && <span className="text-[10px] text-muted-foreground">+</span>}
-                                                    <span className="font-semibold text-foreground">{formatKeySymbol(k)}</span>
-                                                </React.Fragment>
-                                            ))}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="ml-1 rounded p-0.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                                            title={removeShortcutLabel}
-                                            onClick={() => removeShortcut(shortcut)}
-                                        >
-                                            <X className="h-3 w-3" />
-                                        </button>
-                                    </div>
-                                ))
-                            )}
+                    )}
+                </div>
+                <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="ui-body font-medium">{t('shortcut.dialogCurrentShortcuts')}</span>
+                        <div className="flex gap-1">
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={clearAll}>
+                                {t('shortcut.clearAll')}
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={resetToDefault}>
+                                <RotateCcw />{t('shortcut.dialogResetDefault')}
+                            </Button>
                         </div>
                     </div>
+                    <div className="flex min-h-9 items-center flex-wrap gap-3">
+                        {!shortcuts.length && <span className="text-xs text-muted-foreground">{t('shortcut.dialogNoShortcuts')}</span>}
+                        {shortcuts.map(shortcut => (
+                            <div key={shortcut} className="flex items-center gap-1 min-w-0">
+                                <KeyBadge keys={shortcut} />
+                                <button
+                                    type="button"
+                                    className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-red-600"
+                                    title={t('shortcut.dialogRemoveShortcut')}
+                                    aria-label={`${t('shortcut.dialogRemoveShortcut')} ${shortcut}`}
+                                    onClick={() => removeShortcut(shortcut)}
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
                 </div>
-
-                <DialogFooter className="gap-2 sm:gap-0">
-                    <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => handleOpen(false)}>
                         {t('shortcut.cancel')}
                     </Button>
                     <Button type="button" onClick={submitChanges}>
-                        {saveChangesLabel}
+                        {t('shortcut.saveChanges')}
                     </Button>
                 </DialogFooter>
             </DialogContent>
@@ -457,17 +301,17 @@ const RecordDialog = ({
     );
 };
 
+/** 可按名称或说明检索的操作。 */
 interface ShortcutItemConfig {
     key: ShortcutKey;
     title: string;
     description: string;
 }
 
+/** 保持各个快捷键分类的展示顺序。 */
 interface ShortcutGroupConfig {
     id: string;
     title: string;
-    description: string;
-    icon: React.ComponentType<{ className?: string }>;
     items: ShortcutItemConfig[];
 }
 
@@ -487,6 +331,7 @@ const ShortcutSetting = () => {
     const form = useForm<ShortcutFormValues>();
 
     const { control } = form;
+    const bindings = useWatch({ control });
     const { ready, status: autoSaveStatus, error: autoSaveError, initialize, flush } = useAutoSaveSettingsForm<ShortcutFormValues>({
         form,
         detailKey: 'settings/shortcuts/detail',
@@ -507,8 +352,6 @@ const ShortcutSetting = () => {
         {
             id: 'playback',
             title: t('shortcut.groups.playback'),
-            description: t('shortcut.groups.playbackDesc'),
-            icon: PlayCircle,
             items: [
                 { key: 'playPause', title: t('shortcut.items.playPause.title'), description: t('shortcut.items.playPause.description') },
                 { key: 'previousSentence', title: t('shortcut.items.previousSentence.title'), description: t('shortcut.items.previousSentence.description') },
@@ -523,8 +366,6 @@ const ShortcutSetting = () => {
         {
             id: 'subtitles',
             title: t('shortcut.groups.subtitles'),
-            description: t('shortcut.groups.subtitlesDesc'),
-            icon: Subtitles,
             items: [
                 { key: 'toggleEnglishDisplay', title: t('shortcut.items.toggleEnglishDisplay.title'), description: t('shortcut.items.toggleEnglishDisplay.description') },
                 { key: 'toggleChineseDisplay', title: t('shortcut.items.toggleChineseDisplay.title'), description: t('shortcut.items.toggleChineseDisplay.description') },
@@ -535,8 +376,6 @@ const ShortcutSetting = () => {
         {
             id: 'timing',
             title: t('shortcut.groups.timing'),
-            description: t('shortcut.groups.timingDesc'),
-            icon: Clock,
             items: [
                 { key: 'adjustBeginMinus', title: t('shortcut.items.adjustBeginMinus.title'), description: t('shortcut.items.adjustBeginMinus.description') },
                 { key: 'adjustBeginPlus', title: t('shortcut.items.adjustBeginPlus.title'), description: t('shortcut.items.adjustBeginPlus.description') },
@@ -548,8 +387,6 @@ const ShortcutSetting = () => {
         {
             id: 'tools',
             title: t('shortcut.groups.tools'),
-            description: t('shortcut.groups.toolsDesc'),
-            icon: Sparkles,
             items: [
                 { key: 'aiChat', title: t('shortcut.items.aiChat.title'), description: t('shortcut.items.aiChat.description') },
                 { key: 'addClip', title: t('shortcut.items.addClip.title'), description: t('shortcut.items.addClip.description') },
@@ -567,19 +404,22 @@ const ShortcutSetting = () => {
             return groups;
         }
 
+        const keyQuery = query.replaceAll(' ', '');
         return groups
             .map((group) => ({
                 ...group,
                 items: group.items.filter((item) => {
                     const titleMatch = item.title.toLowerCase().includes(query);
                     const descMatch = item.description.toLowerCase().includes(query);
-                    const keyValue = form.getValues(item.key) ?? '';
-                    const keyMatch = keyValue.toLowerCase().includes(query);
+                    const keyValue = bindings[item.key];
+                    const keyMatch = keyValue && (keyValue.toLowerCase().includes(keyQuery)
+                        || parseShortcutList(keyValue).some(combo => combo.split('+').map(formatKeySymbol)
+                            .join('+').toLowerCase().includes(keyQuery)));
                     return titleMatch || descMatch || keyMatch;
                 }),
             }))
             .filter((group) => group.items.length > 0);
-    }, [groups, searchQuery, form]);
+    }, [groups, searchQuery, bindings]);
 
     if (!ready) {
         return (
@@ -598,211 +438,76 @@ const ShortcutSetting = () => {
                 flush().catch(() => null);
             }}
         >
-            <SettingsPageShell
-                title={t('shortcut.title')}
-                description={t('shortcut.description')}
-                contentClassName="space-y-6"
-            >
-                {autoSaveStatus === 'error' && autoSaveError && (
-                    <div
-                        role="alert"
-                        className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-                    >
-                        {autoSaveError}
-                    </div>
-                )}
-
-                {/* 搜索过滤条 */}
-                <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <div className="shortcut-settings">
+                <h1 className="sr-only">{t('shortcut.title')}</h1>
+                <div className="relative mx-2 mb-5">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                     <Input
+                        aria-label={t('shortcut.searchPlaceholder')}
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={event => setSearchQuery(event.target.value)}
                         placeholder={t('shortcut.searchPlaceholder')}
-                        className="pl-9 bg-background/80 pr-8"
+                        className="pl-10 pr-9"
                     />
                     {searchQuery && (
                         <button
                             type="button"
+                            aria-label={t('shortcut.clearSearch')}
                             onClick={() => setSearchQuery('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground"
                         >
-                            <X className="w-4 h-4" />
+                            <X className="size-4" />
                         </button>
                     )}
                 </div>
-
-                {filteredGroups.length === 0 ? (
-                    <div className="text-center py-12 text-muted-foreground text-sm">
-                        {t('shortcut.noMatches')}
-                    </div>
-                ) : (
-                    <TooltipProvider delayDuration={200}>
-                        {filteredGroups.map((group) => (
-                            <SettingCard
-                                key={group.id}
-                                title={group.title}
-                                description={group.description}
-                                icon={group.icon}
-                            >
-                                <div className="divide-y divide-border/60">
-                                    <Table>
-                                        <TableBody>
-                                            {group.items.map((item) => (
-                                                <Controller
-                                                    key={item.key}
-                                                    name={item.key}
-                                                    control={control}
-                                                    render={({ field }) => (
-                                                        <ShortcutRow
-                                                            title={item.title}
-                                                            description={item.description}
-                                                            value={field.value ?? ''}
-                                                            defaultValue={SettingKeyObj[toShortcutStoreKey(item.key)]}
-                                                            onChange={field.onChange}
-                                                            editLabel={t('shortcut.edit')}
-                                                            resetDefaultLabel={t('shortcut.resetDefault')}
-                                                            dialogTitle={t('shortcut.dialogTitle')}
-                                                            dialogDescription={t('shortcut.dialogDescription')}
-                                                            saveChangesLabel={t('shortcut.saveChanges')}
-                                                            currentShortcutsLabel={t('shortcut.dialogCurrentShortcuts')}
-                                                            emptyShortcutsLabel={t('shortcut.dialogNoShortcuts')}
-                                                            addRecordedLabel={t('shortcut.dialogAddRecorded')}
-                                                            removeShortcutLabel={t('shortcut.dialogRemoveShortcut')}
-                                                            dialogResetDefaultLabel={t('shortcut.dialogResetDefault')}
-                                                            listeningPrompt={t('shortcut.listeningPrompt')}
-                                                            clearAllLabel={t('shortcut.clearAll')}
-                                                        />
-                                                    )}
-                                                />
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </div>
-                            </SettingCard>
-                        ))}
-                    </TooltipProvider>
+                {autoSaveStatus === 'error' && autoSaveError && (
+                    <div role="alert" className="p-3 text-sm text-red-700 dark:text-red-400">{autoSaveError}</div>
                 )}
-            </SettingsPageShell>
+                <div className="scrollbar-thin shortcut-list min-h-0 flex-1 overflow-y-auto pb-8">
+                    {!filteredGroups.length && (
+                        <p className="py-12 text-center text-muted-foreground text-sm">{t('shortcut.noMatches')}</p>
+                    )}
+                    {filteredGroups.map(group => (
+                        <section key={group.id} className="shortcut-section" aria-labelledby={group.id}>
+                            <h2 id={group.id}>{group.title}</h2>
+                            {group.items.map(item => (
+                                <Controller
+                                    key={item.key}
+                                    name={item.key}
+                                    control={control}
+                                    render={({ field }) => {
+                                        const defaultValue = SettingKeyObj[toShortcutStoreKey(item.key)];
+                                        return (
+                                            <div className="shortcut-row">
+                                                <RecordDialog
+                                                    title={item.title}
+                                                    description={item.description}
+                                                    value={field.value}
+                                                    defaultValue={defaultValue}
+                                                    onChange={field.onChange}
+                                                />
+                                                {field.value !== defaultValue && (
+                                                    <button
+                                                        type="button"
+                                                        className="shortcut-reset"
+                                                        title={t('shortcut.resetDefault')}
+                                                        aria-label={`${t('shortcut.resetDefault')} · ${item.title}`}
+                                                        onClick={() => field.onChange(defaultValue)}
+                                                    >
+                                                        <RotateCcw className="size-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    }}
+                                />
+                            ))}
+                        </section>
+                    ))}
+                </div>
+            </div>
         </form>
     );
 };
 
-/**
- * 单行快捷键配置项：提供编辑弹窗入口与恢复默认值操作。
- */
-const ShortcutRow = ({
-    title,
-    description,
-    value,
-    defaultValue,
-    onChange,
-    editLabel,
-    resetDefaultLabel,
-    dialogTitle,
-    dialogDescription,
-    saveChangesLabel,
-    currentShortcutsLabel,
-    emptyShortcutsLabel,
-    addRecordedLabel,
-    removeShortcutLabel,
-    dialogResetDefaultLabel,
-    listeningPrompt,
-    clearAllLabel,
-}: {
-    title: string;
-    description: string;
-    value: string;
-    defaultValue: string;
-    onChange: (value: string) => void;
-    editLabel: string;
-    resetDefaultLabel: string;
-    dialogTitle: string;
-    dialogDescription: string;
-    saveChangesLabel: string;
-    currentShortcutsLabel: string;
-    emptyShortcutsLabel: string;
-    addRecordedLabel: string;
-    removeShortcutLabel: string;
-    dialogResetDefaultLabel: string;
-    listeningPrompt: string;
-    clearAllLabel: string;
-}) => {
-    const triggerRef = React.useRef<HTMLButtonElement>(null!);
-    const isDefault = value === defaultValue;
-
-    return (
-        <TableRow className="group/row hover:bg-muted/40 transition-colors">
-            <TableCell className="py-2.5 w-[46%]">
-                <div className="space-y-0.5">
-                    <div className="text-sm font-medium text-foreground">{title}</div>
-                    <div className="text-xs text-muted-foreground leading-relaxed">{description}</div>
-                </div>
-            </TableCell>
-            <TableCell className="py-2.5">
-                <KeyBadge keys={value} />
-            </TableCell>
-            <TableCell className="py-2.5 w-24 text-right">
-                <div className="flex items-center justify-end gap-1">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                onClick={() => triggerRef.current?.click()}
-                            >
-                                <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top"><p>{editLabel}</p></TooltipContent>
-                    </Tooltip>
-
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className={`h-7 w-7 transition-opacity ${
-                                    isDefault
-                                        ? 'text-muted-foreground/30 hover:text-muted-foreground/60 cursor-default'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                                disabled={isDefault}
-                                onClick={() => onChange(defaultValue)}
-                            >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top"><p>{resetDefaultLabel}</p></TooltipContent>
-                    </Tooltip>
-                </div>
-                <RecordDialog
-                    title={title}
-                    value={value}
-                    defaultValue={defaultValue}
-                    onChange={onChange}
-                    triggerRef={triggerRef}
-                    dialogTitle={dialogTitle}
-                    dialogDescription={dialogDescription}
-                    saveChangesLabel={saveChangesLabel}
-                    currentShortcutsLabel={currentShortcutsLabel}
-                    emptyShortcutsLabel={emptyShortcutsLabel}
-                    addRecordedLabel={addRecordedLabel}
-                    removeShortcutLabel={removeShortcutLabel}
-                    resetDefaultLabel={dialogResetDefaultLabel}
-                    listeningPrompt={listeningPrompt}
-                    clearAllLabel={clearAllLabel}
-                />
-            </TableCell>
-        </TableRow>
-    );
-};
-
 export default ShortcutSetting;
-type ShortcutKey = keyof ShortcutSettingSaveVO;
-type ShortcutStoreKey = `shortcut.${ShortcutKey}`;
-
-type ShortcutFormValues = ShortcutSettingSaveVO;

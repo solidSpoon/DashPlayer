@@ -1,3 +1,4 @@
+import { FileMenuItems, historyActions } from './FileMenu';
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
 import React from 'react';
@@ -9,7 +10,6 @@ import { Progress } from '@/fronted/components/ui/progress';
 import {
     ContextMenu,
     ContextMenuContent,
-    ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
 import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
@@ -21,13 +21,18 @@ import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 import i18n from '@/fronted/i18n';
 
+/** 较早的观看记录使用紧凑行展示，保留预览和管理操作。 */
 const ProjectListItem = ({ video, onSelected }: {
     video: WatchHistoryVO,
-    className?: string,
     onSelected: () => void;
 }) => {
-    // 判断是否为 MP3 文件
+    const title = video.isFolder ? video.fileName : PathUtil.parse(video.fileName).name;
     const isAudio = MediaUtil.isAudio(video.fileName);
+    const position = !video.isFolder && video.current_position > 0
+        ? i18n.t(isAudio ? 'common:listenedTo' : 'common:watchedTo', {
+            time: TimeUtil.secondToTimeStrCompact(video.current_position),
+        })
+        : '';
     const showDuration = !video.isFolder && video.duration > 0;
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const inView = useInView(containerRef);
@@ -64,10 +69,10 @@ const ProjectListItem = ({ video, onSelected }: {
                     onMouseLeave={() => setHover(false)}
                     onClick={onSelected}
                     className={cn(
-                        'group flex items-center gap-4 py-3 px-2 rounded-2xl transition-all duration-150 cursor-pointer outline-none',
+                        'group relative flex items-center gap-4 py-2 -mx-2 px-2 rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-yellow-500',
                         (hover || contextMenu) ? 'bg-muted/60' : 'hover:bg-muted/30'
                     )}>
-                    <div className={cn('relative aspect-video w-36 sm:w-44 shrink-0 rounded-xl overflow-hidden bg-muted/60 border border-border/50 shadow-2xs')}>
+                    <div className={cn('relative aspect-video w-26 shrink-0 rounded-[10px] overflow-hidden bg-muted/60')}>
                         {isAudio ? (
                             <MusicCard fileName={video.fileName}/>
                         ) : (
@@ -78,7 +83,7 @@ const ProjectListItem = ({ video, onSelected }: {
                                 thumbnailTime={video.current_position}
                                 alt={video.fileName}
                                 className="absolute inset-0 h-full w-full"
-                                mediaClassName="transition-transform duration-200 group-hover:scale-105"
+                                mediaClassName="motion-safe:transition-transform duration-300 motion-safe:group-hover:scale-105"
                                 fallback={
                                     <div className="absolute inset-0 bg-muted/80 flex items-center justify-center text-muted-foreground/60">
                                         <Film className="w-6 h-6 stroke-1" />
@@ -88,29 +93,31 @@ const ProjectListItem = ({ video, onSelected }: {
                         )}
                         {(showDuration || video.isFolder) && (
                             <div
-                                className={cn('z-10 absolute bottom-2 right-2 text-white/95 bg-black/75 backdrop-blur-md rounded-md px-1.5 py-0.5 text-[11px] font-medium flex items-center gap-1 shadow-2xs')}>
+                                className={cn('z-10 absolute bottom-1.5 right-1.5 text-white/95 bg-black/60 rounded-md px-1.5 py-0.5 ui-meta font-medium flex items-center gap-1 shadow-2xs')}>
                                 {!video.isFolder ? TimeUtil.secondToTimeStrCompact(video?.duration) : <>
                                     <ListVideo className={'w-3.5 h-3.5'} /></>}
                             </div>
                         )}
                         {showDuration && (
                             <Progress
-                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
+                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-0.5 bg-black/30')}
                                 value={Math.floor((video?.current_position || 0) / (video?.duration || 1) * 100)}
                             />
                         )}
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                        <div className="text-sm font-medium text-foreground truncate group-hover:text-foreground/85 transition-colors" title={video.fileName}>
-                            {video.fileName}
-                        </div>
-                        <div className="text-xs text-muted-foreground/80 truncate">
-                            {TimeUtil.dateToRelativeTime(video?.updatedAt ?? new Date())}
+                        <div className="ui-body text-foreground truncate group-hover:text-foreground/85 transition-colors" title={video.fileName}>
+                            {title}
                         </div>
                     </div>
+                    <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground group-hover:invisible"
+                        title={TimeUtil.dateToRelativeTime(video.updatedAt)}>
+                        {position || TimeUtil.dateToRelativeTime(video.updatedAt)}
+                    </span>
                     {hover && (
                         <Button
-                            className="w-8 h-8 rounded-xl shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            className="absolute right-2 w-8 h-8 rounded-xl shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            aria-label={i18n.t('common:delete')}
                             size="icon"
                             variant="ghost"
                             onClick={async (e) => {
@@ -125,17 +132,7 @@ const ProjectListItem = ({ video, onSelected }: {
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
-                <ContextMenuItem
-                    onClick={async () => {
-                        await fileBrowserApi.openFolder(video.basePath);
-                    }}
-                >{i18n.t('common:showInExplorer')}</ContextMenuItem>
-                <ContextMenuItem
-                    onClick={async () => {
-                        await fileBrowserApi.deleteWatchHistoryGroup(video.id);
-                        await swrApiMutate('watch-history/list');
-                    }}
-                >{i18n.t('common:delete')}</ContextMenuItem>
+                <FileMenuItems actions={historyActions(video, false)} trigger="context" />
             </ContextMenuContent>
         </ContextMenu>
     );

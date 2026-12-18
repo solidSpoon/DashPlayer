@@ -1,12 +1,13 @@
 import React from 'react';
 import { codeBlock } from 'common-tags';
-import { Captions, Check, ChevronDown } from 'lucide-react';
+import { Captions, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import TooltippedButton from '@/fronted/components/shared/common/TooltippedButton';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -164,34 +165,25 @@ export default function TranscriptButton({ className }: TranscriptButtonProps) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-            {t('transcript.segmentationMenuTitle')}
-          </DropdownMenuLabel>
+          <DropdownMenuLabel>{t('transcript.segmentationMenuTitle')}</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {TRANSCRIPTION_SEGMENTATION_MODES.map((mode) => {
-            const isSelected = activeMode === mode;
-            return (
-              <DropdownMenuItem
+          <DropdownMenuRadioGroup value={activeMode ?? undefined}>
+            {TRANSCRIPTION_SEGMENTATION_MODES.map((mode) => (
+              <DropdownMenuRadioItem
                 key={mode}
-                onSelect={() => {
-                  void handleSelectMode(mode);
-                }}
-                className="items-start gap-2 py-2 cursor-pointer"
+                value={mode}
+                onSelect={() => void handleSelectMode(mode)}
+                className="py-2"
               >
-                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                  {isSelected && <Check className="h-3.5 w-3.5 text-primary" />}
-                </span>
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className={cn('text-xs font-medium', isSelected && 'text-primary')}>
-                    {t(`transcript.segmentationMode.${mode}.label`)}
-                  </span>
-                  <span className="text-[11px] leading-snug text-muted-foreground">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span>{t(`transcript.segmentationMode.${mode}.label`)}</span>
+                  <span className="text-xs font-normal leading-snug text-muted-foreground">
                     {t(`transcript.segmentationMode.${mode}.desc`)}
                   </span>
                 </div>
-              </DropdownMenuItem>
-            );
-          })}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

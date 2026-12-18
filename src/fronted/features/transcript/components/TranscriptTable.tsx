@@ -1,10 +1,9 @@
 import { Button } from '@/fronted/components/ui/button';
-import { cn } from '@/fronted/lib/utils';
 import TranscriptItem from './TranscriptItem';
 import React from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { type TranscriptTask, TranscriptTaskState } from '@/common/contracts/transcript/transcript-task';
-import { Layers, Loader2 } from 'lucide-react';
+import { Play, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 /** 转录任务列表属性。 */
@@ -68,14 +67,18 @@ const TranscriptTable = ({ tasks, onStart, onDelete, onClear }: TranscriptTableP
 
     if (tasks.length === 0) {
         return (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center rounded-2xl border border-dashed border-border/70 bg-card/40">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/60 text-muted-foreground border border-border/60 mb-3 shadow-2xs">
-                    <Layers className="h-7 w-7 stroke-1 text-muted-foreground/80" />
-                </div>
-                <h3 className="text-sm font-medium text-foreground mb-1">
+            <div className="flex-1 flex flex-col items-center justify-center px-4 pb-10 text-center">
+                <svg viewBox="0 0 104 70" className="w-24 mb-5 text-foreground" fill="none" aria-hidden="true">
+                    <g strokeLinecap="round" strokeWidth="5">
+                        <path stroke="currentColor" d="M4 23v4 M12 19v12 M20 13v24 M28 20v10 M36 9v32 M44 4v42 M52 16v18 M60 21v8" />
+                        <path stroke="hsl(var(--primary))" d="M68 14v22 M76 8v34 M84 15v20 M92 19v12 M100 23v4" />
+                        <path stroke="currentColor" opacity=".32" d="M20 57h18 M48 57h36 M30 67h30 M70 67h5" />
+                    </g>
+                </svg>
+                <h3 className="ui-section tracking-tight mb-1.5">
                     {t('subtitleWorkspace.table.empty')}
                 </h3>
-                <p className="text-xs text-muted-foreground max-w-sm leading-relaxed">
+                <p className="ui-caption max-w-xs text-balance">
                     {t('subtitleWorkspace.table.emptyDesc')}
                 </p>
             </div>
@@ -83,33 +86,30 @@ const TranscriptTable = ({ tasks, onStart, onDelete, onClear }: TranscriptTableP
     }
 
     return (
-        <div className={cn('flex-1 min-h-0 flex flex-col')}>
+        <div className="flex-1 min-h-0 flex flex-col">
             {/* 顶部队列工具栏：展示队列摘要与轻量级批量操作 */}
-            <div className="flex items-center justify-between pl-1 pr-3 pb-2.5 select-none shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-h-10 mb-3 px-2 select-none shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold text-foreground/80">
+                    <span className="ui-section tracking-tight">
                         {t('subtitleWorkspace.queueSectionTitle')}
                     </span>
-                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="ui-meta tabular-nums">
                         {t('subtitleWorkspace.queueSummary', { count: tasks.length })}
                     </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                     {pendingTasks.length > 0 && (
-                        <>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => void handleStartAll()}
-                                disabled={startingAll}
-                                className="h-7 px-2 text-xs font-medium text-foreground/80 hover:text-foreground hover:bg-muted/80 gap-1"
-                            >
-                                {startingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                <span>{t('subtitleWorkspace.actions.startAll')}</span>
-                            </Button>
-                            <span className="h-3 w-px bg-border/70 mx-0.5" />
-                        </>
+                        <Button
+                            type="button"
+                            variant="default"
+                            size="sm"
+                            onClick={() => void handleStartAll()}
+                            disabled={startingAll}
+                            className="h-8 rounded-lg px-3 text-xs font-medium gap-1.5"
+                        >
+                            {startingAll ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="fill-current" />}
+                            <span>{t('subtitleWorkspace.actions.startAll')}</span>
+                        </Button>
                     )}
                     <Button
                         type="button"
@@ -125,8 +125,8 @@ const TranscriptTable = ({ tasks, onStart, onDelete, onClear }: TranscriptTableP
                 </div>
             </div>
 
-            {/* 任务卡片流滚动区 */}
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-thin flex flex-col gap-2.5 pr-1">
+            {/* 任务按队列顺序展示 */}
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-thin flex flex-col gap-1 pr-1">
                 {tasks.map((task) => (
                     <TranscriptItem
                         key={task.file}

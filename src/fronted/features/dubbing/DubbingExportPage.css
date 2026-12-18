@@ -1,0 +1,58 @@
+.dubbing-library {
+    display: grid;
+    grid-template-columns: clamp(220px, 32%, 440px) minmax(0, 1fr);
+    grid-template-rows: 100%;
+    gap: clamp(16px, 2.4vw, 44px);
+    height: 100%;
+}
+
+.dubbing-videos, .dubbing-pane { container-type: inline-size; }
+.dubbing-cover { width: clamp(72px, 30cqw, 132px); }
+
+.dubbing-videos [aria-current="true"] .dubbing-cover {
+    outline: 2px solid hsl(var(--foreground) / 80%);
+    outline-offset: 2px;
+}
+
+.dubbing-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-areas: "video export" "video sentence" "video controls";
+    grid-template-rows: auto 1fr auto;
+    gap: 10px 20px;
+    flex: none;
+}
+.dubbing-video { grid-area: video; align-self: center; }
+.dubbing-export { grid-area: export; }
+.dubbing-sentence { grid-area: sentence; align-self: center; }
+.dubbing-controls { grid-area: controls; }
+.dubbing-line {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 10px;
+    border-radius: 12px;
+}
+.dubbing-line[aria-current="true"] { background: #fff8df; }
+.dark .dubbing-line[aria-current="true"] { background: #302918; }
+.dubbing-take { grid-column: 3; }
+
+@container (max-width: 590px) {
+    .dubbing-stage {
+        grid-template-areas: "video export" "video controls" "sentence sentence";
+        grid-template-columns: minmax(0, 1fr) minmax(160px, 40%);
+        gap: 8px 12px;
+    }
+    .dubbing-line { grid-template-columns: 28px minmax(0, 1fr); gap: 5px; padding: 8px; }
+    .dubbing-take { grid-column: 2; justify-content: space-between; }
+}
+
+@container (max-width: 400px) {
+    .dubbing-stage { grid-template-areas: "video export" "controls controls" "sentence sentence"; grid-template-rows: auto; }
+    .dubbing-take { grid-column: 1 / -1; }
+}
+
+@media (max-height: 690px) {
+    .dubbing-video { width: min(100%, 52vh); justify-self: center; }
+}

@@ -69,7 +69,6 @@ const MobileDrawer = ({ open, onClose }: MobileDrawerProps) => {
                     <div className="drawer-brand">
                         {/* 切换外观时重新挂载帧图，从头播放与打开侧栏相同的动画。 */}
                         <span key={theme} className="drawer-mark" aria-hidden />
-                        <div className="drawer-brand-title">DashPlayer</div>
                         <button type="button" className="drawer-close" aria-label={t('关闭菜单', 'Close menu')} onClick={onClose}>
                             <X size={23} strokeWidth={1.8} aria-hidden />
                         </button>

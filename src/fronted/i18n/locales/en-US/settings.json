@@ -1,5 +1,7 @@
 {
     "layoutTitle": "Settings",
+    "expandNavigation": "Expand settings navigation",
+    "collapseNavigation": "Collapse settings navigation",
     "common": {
         "viewDocs": "View docs",
         "docs": "Documentation",
@@ -33,30 +35,28 @@
     },
     "appearance": {
         "title": "Appearance",
-        "description": "Configure theme, UI text size, and language preference so DashPlayer fits your workflow.",
-        "cardTitle": "Interface & Display Preferences",
-        "cardDescription": "Customize your color theme, interface language, and subtitle font sizes.",
-        "themeTitle": "Color Theme",
-        "themeDescription": "Choose between dark and light appearance. Changes take effect immediately.",
+        "description": "Choose a theme, language and subtitle size.",
+        "themeTitle": "Theme",
+        "themeDescription": "Choose a light or dark look for the app.",
         "themeDark": "Dark",
         "themeLight": "Light",
-        "fontSizeTitle": "UI Text Size",
-        "fontSizeDescription": "Adjust interface text size to balance reading comfort and information density.",
-        "fontSizeLabel": "Font Size",
+        "fontSizeTitle": "Font size",
+        "fontSizeDescription": "Adjust subtitles in the player and sidebar.",
         "fontSizeSmall": "Small",
         "fontSizeMedium": "Medium",
         "fontSizeLarge": "Large",
-        "subtitlePreviewTitle": "Subtitle Size Preview",
-        "subtitlePreviewHint": "(Live preview of the selected font size in player)",
-        "subtitlePreviewMain": "Main Subtitle",
-        "subtitlePreviewSide": "Sidebar Subtitle",
+        "subtitlePreviewTitle": "Preview",
+        "subtitlePreviewMain": "Main subtitles",
+        "subtitlePreviewSide": "Sidebar subtitles",
         "subtitlePreviewSampleEn": "Every journey begins with a single bold step.",
         "subtitlePreviewSampleZh": "每一个伟大的旅程，都始于勇敢迈出的第一步。",
         "languageTitle": "Interface Language",
-        "languageDescription": "Follow your system language by default, or lock to Chinese/English for stable terminology.",
+        "languageDescription": "Use the system language or choose one for the app.",
         "languageSystem": "Follow System",
         "languageZhCN": "Simplified Chinese",
-        "languageEnUS": "English"
+        "languageEnUS": "English",
+        "interface": "Interface",
+        "subtitles": "Subtitles"
     },
     "proxy": {
         "title": "Network Proxy",
@@ -111,7 +111,8 @@
     "shortcut": {
         "title": "Shortcuts",
         "description": "Customize keyboard shortcuts for playback, subtitles, and tools. Supports multiple keybindings per action.",
-        "searchPlaceholder": "Search shortcuts or action names...",
+        "clearSearch": "Clear search",
+        "searchPlaceholder": "Search actions or key combinations",
         "groups": {
             "playback": "Playback & Control",
             "playbackDesc": "Control video playback, loop repetitions, and navigation.",
@@ -125,13 +126,15 @@
         "record": "Record Shortcut",
         "edit": "Edit Shortcut",
         "resetDefault": "Reset to Default",
+        "or": "or",
+        "unbound": "Unassigned",
         "dialogTitle": "Record Shortcut",
-        "dialogDescription": "Press key combinations directly on your keyboard, then click Save.",
-        "listeningPrompt": "Press keys on your keyboard...",
+        "dialogDescription": "Press a shortcut, choose Add, then save. You can add more than one shortcut for this action.",
+        "listeningPrompt": "Press a shortcut",
         "clickToListen": "Click to start recording keys",
         "dialogCurrentShortcuts": "Bound Shortcuts",
         "dialogNoShortcuts": "No shortcuts bound (record above to add)",
-        "dialogAddRecorded": "Add Recorded Key",
+        "dialogAddRecorded": "Add",
         "dialogRemoveShortcut": "Remove",
         "dialogResetDefault": "Reset to Default",
         "clearAll": "Clear All",
@@ -233,7 +236,7 @@
         },
         "rerecord": "Record again",
         "cancel": "Cancel",
-        "listeningPromptHint": "Waiting for a keypress... (you can press a new combination any time)"
+        "listeningPromptHint": "For example, Shift + L"
     },
     "about": {
         "title": "About & Updates",
@@ -296,7 +299,9 @@
         "resetConfirmCancel": "Cancel",
         "resetConfirmOk": "Reset now",
         "openLibraryFolder": "Open Library Folder",
-        "libraryPathTitle": "Storage Path (Library Path)",
+        "selectFolder": "Choose folder",
+        "syncTitle": "Sync clips",
+        "libraryPathTitle": "Library location",
         "libraryPathDescription": "Restart DashPlayer for storage path changes to take effect.",
         "switchCollection": "Saved Clips Folder",
         "saveSettingsFailed": "Failed to save settings: {{message}}",
@@ -320,13 +325,12 @@
             "tooltipDescription": "Rebuild Vocabulary Studio clip records from the word_video folder when data is missing or corrupted."
         },
         "wordClipsHint": "Vocabulary Studio clips are stored under word_video. Use this action to rebuild database records if needed.",
+        "cleanupTitle": "Free up space",
         "wordClipsCleanup": {
-            "title": "Vocabulary Clips Cleanup",
-            "description": "Safely remove redundant clips when a word has accumulated too many examples to reclaim disk space.",
+            "title": "Vocabulary clips",
             "limitTitle": "Max clips per word",
             "limitDescription": "Keeps non-disliked and newest clips first. Clips shared with other words that still need examples are automatically preserved.",
-            "limitOption": "Up to {{count}}",
-            "actionTitle": "Prune excess clips",
+            "limitOption": "Up to {{count}} per word",
             "unavailable": "Storage directory is unavailable or saving changes; preview is paused.",
             "calculating": "Calculating prunable clips and disk space...",
             "previewFailed": "Failed to calculate prunable clips. Please try again later.",
@@ -341,8 +345,7 @@
         },
         "repairCacheCleanup": {
             "title": "Repaired Playback Copies",
-            "description": "Repaired copies for incompatible media are stored in a managed library folder without modifying your source folders.",
-            "actionTitle": "Active repaired copies",
+            "description": "Removing repaired copies switches playback back to the original videos. Original videos and subtitles are kept.",
             "calculating": "Calculating repaired playback copies...",
             "unavailable": "Library directory is unavailable; repaired copies cannot be inspected or removed.",
             "empty": "No repaired playback copies right now",
@@ -421,8 +424,6 @@
             "openInBrowser": "Open in browser"
         },
         "localAi": {
-            "inUse": "In use",
-            "readyNotInUse": "Ready",
             "use": "Use this model",
             "useSuccess": "Switched to this model; local translation and dictionary now share it",
             "builtinModelName": "Built-in model",
@@ -441,7 +442,7 @@
             "speedTps": "Translation speed",
             "speedTpsUnit": "chars/s",
             "runtimeMissing": "The local enhancement pack component is missing; please reinstall the app.",
-            "customGuideTitle": "Download not working? See the manual import guide",
+            "customGuideTitle": "Manual download and import",
             "customGuideStep1": "Download an instruct-tuned GGUF model file (Qwen series recommended; Q4_K_M offers the best balance of size and quality).",
             "customGuideStep3": "Once the file is in place, come back to the app — the new model appears in the list automatically. Click \"Use\" to enable it.",
             "aboutSize": "about {{size}}"
@@ -450,12 +451,28 @@
     "resources": {
         "title": "Services & Resources",
         "description": "Download the resources needed to run locally, and install the local enhancement pack or connect cloud services as needed.",
+        "installed": "Installed",
+        "notInstalled": "Not installed",
+        "localTitle": "Local resources",
+        "agent": {
+            "title": "Agent runtime",
+            "description": "Runs video learning chats and download tasks independently.",
+            "checking": "Checking runtime…",
+            "cancel": "Cancel",
+            "update": "Update or reinstall",
+            "install": "Download and install",
+            "uninstall": "Uninstall",
+            "removed": "Managed Pi runtime removed.",
+            "idle": "Preparing…",
+            "resolving": "Checking the latest version…",
+            "downloading": "Downloading runtime…",
+            "verifying": "Verifying files…",
+            "extracting": "Extracting and installing…"
+        },
         "pack": {
-            "title": "Local base resource pack",
+            "title": "Base resource pack",
             "description": "Pronunciation, subtitle recognition and lightweight translation — install once and use offline.",
             "sizeHint": "about 1 GB",
-            "ready": "Ready",
-            "notReady": "Not downloaded",
             "progressHint": "{{size}} total · {{done}}/{{total}} installed",
             "download": "Download all",
             "cancel": "Cancel",
@@ -497,8 +514,8 @@
             "step3Hint": "Once the file is in place, come back and click \"Download all\" above — the app verifies and installs it for you."
         },
         "preference": {
-            "title": "Translation & Lookup Preferences",
-            "description": "Which resource handles subtitle translation and dictionary lookups, and the translation style.",
+            "title": "Feature preferences",
+            "description": "Choose services for translation, lookups, video learning and downloads. Set the translation style and subtitle segmentation.",
             "subtitleLabel": "Subtitle translation",
             "subtitleDesc": "Which resource translates video subtitles.",
             "dictionaryLabel": "Dictionary lookup",
@@ -530,15 +547,16 @@
             "clearCacheDone": "Cleared {{count}} cached entries"
         },
         "cloud": {
-            "title": "Cloud Services",
-            "description": "Builds on the local base resource pack, using cloud models for the best translation and lookup quality; a provider key is required."
+            "title": "Cloud services & credentials",
+            "description": "Enter your provider key and endpoint, then add models to use in Feature preferences below."
         },
         "enhance": {
-            "title": "Local enhancement resource pack",
-            "description": "Builds on the local base resource pack for more natural translation and lookups. A nice-to-have — install it when you want the extra polish.",
-            "hardwareHintGpu": "This machine is a good fit for the local enhancement pack: {{memory}} GB RAM, {{cores}} CPU cores, {{gpu}} acceleration.",
-            "hardwareHintNoGpu": "This machine can run the local enhancement pack, but only on CPU, so it will be slower ({{memory}} GB RAM, {{cores}} CPU cores).",
-            "hardwareHintLowSpec": "This machine is short on memory; the local enhancement pack may not run well ({{memory}} GB RAM, {{cores}} CPU cores).",
+            "modelLabel": "Model",
+            "title": "Enhancement pack",
+            "description": "Optional local language models for subtitle translation and dictionary lookups.",
+            "hardwareHintGpu": "{{gpu}} acceleration available ({{memory}} GB RAM, {{cores}} CPU cores).",
+            "hardwareHintNoGpu": "CPU only. Expect slower results ({{memory}} GB RAM, {{cores}} cores).",
+            "hardwareHintLowSpec": "Limited memory may prevent the model from running ({{memory}} GB RAM, {{cores}} CPU cores).",
             "delete": "Delete pack",
             "deleteConfirmTitle": "Delete the local enhancement resource pack?"
         },

@@ -180,7 +180,7 @@ export const AgentActivityTrace: React.FC<{
                                 </span>
                             </div>
                             {tool.output && (
-                                <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
+                                <pre className="mt-1.5 max-h-40 overflow-auto scrollbar-thin whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
                                     {tool.output}
                                 </pre>
                             )}

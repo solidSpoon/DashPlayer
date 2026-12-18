@@ -2,8 +2,8 @@ import * as React from 'react';
 import useSWR from 'swr';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Trash2, Wrench } from 'lucide-react';
-import { SettingCard, SettingRow } from '@/fronted/features/settings/components/form';
+import { Loader2, Trash2 } from 'lucide-react';
+import { SettingRow } from '@/fronted/features/settings/components/form';
 import { Button } from '@/fronted/components/ui/button';
 import {
     AlertDialog,
@@ -36,17 +36,16 @@ function formatBytes(bytes: number): string {
     return `${value.toFixed(decimals)} ${units[unitIndex]}`;
 }
 
-export interface RepairCacheCleanupCardProps {
+/** 清理项共用媒体库可用状态和用量刷新回调。 */
+export interface RepairCacheCleanupRowProps {
     /** 当前媒体库目录是否可用。 */
     enabled: boolean;
     /** 清理完成后的回调，用于刷新存储用量统计。 */
     onCleaned: () => void;
 }
 
-/**
- * 存储设置页「播放修复缓存」卡片：展示受管缓存文件数与占用大小，并支持一键清理。
- */
-const RepairCacheCleanupCard = ({ enabled, onCleaned }: RepairCacheCleanupCardProps) => {
+/** 显示修复版数量及占用空间，确认后仅清理受管修复版。 */
+const RepairCacheCleanupRow = ({ enabled, onCleaned }: RepairCacheCleanupRowProps) => {
     const { t } = useTranslation('settings');
     const [cleaning, setCleaning] = React.useState(false);
 
@@ -104,58 +103,56 @@ const RepairCacheCleanupCard = ({ enabled, onCleaned }: RepairCacheCleanupCardPr
     }, [enabled, summaryLoading, summary, t]);
 
     return (
-        <SettingCard
+        <SettingRow
             title={t('storage.repairCacheCleanup.title')}
-            description={t('storage.repairCacheCleanup.description')}
-            icon={Wrench}
+            description={(
+                <>
+                    <p>{t('storage.repairCacheCleanup.description')}</p>
+                    <p className="mt-1 text-foreground/80">{summaryText}</p>
+                </>
+            )}
         >
-            <SettingRow
-                title={t('storage.repairCacheCleanup.actionTitle')}
-                description={summaryText}
-                icon={Trash2}
-            >
-                <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            disabled={!canClean}
+            <AlertDialog>
+                <AlertDialogTrigger asChild>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        disabled={!canClean}
+                    >
+                        {cleaning ? (
+                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                            <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                        )}
+                        {t('storage.repairCacheCleanup.button')}
+                    </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {t('storage.repairCacheCleanup.confirmTitle', {
+                                count: fileCount,
+                                size: formatBytes(totalBytes),
+                            })}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t('storage.repairCacheCleanup.confirmDescription')}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            destructive
+                            onClick={() => void handleClear()}
                         >
-                            {cleaning ? (
-                                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                            ) : (
-                                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-                            )}
-                            {t('storage.repairCacheCleanup.button')}
-                        </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>
-                                {t('storage.repairCacheCleanup.confirmTitle', {
-                                    count: fileCount,
-                                    size: formatBytes(totalBytes),
-                                })}
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                                {t('storage.repairCacheCleanup.confirmDescription')}
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
-                            <AlertDialogAction
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                onClick={() => void handleClear()}
-                            >
-                                {t('storage.repairCacheCleanup.confirmOk')}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
-            </SettingRow>
-        </SettingCard>
+                            {t('storage.repairCacheCleanup.confirmOk')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </SettingRow>
     );
 };
 
-export default RepairCacheCleanupCard;
+export default RepairCacheCleanupRow;

@@ -19,6 +19,7 @@ import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
 import { useTranslation } from 'react-i18next';
 
 const api = backendClient;
+/** 组合标签、无标签条件和匹配方式，并通知收藏列表刷新。 */
 const TagQuery = ({
                     onUpdate
                   }: {
@@ -40,7 +41,7 @@ const TagQuery = ({
   };
 
   return (
-    <div className={cn('flex-1 min-w-[200px] border border-border/80 rounded-xl flex items-center flex-wrap gap-1.5 px-2 py-1 min-h-9 relative')}>
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {includeNoTag && (
         <Badge
           key={'no-tag'}
@@ -111,7 +112,7 @@ const TagQuery = ({
         </PopoverContent>
       </Popover>
 
-      <div className="ml-auto flex items-center pl-2">
+      <div className="flex items-center">
         <Button
           variant="outline"
           size="sm"
@@ -120,7 +121,7 @@ const TagQuery = ({
             setRelation(nextRelation);
             onUpdate?.(selectedTags, nextRelation, includeNoTag);
           }}
-          className="h-6 px-2 text-[11px] font-medium rounded-lg text-muted-foreground hover:text-foreground"
+          className="h-7 px-2 text-xs font-medium shadow-none rounded-lg text-muted-foreground hover:text-foreground"
         >
           {relation === 'and' ? t('andAllMatch') : t('orAnyMatch')}
         </Button>

@@ -1,3 +1,4 @@
+import { FileMenuItems, historyActions } from './FileMenu';
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
 import React from 'react';
@@ -9,7 +10,6 @@ import { Progress } from '@/fronted/components/ui/progress';
 import {
     ContextMenu,
     ContextMenuContent,
-    ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
 import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
@@ -22,23 +22,25 @@ import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 import i18n from '@/fronted/i18n';
 
-    const logger = getRendererLogger('ProjectListCard');
+const logger = getRendererLogger('ProjectListCard');
 
-    const ProjectListCard = ({
-                             video,
-                             onSelected
-                         }: {
+/** 最近观看的封面支持续播、悬停预览和右键管理。 */
+const ProjectListCard = ({ video, onSelected }: {
     video: WatchHistoryVO;
-    className?: string;
     onSelected: () => void;
 }) => {
-    // 1. 检测是否是 mp3
+    const title = video.isFolder ? video.fileName : PathUtil.parse(video.fileName).name;
     const isAudio = MediaUtil.isAudio(video.fileName);
+    const position = !video.isFolder && video.current_position > 0
+        ? i18n.t(isAudio ? 'common:listenedTo' : 'common:watchedTo', {
+            time: TimeUtil.secondToTimeStrCompact(video.current_position),
+        })
+        : '';
     const showDuration = !video.isFolder && video.duration > 0;
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const inView = useInView(containerRef);
 
-    // 2. 如果是 mp3，就不调用生成缩略图的接口，把 key 设为 null
+    // 音频使用专属封面，无需生成视频缩略图。
     const { data: url } = useSWR(
         inView && !isAudio
             ? [SWR_KEY.SPLIT_VIDEO_THUMBNAIL, video.basePath, video.fileName, video.current_position]
@@ -71,15 +73,14 @@ import i18n from '@/fronted/i18n';
                     }}
                     onMouseEnter={() => setHover(true)}
                     onMouseLeave={() => setHover(false)}
-                    className="group flex flex-col gap-2.5 text-left cursor-pointer outline-none transition-transform duration-200 hover:-translate-y-0.5"
+                    className="group flex flex-col gap-2.5 text-left cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-yellow-500"
                     onClick={onSelected}
                 >
                     <div
                         className={cn(
-                            'relative aspect-video w-full rounded-2xl overflow-hidden bg-muted/60 border border-border/60 shadow-2xs transition-shadow duration-200 group-hover:shadow-md group-hover:border-border'
+                            'relative aspect-video w-full rounded-2xl overflow-hidden bg-muted/60 transition-shadow duration-300 group-hover:shadow-lg'
                         )}
                     >
-                        {/* 3. 判断如果是 mp3，优先展示 Music 图标，否则使用支持悬停预览的通用缩略图 */}
                         {isAudio ? (
                             <MusicCard fileName={video.fileName}/>
                         ) : (
@@ -91,7 +92,7 @@ import i18n from '@/fronted/i18n';
                                 alt={video.fileName}
                                 className="absolute inset-0 h-full w-full"
                                 mediaClassName={cn(
-                                    'transition-transform duration-300 group-hover:scale-105',
+                                    'motion-safe:transition-transform duration-300 motion-safe:group-hover:scale-105',
                                     contextMenu && 'brightness-90'
                                 )}
                                 fallback={
@@ -102,15 +103,15 @@ import i18n from '@/fronted/i18n';
                             />
                         )}
 
-                        {(showDuration || video.isFolder) && (
+                        {(showDuration || position || video.isFolder) && (
                             <div
                                 className={cn(
-                                    'z-10 absolute bottom-2.5 right-2.5 text-white/95 bg-black/75 backdrop-blur-md rounded-lg px-2 py-0.5 text-xs font-medium flex items-center gap-1 shadow-2xs'
+                                    'z-10 absolute bottom-2.5 right-2.5 bg-black/65 rounded-lg px-2 py-0.5 ui-meta font-medium text-white/95 flex items-center gap-1 shadow-2xs'
                                 )}
+                                title={showDuration ? TimeUtil.secondToTimeStrCompact(video.duration) : undefined}
                             >
-                                {/* 如果是文件夹，就用 ListVideo 图标；如果不是文件夹，就展示时长 */}
                                 {!video.isFolder ? (
-                                    TimeUtil.secondToTimeStrCompact(video?.duration)
+                                    position || TimeUtil.secondToTimeStrCompact(video.duration)
                                 ) : (
                                     <ListVideo className="w-3.5 h-3.5" />
                                 )}
@@ -120,7 +121,7 @@ import i18n from '@/fronted/i18n';
                         {/* 进度条 */}
                         {showDuration && (
                             <Progress
-                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-1 bg-black/30')}
+                                className={cn('z-10 absolute bottom-0 left-0 w-full rounded-none h-0.5 bg-black/30')}
                                 value={Math.floor(
                                     ((video?.current_position || 0) / (video?.duration || 1)) * 100
                                 )}
@@ -131,6 +132,7 @@ import i18n from '@/fronted/i18n';
                         {hover && (
                             <Button
                                 className="z-20 absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-black/60 hover:bg-destructive text-white backdrop-blur-sm transition-colors shadow-2xs"
+                                aria-label={i18n.t('common:delete')}
                                 size="icon"
                                 variant="ghost"
                                 onClick={async (e) => {
@@ -147,30 +149,16 @@ import i18n from '@/fronted/i18n';
 
                     <div
                         className={cn(
-                            'w-full text-xs font-medium text-foreground line-clamp-2 break-words leading-relaxed group-hover:text-foreground/80 transition-colors'
+                            'w-full ui-body text-foreground line-clamp-2 break-words group-hover:text-foreground/80 transition-colors'
                         )}
                         title={video.fileName}
                     >
-                        {video.fileName}
+                        {title}
                     </div>
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
-                <ContextMenuItem
-                    onClick={async () => {
-                                    await fileBrowserApi.openFolder(video.basePath);
-                    }}
-                >
-                    {i18n.t('common:showInExplorer')}
-                </ContextMenuItem>
-                <ContextMenuItem
-                    onClick={async () => {
-                        await fileBrowserApi.deleteWatchHistoryGroup(video.id);
-                        await swrApiMutate('watch-history/list');
-                    }}
-                >
-                    {i18n.t('common:delete')}
-                </ContextMenuItem>
+                <FileMenuItems actions={historyActions(video, false)} trigger="context" />
             </ContextMenuContent>
         </ContextMenu>
     );

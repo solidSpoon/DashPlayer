@@ -368,12 +368,6 @@
     to { background-position-y: -384px; }
 }
 
-.drawer-brand-title {
-    font-size: 23px;
-    font-weight: 700;
-    letter-spacing: -.035em;
-}
-
 .drawer-nav {
     display: flex;
     flex-direction: column;
@@ -564,7 +558,6 @@
 
 @media (max-width: 365px) {
     .drawer-lang-group svg { display: none; }
-    .drawer-brand-title { font-size: 20px; }
 }
 
 @media (max-height: 520px) {

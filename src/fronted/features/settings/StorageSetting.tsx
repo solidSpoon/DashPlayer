@@ -2,8 +2,8 @@ import * as React from 'react';
 import SettingsPageShell from '@/fronted/features/settings/components/form/SettingsPageShell';
 import { SettingCard, SettingRow, SettingsLoadingSkeleton } from '@/fronted/features/settings/components/form';
 import StorageUsageCard from '@/fronted/features/settings/components/StorageUsageCard';
-import WordClipsCleanupCard from '@/fronted/features/settings/components/WordClipsCleanupCard';
-import RepairCacheCleanupCard from '@/fronted/features/settings/components/RepairCacheCleanupCard';
+import WordClipsCleanupRow from '@/fronted/features/settings/components/WordClipsCleanupRow';
+import RepairCacheCleanupRow from '@/fronted/features/settings/components/RepairCacheCleanupRow';
 import { Button } from '@/fronted/components/ui/button';
 import {
     AlertDialog,
@@ -16,7 +16,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/fronted/components/ui/alert-dialog';
-import { FolderOpen, HardDrive, RefreshCw, Trash2, FolderSync } from 'lucide-react';
+import { BrushCleaning, FolderOpen, HardDrive, RefreshCw, Trash2, FolderSync } from 'lucide-react';
 import { swrApiMutate } from '@/fronted/lib/swr-util';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import toast from 'react-hot-toast';
@@ -193,49 +193,37 @@ const StorageSetting = () => {
                         {t('storage.descriptionLine2')}
                     </span>
                 }
-                contentClassName="space-y-6"
                 actions={(
-                    <div className="flex gap-2">
-                        <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                                <Button
-                                    variant="destructive"
-                                    size="sm"
-                                    type="button"
+                    <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                            <Button
+                                variant="outline"
+                                className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                size="sm"
+                                type="button"
+                            >
+                                <Trash2 className="h-4 w-4 mr-1.5" />
+                                {t('storage.resetDatabase')}
+                            </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                            <AlertDialogHeader>
+                                <AlertDialogTitle>{t('storage.resetConfirmTitle')}</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                    {t('storage.resetConfirmDescription')}
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
+                                <AlertDialogAction
+                                    destructive
+                                    onClick={() => handleClear().catch(() => undefined)}
                                 >
-                                    <Trash2 className="h-4 w-4 mr-1.5" />
-                                    {t('storage.resetDatabase')}
-                                </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                                <AlertDialogHeader>
-                                    <AlertDialogTitle>{t('storage.resetConfirmTitle')}</AlertDialogTitle>
-                                    <AlertDialogDescription>
-                                        {t('storage.resetConfirmDescription')}
-                                    </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                    <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
-                                    <AlertDialogAction
-                                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                        onClick={() => handleClear().catch(() => undefined)}
-                                    >
-                                        {t('storage.resetConfirmOk')}
-                                    </AlertDialogAction>
-                                </AlertDialogFooter>
-                            </AlertDialogContent>
-                        </AlertDialog>
-                        <Button
-                            onClick={handleOpen}
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            disabled={!canOpenLibrary}
-                        >
-                            <FolderOpen className="h-4 w-4 mr-1.5" />
-                            {t('storage.openLibraryFolder')}
-                        </Button>
-                    </div>
+                                    {t('storage.resetConfirmOk')}
+                                </AlertDialogAction>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
                 )}
             >
                 {/* 路径不可用时后端会拒绝写入；必须把原因显式露出来，否则用户会以为已经保存 */}
@@ -252,42 +240,52 @@ const StorageSetting = () => {
                 <SettingCard
                     title={t('storage.libraryPathTitle')}
                     icon={HardDrive}
+                    description={t('storage.libraryPathDescription')}
+                    headerAction={(
+                        <Button
+                            onClick={handleOpen}
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={!canOpenLibrary}
+                        >
+                            <FolderOpen className="h-4 w-4 mr-1.5" />
+                            {t('storage.openLibraryFolder')}
+                        </Button>
+                    )}
                 >
-                    <SettingRow
-                        title={t('storage.libraryPathTitle')}
-                        description={t('storage.libraryPathDescription')}
-                        icon={FolderOpen}
-                    >
-                        <div className="flex gap-2 items-center">
-                            <Controller
-                                name="path"
-                                control={control}
-                                render={({ field }) => (
-                                    <Input
-                                        className="w-72 font-mono text-xs"
-                                        placeholder="Documents/DashPlayer"
-                                        value={field.value ?? ''}
-                                        onChange={(e) => field.onChange(e.target.value)}
-                                        onBlur={field.onBlur}
-                                    />
-                                )}
-                            />
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                type="button"
-                                onClick={async () => {
-                                    const folder: string[] = await settingsApi.selectStorageFolder({ createDirectory: true });
-                                    if (folder.length > 0) {
-                                        const f = `${folder[0]}`;
-                                        setValue('path', f, { shouldDirty: true, shouldTouch: true });
-                                    }
-                                }}
-                            >
-                                <FolderOpen className="h-4 w-4" />
-                            </Button>
-                        </div>
-                    </SettingRow>
+                    <div className="flex items-center gap-2">
+                        <Controller
+                            name="path"
+                            control={control}
+                            render={({ field }) => (
+                                <Input
+                                    aria-label={t('storage.libraryPathTitle')}
+                                    className="min-w-0 flex-1 font-mono text-[13px]"
+                                    placeholder="Documents/DashPlayer"
+                                    value={field.value ?? ''}
+                                    onChange={(e) => field.onChange(e.target.value)}
+                                    onBlur={field.onBlur}
+                                />
+                            )}
+                        />
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label={t('storage.selectFolder')}
+                            title={t('storage.selectFolder')}
+                            type="button"
+                            onClick={async () => {
+                                const folder: string[] = await settingsApi.selectStorageFolder({ createDirectory: true });
+                                if (folder.length > 0) {
+                                    const f = `${folder[0]}`;
+                                    setValue('path', f, { shouldDirty: true, shouldTouch: true });
+                                }
+                            }}
+                        >
+                            <FolderOpen className="h-4 w-4" />
+                        </Button>
+                    </div>
                 </SettingCard>
 
                 {/* 存储用量卡片 */}
@@ -297,27 +295,19 @@ const StorageSetting = () => {
                     onRefresh={handleRefreshUsage}
                 />
 
-                {/* 词汇工坊片段精简卡片 */}
-                <WordClipsCleanupCard
-                    enabled={canSyncCollections}
-                    onCleaned={handleRefreshUsage}
-                />
-
-                {/* 播放修复缓存清理卡片 */}
-                <RepairCacheCleanupCard
-                    enabled={canSyncCollections}
-                    onCleaned={handleRefreshUsage}
-                />
+                <SettingCard title={t('storage.cleanupTitle')} icon={BrushCleaning}>
+                    <WordClipsCleanupRow enabled={canSyncCollections} onCleaned={handleRefreshUsage} />
+                    <RepairCacheCleanupRow enabled={canSyncCollections} onCleaned={handleRefreshUsage} />
+                </SettingCard>
 
                 {/* 资源同步卡片 */}
                 <SettingCard
-                    title={t('storage.switchCollection')}
+                    title={t('storage.syncTitle')}
                     icon={FolderSync}
                 >
                     <SettingRow
                         title={t('storage.switchCollection')}
                         description={t('storage.collectionHint')}
-                        icon={RefreshCw}
                     >
                         <Button
                             disabled={!canSyncCollections}
@@ -334,7 +324,6 @@ const StorageSetting = () => {
                     <SettingRow
                         title={t('storage.wordClipsTitle')}
                         description={t('storage.wordClipsHint')}
-                        icon={RefreshCw}
                     >
                         <Button
                             disabled={!canSyncCollections}
