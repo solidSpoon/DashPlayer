@@ -88,13 +88,38 @@
 .settings-workspace[data-compact="true"] .settings-category-label { opacity: 0; }
 
 .settings-content {
+    container-type: inline-size;
     min-width: 0;
     overflow: hidden;
-    padding: 10px clamp(18px, 3vw, 52px) 0;
+    --settings-inset: clamp(18px, 3vw, 52px);
+    padding: 10px var(--settings-inset) 0;
     border-radius: 20px;
     color: hsl(var(--foreground));
     background: hsl(var(--card));
     box-shadow: 0 1px 3px #00000005, 0 8px 28px #241b0a0a;
+}
+
+/* 借用面板右侧留白放置滚动条，滑块与表单控件分开。 */
+.settings-content :is(.settings-detail, .appearance-settings, .shortcut-list) {
+    /* 宽窗口中正文有最大宽度，滚动条仍贴近面板右缘。 */
+    --scroll-space: calc(50cqw - 50% + var(--settings-inset) - 8px);
+    margin-right: calc(-1 * var(--scroll-space));
+    padding-right: calc(var(--scroll-space) - 5px);
+    scrollbar-gutter: stable;
+}
+
+/* 透明边框扩展拖动范围，实际可见的滑块只有四像素。 */
+.settings-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+.settings-scroll::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: hsl(var(--foreground) / 16%) padding-box;
+}
+.settings-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--foreground) / 34%);
 }
 
 @media (prefers-reduced-motion: no-preference) {

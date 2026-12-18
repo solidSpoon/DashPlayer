@@ -1,0 +1,92 @@
+.settings-detail {
+    container-type: inline-size;
+    height: 100%;
+    overflow-y: auto;
+    padding: clamp(26px, 4vh, 52px) 5px 36px;
+    --section-gap: clamp(24px, 4vh, 40px);
+}
+
+.settings-section, .settings-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(18px, 3vh, 28px);
+}
+
+.settings-detail > section + .settings-section, .settings-actions {
+    margin-top: var(--section-gap);
+    padding-top: var(--section-gap);
+    border-top: 1px solid hsl(var(--border) / 65%);
+}
+
+.settings-detail > [role="alert"] { margin-bottom: 20px; }
+.settings-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 10px; }
+
+.settings-section-heading, .settings-field, .settings-version {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+}
+
+.settings-section-heading > :first-child { flex: 1 1 240px; }
+.settings-section-heading h2, .settings-version h2 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+}
+.settings-section-heading h2 svg { width: 19px; height: 19px; stroke-width: 1.75; }
+.settings-field > :first-child { flex: 1 1 190px; min-width: 0; }
+.settings-field > :last-child { max-width: 100%; }
+.settings-field h3 { font-size: 15px; font-weight: 550; }
+.settings-caption {
+    margin-top: 4px;
+    color: hsl(var(--muted-foreground));
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.settings-detail :is(input:not([type="radio"]), textarea, button[role="combobox"]) {
+    border-radius: 10px;
+    background-color: hsl(var(--muted) / 45%);
+}
+.settings-detail button[role="combobox"] > span { overflow: hidden; text-overflow: ellipsis; }
+
+.proxy-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 4px;
+    background: hsl(var(--muted) / 80%);
+    border-radius: 13px;
+}
+.proxy-modes label {
+    display: grid;
+    place-items: center;
+    padding: 9px 4px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: center;
+    color: hsl(var(--muted-foreground));
+}
+.proxy-modes label:hover { color: hsl(var(--foreground)); }
+.proxy-modes label:has(:checked) {
+    color: hsl(var(--foreground));
+    background: hsl(var(--background));
+    box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+.proxy-modes label:has(:focus-visible) { outline: 2px solid hsl(var(--ring)); }
+.proxy-fields { display: grid; gap: 24px; }
+.proxy-fields .settings-field > :last-child { width: clamp(240px, 46cqw, 344px); }
+
+@container (max-width: 480px) {
+    .proxy-fields .settings-field > :last-child { width: 100%; }
+    .settings-field { column-gap: 14px; }
+    .proxy-modes label { font-size: 13px; }
+}

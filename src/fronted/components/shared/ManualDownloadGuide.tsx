@@ -2,15 +2,17 @@ import React from 'react';
 import { ChevronDown, ChevronRight, HelpCircle } from 'lucide-react';
 import { cn } from '@/fronted/lib/utils';
 
+/** 手动下载教程的标题、展开内容和外观。 */
 export interface ManualDownloadGuideProps {
     /** 折叠条上的标题，如"网络不佳？查看手动下载教程"。 */
     title: string;
     /**
      * 外壳样式：
      * - `card`：独立描边卡片（设置页直接放在卡片内容区时使用）；
+     * - `inline`：紧凑文字入口，适用于已有分隔线的列表。
      * - `plain`：无边框展开区（嵌套在模型卡片内部时使用，避免卡片套卡片）。
      */
-    variant?: 'card' | 'plain';
+    variant?: 'card' | 'plain' | 'inline';
     /** 展开后的教程内容。 */
     children: React.ReactNode;
 }
@@ -22,6 +24,23 @@ export interface ManualDownloadGuideProps {
  */
 export const ManualDownloadGuide = ({ title, variant = 'card', children }: ManualDownloadGuideProps) => {
     const [open, setOpen] = React.useState(false);
+
+    if (variant === 'inline') {
+        return (
+            <div>
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen(value => !value)}
+                    className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                    {title}
+                </button>
+                {open && <div className="space-y-3 pt-3 text-xs text-muted-foreground">{children}</div>}
+            </div>
+        );
+    }
 
     const trigger = (
         <button

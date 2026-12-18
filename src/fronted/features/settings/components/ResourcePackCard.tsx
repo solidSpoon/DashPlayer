@@ -13,6 +13,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { InstallationBadge } from './InstallationBadge';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import {
@@ -80,6 +81,7 @@ interface PackItem {
  * 手动下载教程等技术细节收在「查看详情」里。
  */
 export interface ResourcePackCardProps {
+    capabilities: React.ReactNode;
     /** 发音模型状态。 */
     ttsStatus: ModelInstallationStatusVO | null;
     /** 字幕识别模型状态。 */
@@ -90,7 +92,9 @@ export interface ResourcePackCardProps {
     onRefresh: () => void;
 }
 
+/** 展示基础资源包的整体状态，展开后可分别管理每项资源。 */
 export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
+    capabilities,
     ttsStatus,
     transcriptionStatus,
     localMtStatus,
@@ -342,21 +346,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     };
 
     return (
-        <div className="p-4 space-y-4">
-            {/* 状态行：一个徽标 + 一个主按钮（就绪后换成删除） */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 min-w-0">
-                    {allReady ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-600 dark:text-green-400">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {t('resources.pack.ready')}
-                        </span>
-                    ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            {t('resources.pack.notReady')}
-                        </span>
-                    )}
-                    <span className="text-xs text-muted-foreground truncate">
+        <div className="space-y-2">
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="text-[15px] font-semibold">{t('resources.pack.title')}</h3>
+                    <InstallationBadge installed={allReady} />
+                    <span className="text-xs text-muted-foreground">
                         {allReady
                             ? t('resources.pack.sizeHint')
                             : t('resources.pack.progressHint', {
@@ -366,8 +361,11 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                             })}
                     </span>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-2">
+                {capabilities}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="min-w-0 flex-[1_1_200px] text-[13px] leading-5 text-muted-foreground">{t('resources.pack.description')}</p>
+                <div className="ml-auto flex shrink-0 items-center gap-2">
                     {allReady ? (
                         <AlertDialog>
                             <AlertDialogTrigger asChild>
@@ -393,6 +391,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                         <Button
                             type="button"
                             size="sm"
+                            variant="outline"
                             onClick={() => (downloading ? cancelDownload() : downloadPack()).catch(() => null)}
                         >
                             {downloading ? (
@@ -428,6 +427,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             {/* 技术细节：识别方式、单项状态、手动下载教程 */}
             <button
                 type="button"
+                aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
                 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -439,7 +439,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 <div className="space-y-4 border-t border-border/50 pt-3">
                     {items.map((item) => (
                         <div key={item.key} className="space-y-2">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap gap-2 items-center justify-between">
                                 <div className="min-w-0 space-y-0.5">
                                     <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                                         {item.title}
