@@ -167,7 +167,7 @@ export function ReRepairPopover({
                                 <div className="font-medium text-foreground/90">
                                     {tPlayer('repair.audioTrackLabel')}
                                 </div>
-                                <div className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
+                                <div className="max-h-24 space-y-1 overflow-y-auto scrollbar-thin pr-0.5">
                                     {audioTracks.map((track) => {
                                         const selected = selectedAudioStream === track.streamIndex;
                                         return (
@@ -176,7 +176,7 @@ export function ReRepairPopover({
                                                 type="button"
                                                 onClick={() => setSelectedAudioStream(track.streamIndex)}
                                                 className={cn(
-                                                    'flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-left text-[11px] transition-colors',
+                                                    'flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-left ui-meta transition-colors',
                                                     selected
                                                         ? 'border-primary bg-primary/10 text-foreground font-medium'
                                                         : 'border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground',
@@ -198,7 +198,7 @@ export function ReRepairPopover({
                                         type="button"
                                         variant="secondary"
                                         size="sm"
-                                        className="h-7 w-full text-[11px] font-medium"
+                                        className="w-full"
                                         onClick={() => handleTrigger('video-copy-audio-transcode')}
                                     >
                                         {tPages('playbackRepair.applyAudioTrack')}
@@ -214,13 +214,13 @@ export function ReRepairPopover({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7.5 w-full justify-center gap-1.5 text-xs font-medium"
+                            className="w-full"
                             onClick={() => handleTrigger(isAudio ? 'audio-transcode' : 'full-transcode')}
                         >
                             <Wrench className="h-3 w-3" />
                             <span>{tPages('playbackRepair.deepRepair')}</span>
                         </Button>
-                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        <p className="ui-meta leading-relaxed">
                             {tPages('playbackRepair.deepRepairDesc')}
                         </p>
                     </div>
@@ -424,7 +424,7 @@ const RepairItem = ({
                                         type="button"
                                         size="sm"
                                         variant="secondary"
-                                        className="h-8 rounded-lg px-2.5 text-xs"
+                                        className="px-2.5"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             onRemove();
@@ -433,7 +433,7 @@ const RepairItem = ({
                                         {t('playbackRepair.cancel')}
                                     </Button>
                                 ) : isProbing ? (
-                                    <Button type="button" size="sm" variant="secondary" disabled className="h-8 rounded-lg px-2.5 text-xs">
+                                    <Button type="button" size="sm" variant="secondary" disabled className="px-2.5">
                                         {t('playbackRepair.status.init')}
                                     </Button>
                                 ) : (
@@ -471,7 +471,7 @@ const RepairItem = ({
                                                         type="button"
                                                         size="sm"
                                                         variant="secondary"
-                                                        className="h-8 rounded-lg px-2.5 text-xs gap-1"
+                                                        className="px-2.5 gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <RotateCcw className="h-3 w-3" />
@@ -490,7 +490,7 @@ const RepairItem = ({
                                                         type="button"
                                                         size="sm"
                                                         variant="secondary"
-                                                        className="h-8 rounded-lg px-2.5 text-xs gap-1"
+                                                        className="px-2.5 gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <Wrench className="h-3 w-3" />
@@ -503,7 +503,7 @@ const RepairItem = ({
                                                 type="button"
                                                 size="sm"
                                                 variant="secondary"
-                                                className="h-8 rounded-lg px-2.5 text-xs font-medium"
+                                                className="px-2.5"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     onRepair();

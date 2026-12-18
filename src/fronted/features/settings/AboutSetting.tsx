@@ -181,7 +181,7 @@ const AboutSetting = () => {
                         </div>
 
                         {/* 更新日志正文：仅针对日志内部标题与列表做紧凑覆盖 */}
-                        <div className="max-h-64 overflow-y-auto settings-scroll text-muted-foreground [&_.prose]:max-w-none [&_.prose]:text-xs [&_.prose_*]:my-0.5 [&_.prose_h1]:text-xs [&_.prose_h1]:font-semibold [&_.prose_h1]:text-foreground [&_.prose_h2]:text-xs [&_.prose_h2]:font-semibold [&_.prose_h2]:text-foreground [&_.prose_h3]:text-xs [&_.prose_h3]:font-semibold [&_.prose_h3]:text-foreground [&_.prose_p]:text-xs [&_.prose_p]:leading-relaxed [&_.prose_ul]:text-xs [&_.prose_ul]:my-1 [&_.prose_ul]:pl-4 [&_.prose_li]:my-0.5 [&_.prose_strong]:text-foreground">
+                        <div className="max-h-64 overflow-y-auto scrollbar-thin text-muted-foreground [&_.prose]:max-w-none [&_.prose]:text-xs [&_.prose_*]:my-0.5 [&_.prose_h1]:text-xs [&_.prose_h1]:font-semibold [&_.prose_h1]:text-foreground [&_.prose_h2]:text-xs [&_.prose_h2]:font-semibold [&_.prose_h2]:text-foreground [&_.prose_h3]:text-xs [&_.prose_h3]:font-semibold [&_.prose_h3]:text-foreground [&_.prose_p]:text-xs [&_.prose_p]:leading-relaxed [&_.prose_ul]:text-xs [&_.prose_ul]:my-1 [&_.prose_ul]:pl-4 [&_.prose_li]:my-0.5 [&_.prose_strong]:text-foreground">
                             <Md>
                                 {(updateResult?.releases ?? []).map((release) => (
                                     codeBlock`
@@ -214,7 +214,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://solidspoon.xyz/DashPlayer/home.html')}
-                        className="gap-1.5 rounded-lg text-[13px]"
                     >
                         {t('common.viewDocs', { defaultValue: '查看文档' })}
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -230,7 +229,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://github.com/solidSpoon/DashPlayer')}
-                        className="gap-1.5 rounded-lg text-[13px]"
                     >
                         GitHub
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -245,7 +243,6 @@ const AboutSetting = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => openUrl('https://github.com/solidSpoon/DashPlayer/blob/main/LICENSE')}
-                        className="gap-1.5 rounded-lg text-[13px]"
                     >
                         GNU AGPLv3
                         <ExternalLink className="h-3 w-3 ml-0.5 opacity-60" />
@@ -253,7 +250,7 @@ const AboutSetting = () => {
                 </SettingRow>
             </SettingCard>
 
-            <div className="pt-10 text-center text-[11px] text-muted-foreground/60">
+            <div className="pt-10 text-center ui-meta text-muted-foreground/60">
                 {t('about.footer', { defaultValue: '由 solidSpoon 用心打造' })} · GNU AGPLv3
             </div>
         </SettingsPageShell>

@@ -214,11 +214,11 @@ export default function SourceVideosDialog({
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base">
+          <DialogTitle className="flex items-center gap-2">
             <Film className="w-4 h-4 text-primary" />
             <span>{tPages('vocabularyStudio.sourceVideos.title')}</span>
           </DialogTitle>
-          <DialogDescription className="text-xs">
+          <DialogDescription>
             {tPages('vocabularyStudio.sourceVideos.description')}
           </DialogDescription>
         </DialogHeader>
@@ -252,7 +252,7 @@ export default function SourceVideosDialog({
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-3.5 h-3.5" />
               <Input
-                className="pl-8 pr-7 h-8 text-xs rounded-xl bg-muted/30 focus-visible:bg-background border-border/60"
+                className="pl-8 pr-7"
                 placeholder={tPages('vocabularyStudio.sourceVideos.searchPlaceholder')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}

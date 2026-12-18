@@ -189,7 +189,7 @@ const WordClipsCleanupRow = ({ enabled, onCleaned }: WordClipsCleanupRowProps) =
                         <AlertDialogFooter>
                             <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
                             <AlertDialogAction
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                destructive
                                 onClick={() => void handlePrune()}
                             >
                                 {t('storage.wordClipsCleanup.confirmOk')}

@@ -268,14 +268,14 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
 
             {/* 厂商预设弹窗：选择后回填接口地址与 API 类型 */}
             <Dialog open={presetDialogOpen} onOpenChange={setPresetDialogOpen}>
-                <DialogContent className="sm:max-w-[640px] rounded-xl p-6">
+                <DialogContent className="sm:max-w-[640px]">
                     <DialogHeader>
                         <DialogTitle>{t('serviceCredentials.openai.presetDialogTitle')}</DialogTitle>
                         <DialogDescription>
                             {t('serviceCredentials.openai.presetDialogDescription')}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="max-h-[480px] overflow-y-auto space-y-2 pr-1">
+                    <div className="max-h-[480px] overflow-y-auto scrollbar-thin space-y-2 pr-1">
                         {CLOUD_AI_PROVIDER_PRESETS.map((preset) => (
                             <div
                                 key={preset.id}

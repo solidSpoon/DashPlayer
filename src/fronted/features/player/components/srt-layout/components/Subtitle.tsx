@@ -28,6 +28,7 @@ const VIRTUOSO_COMPONENTS = {
 /** 生成稳定的 Virtuoso 行键，避免增量追加/头插时复用错位节点。 */
 const computeVirtuosoItemKey = (_index: number, item: Sentence) => `${item.fileHash}-${item.index}`;
 
+/** 渲染可跟随播放进度滚动的字幕列表，展开控制面板时隐藏滚动条。 */
 export default function Subtitle() {
     const showSideBar = useLayout((state) => state.showSideBar);
     const { currentSentence, subtitle, singleRepeat, hoverRepeat, sentenceLoop, loopPassThrough, virtualGroup } = usePlayerState((s) => ({
@@ -313,7 +314,20 @@ export default function Subtitle() {
         }
         // 稳定标识：滚动容器是自动化用例进入滚动世界的唯一入口
         scroller.setAttribute('data-testid', PLAYER_SIDEBAR_SCROLLER_TESTID);
+        let hideTimer: number | undefined;
+        /** 移除手动滚动标记，鼠标仍在字幕区域时由悬停样式保持可见。 */
+        const hideThumb = () => {
+            scroller.removeAttribute('data-manual-scroll');
+        };
+        /** 只响应用户输入，避免自动跟读产生的滚动事件反复点亮滑块。 */
+        const revealThumb = () => {
+            scroller.setAttribute('data-manual-scroll', '');
+            window.clearTimeout(hideTimer);
+            hideTimer = window.setTimeout(hideThumb, 800);
+        };
+        /** 用户手动浏览字幕时显示滑块并中断正在进行的自动跟读。 */
         const interruptAutoScroll = () => {
+            revealThumb();
             useSubtitleScroll.getState().onUserInterrupt();
         };
         const handlePointerDown = (e: PointerEvent) => {
@@ -327,10 +341,14 @@ export default function Subtitle() {
                 interruptAutoScroll();
             }
         };
+        scroller.addEventListener('touchmove', revealThumb, { passive: true });
         scroller.addEventListener('wheel', interruptAutoScroll, { passive: true });
         scroller.addEventListener('pointerdown', handlePointerDown);
         scroller.addEventListener('keydown', handleKeyDown);
         detachUserInputRef.current = () => {
+            window.clearTimeout(hideTimer);
+            hideThumb();
+            scroller.removeEventListener('touchmove', revealThumb);
             scroller.removeEventListener('wheel', interruptAutoScroll);
             scroller.removeEventListener('pointerdown', handlePointerDown);
             scroller.removeEventListener('keydown', handleKeyDown);
@@ -411,9 +429,7 @@ export default function Subtitle() {
                     ref={setVirtuoso}
                     className={twJoin(
                         'h-full w-full overflow-y-auto text-stone-600 dark:text-neutral-200 py-2',
-                        'scrollbar-thin scrollbar-thumb-rounded-full',
-                        'scrollbar-thumb-stone-300/60 dark:scrollbar-thumb-neutral-700/60 hover:scrollbar-thumb-stone-400 dark:hover:scrollbar-thumb-neutral-500',
-                        showSideBar && 'scrollbar-none'
+                        showSideBar ? 'scrollbar-none' : 'subtitle-scrollbar'
                     )}
                     data={subtitle}
                     computeItemKey={computeVirtuosoItemKey}

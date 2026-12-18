@@ -211,7 +211,7 @@ function RepairedMediaCard({
                                         type="button"
                                         size="sm"
                                         variant="secondary"
-                                        className="h-8 rounded-lg px-2.5 text-xs gap-1"
+                                        className="px-2.5 gap-1"
                                     >
                                         <RotateCcw className="h-3 w-3" />
                                         <span>{t('playbackRepair.reRepair')}</span>
@@ -323,7 +323,7 @@ export default function RepairedMediaList({
                         </AlertDialogCancel>
                         <AlertDialogAction
                             disabled={discarding}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            destructive
                             onClick={(e) => {
                                 e.preventDefault();
                                 void handleConfirmDiscard();

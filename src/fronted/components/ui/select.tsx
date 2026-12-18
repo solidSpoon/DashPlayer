@@ -5,6 +5,7 @@ import * as SelectPrimitive from "@radix-ui/react-select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/fronted/lib/utils"
+import { controlFocus, fieldSurface } from "./controlStyles"
 import { menuStyles } from "./menuStyles"
 
 const Select = SelectPrimitive.Root
@@ -23,10 +24,10 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex min-w-0 items-center justify-between border ui-control transition-colors data-[placeholder]:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate [&>svg]:shrink-0",
+      "flex items-center justify-between ui-control data-[placeholder]:text-muted-foreground [&>span]:truncate [&>svg]:shrink-0",
       variant === "toolbar"
-        ? "h-7 gap-1 rounded-lg border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground hover:bg-muted data-[state=open]:bg-muted"
-        : "h-9 w-full gap-2 rounded-[10px] border-input bg-muted/45 px-3 hover:border-foreground/20 data-[state=open]:border-foreground/30",
+        ? [controlFocus, "h-7 min-w-0 gap-1 rounded-lg border border-transparent bg-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted data-[state=open]:bg-muted disabled:cursor-not-allowed disabled:opacity-50"]
+        : [fieldSurface, "h-9 gap-2 data-[state=open]:border-foreground/30"],
       className
     )}
     {...props}

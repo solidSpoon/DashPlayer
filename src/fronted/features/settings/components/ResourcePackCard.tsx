@@ -381,7 +381,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                     <AlertDialogCancel>{t('resources.pack.cancelDelete')}</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => deletePack().catch(() => null)}>
+                                    <AlertDialogAction destructive onClick={() => deletePack().catch(() => null)}>
                                         {t('resources.pack.confirmDelete')}
                                     </AlertDialogAction>
                                 </AlertDialogFooter>

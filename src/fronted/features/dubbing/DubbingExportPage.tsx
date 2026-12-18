@@ -279,7 +279,7 @@ export default function DubbingExportPage() {
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('dubbingExport.cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-red-600 text-white hover:bg-red-600/90"
+                            destructive
                             onClick={() => pendingClear && void handleClear(pendingClear)}
                         >
                             {t('dubbingExport.clearConfirm')}

@@ -216,14 +216,14 @@ const RecordDialog = ({
                 </button>
             </DialogTrigger>
             <DialogContent
-                className="sm:max-w-[490px] sm:rounded-2xl max-h-[90vh] overflow-y-auto gap-5"
+                className="sm:max-w-[490px]"
                 onOpenAutoFocus={event => {
                     event.preventDefault();
                     rerecord();
                 }}
             >
                 <DialogHeader>
-                    <DialogTitle className="pr-6">{title}</DialogTitle>
+                    <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>{t('shortcut.dialogDescription')}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-3">
@@ -288,7 +288,7 @@ const RecordDialog = ({
                         ))}
                     </div>
                 </div>
-                <DialogFooter className="gap-2 sm:gap-0">
+                <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => handleOpen(false)}>
                         {t('shortcut.cancel')}
                     </Button>
@@ -447,7 +447,7 @@ const ShortcutSetting = () => {
                         value={searchQuery}
                         onChange={event => setSearchQuery(event.target.value)}
                         placeholder={t('shortcut.searchPlaceholder')}
-                        className="h-10 rounded-xl border-transparent bg-muted/65 pl-10 pr-9 shadow-none"
+                        className="pl-10 pr-9"
                     />
                     {searchQuery && (
                         <button
@@ -463,7 +463,7 @@ const ShortcutSetting = () => {
                 {autoSaveStatus === 'error' && autoSaveError && (
                     <div role="alert" className="p-3 text-sm text-red-700 dark:text-red-400">{autoSaveError}</div>
                 )}
-                <div className="settings-scroll shortcut-list min-h-0 flex-1 overflow-y-auto pb-8">
+                <div className="scrollbar-thin shortcut-list min-h-0 flex-1 overflow-y-auto pb-8">
                     {!filteredGroups.length && (
                         <p className="py-12 text-center text-muted-foreground text-sm">{t('shortcut.noMatches')}</p>
                     )}

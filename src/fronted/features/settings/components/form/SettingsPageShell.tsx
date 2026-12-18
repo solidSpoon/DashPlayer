@@ -11,7 +11,7 @@ export interface SettingsPageShellProps {
 
 /** 当前分类已在导航中标明，正文从第一个功能分组开始独立滚动。 */
 const SettingsPageShell = ({ title, description, children, actions }: SettingsPageShellProps) => (
-    <div className="settings-scroll settings-detail">
+    <div className="scrollbar-thin settings-detail">
         <header className="sr-only">
             <h1>{title}</h1>
             {description && <p>{description}</p>}

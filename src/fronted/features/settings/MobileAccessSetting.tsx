@@ -181,7 +181,7 @@ const MobileAccessSetting = () => {
             key={url}
             className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-4 py-3"
         >
-            <span className="min-w-0 select-text break-all font-mono text-[13px] text-foreground">
+            <span className="min-w-0 select-text break-all ui-caption font-mono text-foreground">
                 {url}
             </span>
             <div className="flex shrink-0 items-center gap-1">
@@ -284,7 +284,7 @@ const MobileAccessSetting = () => {
                                 }}
                             />
                             {portError && (
-                                <span className="text-[11px] text-destructive">{portError}</span>
+                                <span className="ui-meta text-destructive">{portError}</span>
                             )}
                         </div>
                     </SettingRow>
@@ -350,7 +350,7 @@ const MobileAccessSetting = () => {
                             {t('mobile.remoteHint')}
                         </p>
 
-                        <p className="rounded-xl bg-muted/50 px-4 py-3 text-[13px] leading-relaxed">
+                        <p className="rounded-xl bg-muted/50 px-4 py-3 ui-caption text-foreground leading-relaxed">
                             {t('mobile.securityHint')}
                         </p>
                     </div>

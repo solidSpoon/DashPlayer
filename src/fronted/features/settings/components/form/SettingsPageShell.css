@@ -49,11 +49,6 @@
     text-wrap: pretty;
 }
 
-.settings-detail :is(input:not([type="radio"]), textarea) {
-    border-radius: 10px;
-    background-color: hsl(var(--muted) / 45%);
-}
-
 .proxy-modes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

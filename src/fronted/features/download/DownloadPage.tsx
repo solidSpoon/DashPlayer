@@ -167,7 +167,7 @@ const StageActivityGroup: React.FC<{
                                     </span>
                                 </div>
                                 {tool.output && (
-                                    <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
+                                    <pre className="mt-1.5 max-h-40 overflow-auto scrollbar-thin whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
                                         {tool.output}
                                     </pre>
                                 )}
@@ -778,7 +778,7 @@ export default function DownloadPage() {
                     )}
                 </header>
                 {!session ? (
-                    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[6%] pb-16 pt-5">
+                    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-thin px-[6%] pb-16 pt-5">
                         <div className="m-auto w-full max-w-2xl space-y-5">
                             <div className="space-y-2 pb-3 text-center">
                                 <h2 className="ui-title tracking-tight">粘贴链接，下载视频</h2>
@@ -880,7 +880,7 @@ export default function DownloadPage() {
                     </main>
                 ) : (
                     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-                        <div className="flex-1 overflow-y-auto px-6 py-4 select-text">
+                        <div className="flex-1 overflow-y-auto scrollbar-thin px-6 py-4 select-text">
                             <div className="mx-auto max-w-3xl space-y-5">
                                 {(() => {
                                     const stageText = activeStageLabel(progress);
@@ -962,7 +962,7 @@ export default function DownloadPage() {
                                         }
 
                                         return (
-                                            <pre key={item.id} className="max-h-40 overflow-auto rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 font-mono text-[11px] text-amber-700 dark:text-amber-300">
+                                            <pre key={item.id} className="max-h-40 overflow-auto scrollbar-thin rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 font-mono text-[11px] text-amber-700 dark:text-amber-300">
                                                 {item.text}
                                             </pre>
                                         );

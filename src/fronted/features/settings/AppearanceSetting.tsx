@@ -95,7 +95,7 @@ const AppearanceSetting = () => {
     const [primarySize, translationSize] = previewSizes[previewMode][currentFontSize];
 
     return (
-        <form className="settings-scroll appearance-settings" onSubmit={(event) => {
+        <form className="scrollbar-thin appearance-settings" onSubmit={(event) => {
             event.preventDefault();
             flush().catch((error) => {
                 logger.error('flush appearance settings failed', { error });

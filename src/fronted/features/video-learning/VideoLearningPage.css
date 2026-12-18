@@ -56,7 +56,6 @@
     padding: 16px var(--studio-space) 12px;
     gap: 16px;
     overflow-y: auto;
-    scrollbar-width: thin;
 }
 
 .studio-focus { flex: 1; min-height: 316px; }

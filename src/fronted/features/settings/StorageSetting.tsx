@@ -216,7 +216,7 @@ const StorageSetting = () => {
                             <AlertDialogFooter>
                                 <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
                                 <AlertDialogAction
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    destructive
                                     onClick={() => handleClear().catch(() => undefined)}
                                 >
                                     {t('storage.resetConfirmOk')}

@@ -233,7 +233,7 @@ export const LocalLlmCard: React.FC<LocalLlmCardProps> = ({
                                                 </AlertDialogHeader>
                                                 <AlertDialogFooter>
                                                     <AlertDialogCancel>{t('serviceCredentials.localAi.cancelDelete')}</AlertDialogCancel>
-                                                    <AlertDialogAction onClick={() => onDeleteModel(model.modelId)}>
+                                                    <AlertDialogAction destructive onClick={() => onDeleteModel(model.modelId)}>
                                                         {t('serviceCredentials.localAi.confirmDelete')}
                                                     </AlertDialogAction>
                                                 </AlertDialogFooter>

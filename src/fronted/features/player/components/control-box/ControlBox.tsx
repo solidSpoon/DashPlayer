@@ -164,7 +164,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
       className={cn(
         '@container w-full overflow-y-auto p-4',
         reserveTitleBar && 'pt-9',
-        'scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-thumb-rounded scrollbar-track-transparent'
+        'scrollbar-thin'
       )}
     >
         <div className="playback-controls-grid grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">

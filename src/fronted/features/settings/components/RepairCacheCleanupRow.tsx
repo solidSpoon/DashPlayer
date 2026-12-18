@@ -143,7 +143,7 @@ const RepairCacheCleanupRow = ({ enabled, onCleaned }: RepairCacheCleanupRowProp
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('storage.resetConfirmCancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            destructive
                             onClick={() => void handleClear()}
                         >
                             {t('storage.repairCacheCleanup.confirmOk')}
