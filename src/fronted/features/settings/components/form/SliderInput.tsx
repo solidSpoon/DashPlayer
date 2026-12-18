@@ -52,10 +52,11 @@ const SliderInput = ({
                 return (
                     <button
                         key={val}
+                        aria-pressed={isSelected}
                         type="button"
                         onClick={() => setValue(val)}
                         className={cn(
-                            'flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer',
+                            'flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer',
                             isSelected
                                 ? 'bg-background text-foreground shadow-xs ring-1 ring-black/5 dark:ring-white/10'
                                 : 'text-muted-foreground hover:text-foreground hover:bg-background/40'

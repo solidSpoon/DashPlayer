@@ -1,5 +1,7 @@
 {
     "layoutTitle": "Settings",
+    "expandNavigation": "Expand settings navigation",
+    "collapseNavigation": "Collapse settings navigation",
     "common": {
         "viewDocs": "View docs",
         "docs": "Documentation",
@@ -111,6 +113,7 @@
     "shortcut": {
         "title": "Shortcuts",
         "description": "Customize keyboard shortcuts for playback, subtitles, and tools. Supports multiple keybindings per action.",
+        "clearSearch": "Clear search",
         "searchPlaceholder": "Search shortcuts or action names...",
         "groups": {
             "playback": "Playback & Control",

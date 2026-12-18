@@ -119,6 +119,7 @@ const AppearanceSetting = () => {
                                 return (
                                     <button
                                         key={option.value}
+                                        aria-pressed={isSelected}
                                         type="button"
                                         onClick={() => {
                                             setValue('theme', option.value, {
@@ -129,11 +130,11 @@ const AppearanceSetting = () => {
                                         className={cn(
                                             'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg border text-xs font-medium transition-all duration-150 cursor-pointer select-none',
                                             isSelected
-                                                ? 'border-primary/80 bg-primary/10 text-primary shadow-xs ring-1 ring-primary/20'
+                                                ? 'border-primary/80 bg-primary/10 text-foreground shadow-xs ring-1 ring-primary/20'
                                                 : 'border-border/70 bg-card hover:bg-muted/50 hover:border-border text-muted-foreground hover:text-foreground'
                                         )}
                                     >
-                                        <IconComponent className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                        <IconComponent className={cn('h-3.5 w-3.5 shrink-0', isSelected ? 'text-foreground' : 'text-muted-foreground')} />
                                         <span>{option.label}</span>
                                     </button>
                                 );
@@ -202,6 +203,7 @@ const AppearanceSetting = () => {
                             <div className="flex items-center gap-1.5 p-0.5 rounded-lg bg-muted/60 dark:bg-neutral-800/80 border border-border/60">
                                 <button
                                     type="button"
+                                    aria-pressed={previewMode === 'main'}
                                     onClick={() => setPreviewMode('main')}
                                     className={cn(
                                         'px-2.5 py-1 rounded-md text-xs font-medium transition-all duration-150 cursor-pointer',
@@ -214,6 +216,7 @@ const AppearanceSetting = () => {
                                 </button>
                                 <button
                                     type="button"
+                                    aria-pressed={previewMode === 'side'}
                                     onClick={() => setPreviewMode('side')}
                                     className={cn(
                                         'px-2.5 py-1 rounded-md text-xs font-medium transition-all duration-150 cursor-pointer',

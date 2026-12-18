@@ -1,5 +1,7 @@
 {
     "layoutTitle": "设置",
+    "expandNavigation": "展开设置导航",
+    "collapseNavigation": "收起设置导航",
     "common": {
         "viewDocs": "查看文档",
         "docs": "文档",
@@ -111,6 +113,7 @@
     "shortcut": {
         "title": "快捷键",
         "description": "自定义播放、字幕与工具操作的键盘快捷键，支持单个功能绑定多个按键组合。",
+        "clearSearch": "清空搜索",
         "searchPlaceholder": "搜索快捷键或功能名称...",
         "groups": {
             "playback": "播放与控制",

@@ -115,11 +115,11 @@ const KeyBadge = ({ keys }: { keys: string }) => {
     }
     const list = keys.split(',').map((k) => k.trim()).filter(Boolean);
     return (
-        <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex flex-wrap justify-end gap-3 items-center">
             {list.map((shortcut) => (
                 <div
                     key={shortcut}
-                    className="inline-flex items-center gap-1 bg-muted/40 hover:bg-muted/70 px-1.5 py-1 rounded-md border border-border/50 transition-colors"
+                    className="inline-flex flex-wrap items-center gap-1"
                 >
                     {shortcut.split('+').map((k, idx) => (
                         <React.Fragment key={idx}>
@@ -602,6 +602,28 @@ const ShortcutSetting = () => {
                 title={t('shortcut.title')}
                 description={t('shortcut.description')}
                 contentClassName="space-y-6"
+                tools={
+                    <div className="relative w-full max-w-72">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                        <Input
+                            aria-label={t('shortcut.searchPlaceholder')}
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder={t('shortcut.searchPlaceholder')}
+                            className="h-9 pl-9 pr-8"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                aria-label={t('shortcut.clearSearch')}
+                                onClick={() => setSearchQuery('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        )}
+                    </div>
+                }
             >
                 {autoSaveStatus === 'error' && autoSaveError && (
                     <div
@@ -611,26 +633,6 @@ const ShortcutSetting = () => {
                         {autoSaveError}
                     </div>
                 )}
-
-                {/* 搜索过滤条 */}
-                <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <Input
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={t('shortcut.searchPlaceholder')}
-                        className="pl-9 bg-background/80 pr-8"
-                    />
-                    {searchQuery && (
-                        <button
-                            type="button"
-                            onClick={() => setSearchQuery('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="w-4 h-4" />
-                        </button>
-                    )}
-                </div>
 
                 {filteredGroups.length === 0 ? (
                     <div className="text-center py-12 text-muted-foreground text-sm">
@@ -733,16 +735,16 @@ const ShortcutRow = ({
 
     return (
         <TableRow className="group/row hover:bg-muted/40 transition-colors">
-            <TableCell className="py-2.5 w-[46%]">
+            <TableCell className="py-2.5 w-[52%]">
                 <div className="space-y-0.5">
                     <div className="text-sm font-medium text-foreground">{title}</div>
                     <div className="text-xs text-muted-foreground leading-relaxed">{description}</div>
                 </div>
             </TableCell>
-            <TableCell className="py-2.5">
+            <TableCell className="py-2.5 text-right">
                 <KeyBadge keys={value} />
             </TableCell>
-            <TableCell className="py-2.5 w-24 text-right">
+            <TableCell className="py-2.5 pl-0 w-20 text-right">
                 <div className="flex items-center justify-end gap-1">
                     <Tooltip>
                         <TooltipTrigger asChild>
@@ -751,6 +753,7 @@ const ShortcutRow = ({
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                aria-label={editLabel}
                                 onClick={() => triggerRef.current?.click()}
                             >
                                 <Pencil className="h-3.5 w-3.5" />
@@ -770,6 +773,7 @@ const ShortcutRow = ({
                                         ? 'text-muted-foreground/30 hover:text-muted-foreground/60 cursor-default'
                                         : 'text-muted-foreground hover:text-foreground'
                                 }`}
+                                aria-label={resetDefaultLabel}
                                 disabled={isDefault}
                                 onClick={() => onChange(defaultValue)}
                             >
