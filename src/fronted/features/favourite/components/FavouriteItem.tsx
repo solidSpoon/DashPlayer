@@ -3,10 +3,9 @@ import { usePlayer } from '@/fronted/features/player/playerStore';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/fronted/lib/utils';
-import PlaybackCover from '@/fronted/components/shared/common/PlaybackCover';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { Button } from '@/fronted/components/ui/button';
-import { Trash2, Play } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { ClipMeta, OssBaseMeta, ClipSrtLine } from '@/common/types/clipMeta';
 
 /**
@@ -65,7 +64,7 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           event.preventDefault();
           playFromBeginning();
         }}
-        className="relative flex flex-col saved-thumbnail shrink-0 aspect-video rounded-lg overflow-hidden bg-muted cursor-pointer"
+        className="flex flex-col saved-thumbnail shrink-0 aspect-video rounded-lg overflow-hidden bg-muted cursor-pointer"
       >
         <img
           className="w-full h-full object-cover"
@@ -73,15 +72,6 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           alt=""
           loading="lazy"
         />
-        {isSelected ? (
-          <PlaybackCover />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center transition-opacity opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-            <div className="size-7 rounded-full bg-black/55 text-white flex items-center justify-center">
-              <Play className="w-3 h-3 ml-0.5 fill-current" />
-            </div>
-          </div>
-        )}
       </div>
 
       {/* 文本内容与信息 */}

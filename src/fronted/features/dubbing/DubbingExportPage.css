@@ -9,6 +9,11 @@
 .dubbing-videos, .dubbing-pane { container-type: inline-size; }
 .dubbing-cover { width: clamp(72px, 30cqw, 132px); }
 
+.dubbing-videos [aria-current="true"] .dubbing-cover {
+    outline: 2px solid hsl(var(--foreground) / 80%);
+    outline-offset: 2px;
+}
+
 .dubbing-stage {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);

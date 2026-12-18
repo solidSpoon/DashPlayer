@@ -225,7 +225,7 @@ const FavouritePlayer = ({ clips }: FavouritePlayerProps) => {
   }
 
   return (
-    <div className="saved-player mx-auto flex flex-col gap-2 select-none" data-preview-playing={playing}>
+    <div className="saved-player mx-auto flex flex-col gap-2 select-none">
       {/* 视频主播放窗口 */}
       <AspectRatio ratio={16 / 9} className="w-full">
         <div className="w-full h-full rounded-xl overflow-hidden bg-black shadow-xs">

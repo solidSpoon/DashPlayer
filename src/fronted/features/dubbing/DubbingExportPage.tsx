@@ -22,7 +22,6 @@ import {
 } from '@/fronted/components/ui/alert-dialog';
 import DubbingPreviewPane, { type VideoExportState } from './components/DubbingPreviewPane';
 
-import PlaybackCover from '@/fronted/components/shared/common/PlaybackCover';
 import './DubbingExportPage.css';
 
 const logger = getRendererLogger('DubbingExportPage');
@@ -192,7 +191,7 @@ export default function DubbingExportPage() {
                         <p className="text-sm text-muted-foreground max-w-sm text-balance leading-relaxed">{t('dubbingExport.empty.guide')}</p>
                     </div>
                 ) : (
-                    <div className="dubbing-library playback-library">
+                    <div className="dubbing-library">
                         {/* 左栏：缩略图 + 标题 + 已录句数 */}
                         <div className="dubbing-videos min-h-0 overflow-y-auto scrollbar-thin flex flex-col gap-1">
                             {entries.map((entry) => {
@@ -215,20 +214,19 @@ export default function DubbingExportPage() {
                                         className="group shrink-0 rounded-xl p-2.5 cursor-pointer"
                                     >
                                         <div className="flex items-center gap-3">
-                                            <div className="dubbing-cover relative aspect-video shrink-0 rounded-lg overflow-hidden bg-muted flex items-center justify-center">
+                                            <div className="dubbing-cover aspect-video shrink-0 rounded-lg overflow-hidden bg-muted flex items-center justify-center">
                                                 {thumbUrl ? (
                                                     <img
                                                         src={thumbUrl}
                                                         alt={entry.videoName}
-                                                        className="w-full h-full object-cover transition-opacity group-hover:opacity-80"
+                                                        className="w-full h-full object-cover"
                                                     />
-                                                ) : !isSelected && (
+                                                ) : (
                                                     <AudioLines className="size-4 text-muted-foreground/60 group-hover:text-foreground" />
                                                 )}
-                                                {isSelected && <PlaybackCover />}
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <div className="text-sm font-semibold text-foreground line-clamp-2 [overflow-wrap:anywhere]" title={entry.videoPath}>
+                                                <div className="text-sm font-semibold text-foreground group-hover:underline underline-offset-4 line-clamp-2 [overflow-wrap:anywhere]" title={entry.videoPath}>
                                                     {entry.videoName}
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-1.5">

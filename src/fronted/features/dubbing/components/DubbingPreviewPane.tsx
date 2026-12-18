@@ -539,25 +539,17 @@ export default function DubbingPreviewPane({
         const showOverHint = speedFactor >= 1.05 && overSec >= 0.1;
         return (
             <div className="dubbing-take flex flex-wrap items-center gap-1">
-                <span
-                    className={cn(
-                        'inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] tabular-nums',
-                        showOverHint
-                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-400'
-                            : 'text-muted-foreground',
-                    )}
-                    title={
-                        showOverHint
-                            ? t('dubbingExport.preview.speedUpHint', {
-                                over: overSec.toFixed(1),
-                                rate: speedFactor.toFixed(1),
-                            })
-                            : undefined
-                    }
-                >
-                    <Mic className="w-3 h-3" />
-                    {showOverHint && `+${overSec.toFixed(1)}s`}
-                </span>
+                {showOverHint && (
+                    <span
+                        className="rounded-md bg-amber-500/15 px-1 py-0.5 text-[11px] tabular-nums text-amber-800 dark:text-amber-400"
+                        title={t('dubbingExport.preview.speedUpHint', {
+                            over: overSec.toFixed(1),
+                            rate: speedFactor.toFixed(1),
+                        })}
+                    >
+                        +{overSec.toFixed(1)}s
+                    </span>
+                )}
                 <Button
                     type="button"
                     size="sm"
@@ -597,10 +589,7 @@ export default function DubbingPreviewPane({
     };
 
     return (
-        <div
-            className="dubbing-pane w-full h-full min-h-0 flex flex-col gap-4 overflow-hidden"
-            data-preview-playing={playing || playingTakeIndex !== null}
-        >
+        <div className="dubbing-pane w-full h-full min-h-0 flex flex-col gap-4 overflow-hidden">
             <div className="dubbing-stage">
                 <div className="dubbing-video min-w-0">
                     <AspectRatio ratio={16 / 9} className="w-full">

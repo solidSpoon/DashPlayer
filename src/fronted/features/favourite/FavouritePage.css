@@ -12,6 +12,11 @@
 
 
 .saved-thumbnail { width: clamp(96px, 12cqw, 160px); }
+[aria-current="true"] > .saved-thumbnail {
+    outline: 2px solid hsl(var(--foreground) / 80%);
+    outline-offset: 2px;
+}
+
 .saved-player { width: min(100%, 105vh); }
 
 @container (max-width: 820px) {
