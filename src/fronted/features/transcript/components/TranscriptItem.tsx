@@ -202,12 +202,13 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
     const extLabel = fInfo?.extName ? fInfo.extName.replace(/^\./, '').toUpperCase() : '';
     const subMeta = [folderLabel, extLabel].filter(Boolean).join(' · ') || file;
 
+    /** 用图标和文字标明任务状态，较长的进度说明可悬停查看。 */
     const renderInlineStatus = () => {
         if (isRunning) {
             return (
-                <span className="inline-flex items-center gap-1 text-foreground/80 font-medium tabular-nums">
+                <span className="inline-flex min-w-0 items-center gap-1.5 font-medium tabular-nums">
                     <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
-                    <span>{msg}</span>
+                    <span className="truncate">{msg}</span>
                 </span>
             );
         }
@@ -224,7 +225,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
         }
         if (isFailed) {
             return (
-                <span className="inline-flex items-center gap-1 text-destructive font-medium truncate" title={msg}>
+                <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium truncate" title={msg}>
                     <XCircle className="h-3 w-3 shrink-0" />
                     <span className="truncate">{msg}</span>
                 </span>
@@ -251,20 +252,21 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
             ref={containerRef}
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
-            className="relative h-[84px] shrink-0 overflow-hidden rounded-xl border border-border/70 bg-card px-3.5 shadow-2xs hover:border-border hover:shadow-xs transition-all group flex items-center gap-3.5"
+            className="media-task-row transcript-row shrink-0 rounded-xl transition-colors"
+            data-running={isRunning}
         >
             {/* 左侧缩略图 + 文件信息 + 内联状态 */}
             <div className="flex-1 min-w-0">
                 <TooltipProvider>
                     <Tooltip>
-                        <TooltipTrigger className="text-left flex items-center gap-3.5 w-full min-w-0">
+                        <TooltipTrigger className="text-left flex items-center gap-3 w-full min-w-0">
                             <HoverVideoThumbnail
                                 hovered={hover}
                                 previewPath={isVideo ? file : null}
                                 thumbnailPath={thumbnail}
                                 thumbnailTime={0}
                                 alt={fInfo?.baseName || file}
-                                className="w-[106px] h-[60px] shrink-0 rounded-lg border border-border/60 bg-muted/60 text-muted-foreground"
+                                className="media-task-preview aspect-video shrink-0 rounded-lg bg-muted text-muted-foreground"
                                 fallback={
                                     <div className="flex h-full w-full items-center justify-center">
                                         {isVideo ? (
@@ -276,25 +278,38 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                                 }
                             />
                             <div className="min-w-0 flex-1 overflow-hidden">
-                                <div className="truncate text-sm font-medium text-foreground">
+                                <div className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
                                     {fInfo?.baseName || file}
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground/80 mt-1.5 min-w-0">
-                                    <span className="shrink-0">{subMeta}</span>
-                                    <span className="text-border shrink-0">•</span>
-                                    <span className="min-w-0 truncate">{renderInlineStatus()}</span>
+                                <div className="mt-1 truncate text-xs text-muted-foreground">{subMeta}</div>
+                                <div className="mt-1.5 flex items-center gap-2 text-xs">
+                                    {renderInlineStatus()}
+                                    {isRunning && progressPercent !== null && !percentMatch && (
+                                        <span className="ml-auto tabular-nums">{progressPercent}%</span>
+                                    )}
                                 </div>
+                                {isRunning && progressPercent !== null && (
+                                    <div
+                                        role="progressbar"
+                                        aria-label={fInfo?.baseName || file}
+                                        aria-valuenow={progressPercent}
+                                        className="mt-2 h-1 overflow-hidden rounded-full bg-foreground/10"
+                                    >
+                                        <div className="h-full rounded-full bg-primary motion-safe:transition-[width] duration-300"
+                                            style={{ width: `${progressPercent}%` }} />
+                                    </div>
+                                )}
                             </div>
                         </TooltipTrigger>
                         <TooltipContent className="text-xs max-w-md break-all">
-                            {isFailed && task.result?.message ? `${file}\n${task.result.message}` : file}
+                            {(isFailed || isRunning) && task.result?.message ? `${file}\n${task.result.message}` : file}
                         </TooltipContent>
                     </Tooltip>
                 </TooltipProvider>
             </div>
 
-            {/* 右侧操作按钮组：固定主按钮槽位（w-20）+ 最右删除占位槽（w-8），保证所有状态垂直对齐 */}
-            <div className="shrink-0 flex items-center justify-end gap-1.5">
+            {/* 窄列时操作区移至文件信息下方 */}
+            <div className="shrink-0 flex items-center justify-end gap-1">
                 {isDone && (
                     <TooltipProvider>
                         <Tooltip>
@@ -303,7 +318,8 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                                     onClick={() => void handleStart()}
                                     variant="ghost"
                                     size="sm"
-                                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                                    aria-label={t('subtitleWorkspace.actions.retranscribe')}
+                                    className="size-8 p-0 text-muted-foreground hover:text-foreground"
                                 >
                                     <RotateCcw className="h-3.5 w-3.5" />
                                 </Button>
@@ -321,7 +337,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                         variant="secondary"
                         size="sm"
                         disabled={openingPlayer}
-                        className="h-8 w-20 px-0 gap-1 text-xs font-medium shadow-2xs justify-center"
+                        className="h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
                     >
                         {openingPlayer ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -333,9 +349,9 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                 ) : (!isRunning || isFinished) ? (
                     <Button
                         onClick={() => void handleStart()}
-                        variant="outline"
+                        variant="secondary"
                         size="sm"
-                        className="h-8 w-20 px-0 gap-1 text-xs font-medium text-foreground/85 hover:text-foreground hover:border-foreground/30 shadow-2xs justify-center"
+                        className="h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
                     >
                         {isFailedOrCancelled && <RotateCcw className="h-3.5 w-3.5" />}
                         <span>
@@ -347,9 +363,9 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                 ) : (
                     <Button
                         onClick={handleCancelTranscription}
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
-                        className="h-8 w-20 px-0 text-xs font-medium text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 transition-colors justify-center"
+                        className="h-8 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/5"
                         disabled={cancelling}
                     >
                         {cancelling && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
@@ -361,11 +377,12 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                     </Button>
                 )}
 
-                {isFinished ? (
+                {isFinished && (
                     <TooltipProvider>
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button
+                                    aria-label={t('subtitleWorkspace.actions.delete')}
                                     onClick={() => void onDelete()}
                                     variant="ghost"
                                     size="sm"
@@ -379,20 +396,8 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                             </TooltipContent>
                         </Tooltip>
                     </TooltipProvider>
-                ) : (
-                    <div className="h-8 w-8 shrink-0" aria-hidden="true" />
                 )}
             </div>
-
-            {/* 卡片底边进度条：绝对定位贴底，不改变卡片固定高度 */}
-            {isRunning && progressPercent !== null && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-muted/70">
-                    <div
-                        className="h-full bg-primary transition-all duration-300"
-                        style={{ width: `${progressPercent}%` }}
-                    />
-                </div>
-            )}
         </div>
     );
 };

@@ -1,0 +1,9 @@
+@container (max-width: 460px) {
+    .media-task-row.transcript-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+        padding: 10px 8px;
+    }
+    .transcript-row .media-task-preview { width: 23cqw; }
+}

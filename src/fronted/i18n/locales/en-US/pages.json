@@ -100,7 +100,7 @@
     },
     "playbackRepair": {
         "title": "Fix Playback Issues",
-        "description": "Diagnose compatibility issues and build smooth repaired copies in managed storage without touching your source folders",
+        "description": "Check compatibility and save repaired copies separately. Originals stay intact.",
         "empty": {
             "title": "No videos queued yet",
             "guide": "Pick recent videos or entire folders from the left, or import local media files to start checking"
@@ -129,6 +129,7 @@
         "applyAudioTrack": "Use selected track",
         "cancel": "Cancel",
         "delete": "Delete",
+        "cancelGroup": "Cancel and remove group",
         "removeGroup": "Remove group",
         "removeFromList": "Remove from list (keep repaired copy)",
         "clearCompleted": "Clear finished",
@@ -183,7 +184,7 @@
             "statusColumn": "Status",
             "actionColumn": "Actions",
             "empty": "No videos in queue",
-            "emptyDesc": "Select media files from the left panel or click a recent project to get started"
+            "emptyDesc": "Click a file on the left to queue it, then choose Transcribe or Start All."
         },
         "status": {
             "notStarted": "Not started",

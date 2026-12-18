@@ -100,7 +100,7 @@
     },
     "playbackRepair": {
         "title": "修复播放问题",
-        "description": "检测媒体兼容性并生成可流畅播放的修复版，不改动您的原始文件夹",
+        "description": "检查播放兼容性，单独保存修复版，原文件保持不变。",
         "empty": {
             "title": "暂无待检查或修复的视频",
             "guide": "从左侧最近浏览中点选单集、一键加入整个文件夹，或导入本地媒体文件开始检查"
@@ -129,6 +129,7 @@
         "applyAudioTrack": "使用所选音轨修复",
         "cancel": "取消",
         "delete": "删除",
+        "cancelGroup": "取消并移出此组",
         "removeGroup": "移出此组",
         "removeFromList": "移出列表（保留修复版）",
         "clearCompleted": "清空已完成",
@@ -183,7 +184,7 @@
             "statusColumn": "状态",
             "actionColumn": "操作",
             "empty": "暂无待转录的视频",
-            "emptyDesc": "从左侧选择媒体文件或点击已浏览项目，快速添加至转录队列"
+            "emptyDesc": "点击左侧文件加入队列，再选择「转录」或「全部开始」。"
         },
         "status": {
             "notStarted": "未开始",

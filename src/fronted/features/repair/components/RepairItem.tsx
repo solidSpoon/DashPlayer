@@ -45,28 +45,15 @@ import { repairApi } from '../repairApi';
 import i18n from '@/fronted/i18n';
 import MediaUtil from '@/common/utils/MediaUtil';
 
-/** 各状态的配色：绿色表示没问题，琥珀表示要处理，红色表示失败。 */
-const STATUS_STYLE: Record<string, string> = {
-    init: 'bg-muted text-muted-foreground',
-    todo: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-    in_progress: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
-    done: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
-    playable: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
-    cancelled: 'bg-muted text-muted-foreground',
-    failed: 'bg-destructive/15 text-destructive',
-    discarded: 'bg-muted text-muted-foreground/70',
-};
-
-/** 状态圆点颜色。 */
-const STATUS_DOT: Record<string, string> = {
-    init: 'bg-muted-foreground/50',
-    todo: 'bg-amber-500',
-    in_progress: 'bg-sky-500',
-    done: 'bg-emerald-500',
-    playable: 'bg-emerald-500',
-    cancelled: 'bg-muted-foreground/50',
-    failed: 'bg-destructive',
-    discarded: 'bg-muted-foreground/40',
+/** 状态文字随任务变化，运行中的任务另用进度条标识。 */
+const STATUS_STYLE: Record<RepairTaskState, string> = {
+    init: 'text-muted-foreground',
+    todo: 'text-amber-800 dark:text-amber-300',
+    in_progress: 'text-foreground',
+    done: 'text-emerald-700 dark:text-emerald-400',
+    cancelled: 'text-muted-foreground',
+    failed: 'text-red-700 dark:text-red-400',
+    discarded: 'text-muted-foreground',
 };
 
 /**
@@ -250,7 +237,6 @@ export function ReRepairPopover({
 const RepairItem = ({
     id,
     task,
-    className,
     highlighted,
     onRepair,
     onForceRepair,
@@ -260,7 +246,6 @@ const RepairItem = ({
 }: {
     id?: string;
     task: RepairTask;
-    className?: string;
     highlighted?: boolean;
     onRepair: () => void;
     onForceRepair: (recipe: RepairRecipe, audioStreamIndex?: number) => void;
@@ -334,21 +319,7 @@ const RepairItem = ({
         }
     };
 
-    /**
-     * 取状态配色键。
-     */
-    const statusKey = (): string => {
-        if (isRunning) {
-            return RepairTaskState.IN_PROGRESS;
-        }
-        if (hasFreshCache) {
-            return 'done';
-        }
-        if (task.status !== RepairTaskState.DONE) {
-            return task.status ?? 'init';
-        }
-        return task.recipe || (task.reason !== undefined && task.reason !== 'playable') ? 'done' : 'playable';
-    };
+    const statusKey = isRunning ? RepairTaskState.IN_PROGRESS : hasFreshCache ? RepairTaskState.DONE : task.status;
 
     /**
      * 生成第二行说明文本。
@@ -371,11 +342,9 @@ const RepairItem = ({
                     id={id}
                     onMouseEnter={() => setHover(true)}
                     onMouseLeave={() => setHover(false)}
-                    className={cn(
-                        'group flex gap-3.5 p-3 relative rounded-xl overflow-hidden transition-all text-foreground select-none',
-                        highlighted && 'ring-2 ring-primary/60 bg-primary/5',
-                        className,
-                    )}
+                    className="media-task-row min-w-0 rounded-xl transition-colors select-none"
+                    data-running={isRunning}
+                    data-highlighted={highlighted}
                 >
                     {/* 缩略图：已有受管缓存或确认可播的媒体支持悬停静音预览 */}
                     <HoverVideoThumbnail
@@ -384,7 +353,7 @@ const RepairItem = ({
                         thumbnailPath={url}
                         thumbnailTime={5}
                         alt={file}
-                        className="w-32 sm:w-36 shrink-0 rounded-lg bg-muted/60 border border-border/40 aspect-video"
+                        className="media-task-preview shrink-0 rounded-lg bg-muted aspect-video"
                         fallback={
                             <div className="flex h-full w-full items-center justify-center">
                                 {isAudio ? (
@@ -396,7 +365,7 @@ const RepairItem = ({
                         }
                     >
                         {videoLength !== undefined && (
-                            <div className="z-10 pointer-events-none absolute bottom-1 right-1 text-white bg-black/75 backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
+                            <div className="z-10 pointer-events-none absolute bottom-1 right-1 text-white bg-black/70 rounded px-1.5 py-0.5 text-[10px] font-mono leading-none">
                                 {TimeUtil.secondToTimeStrCompact(videoLength)}
                             </div>
                         )}
@@ -406,10 +375,10 @@ const RepairItem = ({
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                         <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                                <span className="text-xs font-medium text-foreground line-clamp-1 break-all leading-snug" title={file}>
+                                <span className="text-sm font-semibold text-foreground line-clamp-2 [overflow-wrap:anywhere] leading-snug" title={file}>
                                     {file.split(/[/\\]/).pop() || file}
                                 </span>
-                                <span className="text-[11px] text-muted-foreground truncate" title={detailText()}>
+                                <span className="text-xs text-muted-foreground truncate" title={detailText()}>
                                     {detailText()}
                                 </span>
                             </div>
@@ -421,7 +390,8 @@ const RepairItem = ({
                                             type="button"
                                             size="icon"
                                             variant="ghost"
-                                            className="h-6.5 w-6.5 shrink-0 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                            aria-label={t('playbackRepair.playAction')}
+                                            className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 onPlay();
@@ -435,27 +405,26 @@ const RepairItem = ({
                             )}
                         </div>
 
-                        <div className="w-full flex items-center justify-between gap-2 mt-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2">
                             {/* 状态徽章 */}
                             <div
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium truncate min-w-0',
-                                    STATUS_STYLE[statusKey()] ?? STATUS_STYLE.init,
+                                    'inline-flex items-center gap-1.5 text-xs font-medium tabular-nums min-w-0',
+                                    statusKey === undefined ? STATUS_STYLE.init : STATUS_STYLE[statusKey],
                                 )}
                                 title={statusText()}
                             >
-                                <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', STATUS_DOT[statusKey()] ?? STATUS_DOT.init)} />
                                 <span className="truncate">{statusText()}</span>
                             </div>
 
                             {/* 右侧动作区：依据当前状态提供真实主动作，不再出现灰掉的禁用主按钮 */}
-                            <div className="flex items-center gap-1 shrink-0">
+                            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
                                 {isRunning ? (
                                     <Button
                                         type="button"
                                         size="sm"
-                                        variant="outline"
-                                        className="h-6.5 px-2.5 text-xs"
+                                        variant="secondary"
+                                        className="h-8 rounded-lg px-2.5 text-xs"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             onRemove();
@@ -464,7 +433,7 @@ const RepairItem = ({
                                         {t('playbackRepair.cancel')}
                                     </Button>
                                 ) : isProbing ? (
-                                    <Button type="button" size="sm" variant="secondary" disabled className="h-6.5 px-2.5 text-xs">
+                                    <Button type="button" size="sm" variant="secondary" disabled className="h-8 rounded-lg px-2.5 text-xs">
                                         {t('playbackRepair.status.init')}
                                     </Button>
                                 ) : (
@@ -476,7 +445,8 @@ const RepairItem = ({
                                                     type="button"
                                                     size="icon"
                                                     variant="ghost"
-                                                    className="h-6.5 w-6.5 text-muted-foreground hover:text-foreground"
+                                                    aria-label={t('playbackRepair.removeFromList')}
+                                                    className="size-8 text-muted-foreground hover:text-foreground"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         onRemove();
@@ -500,8 +470,8 @@ const RepairItem = ({
                                                     <Button
                                                         type="button"
                                                         size="sm"
-                                                        variant="outline"
-                                                        className="h-6.5 px-2.5 text-xs gap-1"
+                                                        variant="secondary"
+                                                        className="h-8 rounded-lg px-2.5 text-xs gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <RotateCcw className="h-3 w-3" />
@@ -519,8 +489,8 @@ const RepairItem = ({
                                                     <Button
                                                         type="button"
                                                         size="sm"
-                                                        variant="outline"
-                                                        className="h-6.5 px-2.5 text-xs gap-1"
+                                                        variant="secondary"
+                                                        className="h-8 rounded-lg px-2.5 text-xs gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <Wrench className="h-3 w-3" />
@@ -532,8 +502,8 @@ const RepairItem = ({
                                             <Button
                                                 type="button"
                                                 size="sm"
-                                                variant="default"
-                                                className="h-6.5 px-2.5 text-xs font-medium"
+                                                variant="secondary"
+                                                className="h-8 rounded-lg px-2.5 text-xs font-medium"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     onRepair();
@@ -546,15 +516,15 @@ const RepairItem = ({
                                 )}
                             </div>
                         </div>
+                        {isRunning && (
+                            <Progress
+                                aria-label={file}
+                                aria-valuenow={progress}
+                                className="mt-2 h-1 bg-foreground/10 [&>*]:transition-transform [&>*]:duration-500"
+                                value={progress}
+                            />
+                        )}
                     </div>
-
-                    {/* 底部进度条 */}
-                    {isRunning && (
-                        <Progress
-                            className="absolute bottom-0 left-0 w-full rounded-none h-1 bg-muted/40 [&>*]:transition-transform [&>*]:duration-500"
-                            value={progress}
-                        />
-                    )}
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
