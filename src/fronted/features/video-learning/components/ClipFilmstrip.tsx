@@ -170,7 +170,7 @@ export default function ClipFilmstrip({
       {/* 顶部微信息栏：片段总数与紧凑翻页 */}
       <div className="flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-medium text-foreground/90">
+          <span className="font-semibold text-sm text-foreground">
             {tPages('vocabularyStudio.filmstrip.title')}
           </span>
           <span className="text-muted-foreground tabular-nums">
@@ -246,7 +246,7 @@ export default function ClipFilmstrip({
       <div
         ref={stripRef}
         onWheel={handleWheel}
-        className="flex gap-2.5 overflow-x-auto pb-1 pt-0.5 px-0.5 scrollbar-thin"
+        className="flex gap-3.5 overflow-x-auto pb-1 pt-1 px-1 scrollbar-thin"
       >
         {clips.map((clip, idx) => {
           const title = extractVideoTitle(clip.videoName);
@@ -265,15 +265,10 @@ export default function ClipFilmstrip({
               }}
               role="button"
               tabIndex={0}
+              aria-current={isPlaying}
               className={cn(
-                'w-44 shrink-0 overflow-hidden rounded-xl cursor-pointer transition-all duration-150 group bg-card text-card-foreground border border-border/60 flex flex-col',
-                isPlaying
-                  ? 'ring-2 ring-primary border-transparent shadow-xs'
-                  : 'hover:border-border hover:shadow-xs',
-                clip.sourceType === 'local' && !isPlaying
-                  ? 'border-dashed border-amber-400/80 dark:border-amber-500/80'
-                  : undefined,
-                isDisliked && !isPlaying && 'opacity-55 hover:opacity-90 border-border/40 bg-muted/30'
+                'studio-clip shrink-0 cursor-pointer group flex flex-col transition-opacity',
+                isDisliked && !isPlaying && 'opacity-55 hover:opacity-90'
               )}
               onClick={(e) => {
                 e.currentTarget.blur();
@@ -287,7 +282,7 @@ export default function ClipFilmstrip({
               }}
             >
               {/* 缩略图区域 */}
-              <div className="relative bg-muted/60 aspect-[16/9] flex items-center justify-center overflow-hidden">
+              <div className="relative rounded-xl bg-muted/60 aspect-[16/9] flex items-center justify-center overflow-hidden">
                 {thumb ? (
                   <img
                     src={thumb}
@@ -303,8 +298,8 @@ export default function ClipFilmstrip({
                     className={cn(
                       'w-full h-full flex items-center justify-center text-white/80',
                       clip.sourceType === 'local'
-                        ? 'bg-gradient-to-br from-amber-400 to-orange-600'
-                        : 'bg-gradient-to-br from-slate-600 to-slate-800',
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                        : 'bg-neutral-800',
                       isDisliked && 'grayscale-[60%]'
                     )}
                   >
@@ -312,7 +307,7 @@ export default function ClipFilmstrip({
                   </div>
                 )}
 
-                <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   <div className="w-7 h-7 rounded-full bg-background/90 text-foreground flex items-center justify-center shadow-sm">
                     <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
                   </div>
@@ -341,7 +336,7 @@ export default function ClipFilmstrip({
                 <div
                   className={cn(
                     'absolute top-1.5 right-1.5 flex items-center gap-1 transition-opacity',
-                    isDisliked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    isDisliked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                   )}
                 >
                   {clip.sourceType !== 'local' && onToggleDislike && (
@@ -425,11 +420,11 @@ export default function ClipFilmstrip({
               </div>
 
               {/* 来源视频名与目标句单行预览 */}
-              <div className="px-2 py-1.5 flex flex-col gap-0.5 min-w-0">
-                <div className="text-[11px] font-medium text-foreground/90 truncate" title={title}>
+              <div className="px-0.5 pt-2 flex flex-col gap-0.5 min-w-0">
+                <div className="text-xs font-medium text-foreground truncate" title={title}>
                   {title}
                 </div>
-                <div className="text-[11px] text-muted-foreground truncate" title={sentencePreview}>
+                <div className="studio-caption text-xs text-muted-foreground truncate" title={sentencePreview}>
                   {sentencePreview || tCommon('noResults')}
                 </div>
               </div>
