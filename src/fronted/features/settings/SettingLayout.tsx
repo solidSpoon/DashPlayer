@@ -22,6 +22,8 @@ interface SettingNavDef {
     labelKey: string;
 }
 
+const COMPACT_NAV_KEY = 'dashplayer.desktop.settings.compactNavigation';
+
 const SETTING_ITEMS: SettingNavDef[] = [
     { key: 'shortcut', icon: Keyboard, labelKey: 'sections.shortcut' },
     { key: 'appearance', icon: Palette, labelKey: 'sections.appearance' },
@@ -35,13 +37,23 @@ const SETTING_ITEMS: SettingNavDef[] = [
 /** 设置分类固定在左侧，长列表与导航独立滚动。设置根路径和通配路由均显示快捷键页。 */
 const SettingLayout = () => {
     const { t } = useI18nTranslation('settings');
-    const [compact, setCompact] = React.useState(false);
+    const [compact, setCompact] = React.useState(() => window.localStorage.getItem(COMPACT_NAV_KEY) !== null);
     const ToggleIcon = compact ? PanelLeftOpen : PanelLeftClose;
     const toggleLabel = t(compact ? 'expandNavigation' : 'collapseNavigation');
     const reduceMotion = useReducedMotion();
     const { pathname } = useLocation();
     const section = pathname.split('/')[2];
     const current = SETTING_ITEMS.find(({ key }) => key === section)?.key ?? 'shortcut';
+
+    /** 仅在折叠时保存本机标记，首次进入设置中心默认展开。 */
+    const toggleNavigation = () => {
+        if (compact) {
+            window.localStorage.removeItem(COMPACT_NAV_KEY);
+        } else {
+            window.localStorage.setItem(COMPACT_NAV_KEY, '1');
+        }
+        setCompact(!compact);
+    };
 
     return (
         <div className="settings-workspace" data-compact={compact}>
@@ -53,7 +65,7 @@ const SettingLayout = () => {
                         title={toggleLabel}
                         aria-expanded={!compact}
                         aria-controls="settings-categories"
-                        onClick={() => setCompact(!compact)}
+                        onClick={toggleNavigation}
                     >
                         <ToggleIcon size={18} strokeWidth={1.7} />
                     </button>
