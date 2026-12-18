@@ -106,7 +106,6 @@
             "guide": "从左侧最近浏览中点选单集、一键加入整个文件夹，或导入本地媒体文件开始检查"
         },
         "recent": {
-            "sectionTitle": "最近浏览与快速选择",
             "cachedBadge": "已有修复版",
             "queuedBadge": "队列中",
             "enqueueFolder": "将整个文件夹加入检查",

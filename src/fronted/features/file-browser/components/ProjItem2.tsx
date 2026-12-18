@@ -18,7 +18,6 @@ import PathUtil from '@/common/utils/PathUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
 import { Progress } from '@/fronted/components/ui/progress';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
-import MusicCard from '@/fronted/features/file-browser/components/music-card';
 import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import {
     DropdownMenu,
@@ -29,6 +28,7 @@ import {
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 
+/** 展示最近浏览的文件或目录，右侧保留业务状态与快捷操作。 */
 const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraAction }: {
     v: WatchHistoryVO;
     variant?: BrowserItemVariant;
@@ -89,26 +89,23 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                     void onClick?.();
                                 }
                             }}
-                            className={cn(
-                                'group/file-item w-full flex items-center gap-3.5 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-all duration-150 hover:bg-muted/60',
-                                variant === 'highlight' && 'border-primary/40 bg-primary/10 text-foreground ring-1 ring-primary/20 shadow-2xs hover:bg-primary/15',
-                                variant === 'lowlight' && 'text-muted-foreground/90',
-                                contextMenu && variant !== 'highlight' && 'border-border/70 bg-muted/60'
-                            )}
+                            className="file-list-row group/file-item"
+                            data-variant={variant}
+                            data-menu={contextMenu}
                             onClick={async () => {
                                 onClick?.();
                             }}
                         >
                             <TooltipTrigger asChild>
-                                <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                                    <div className="relative aspect-video w-28 sm:w-32 flex-shrink-0 overflow-hidden rounded-lg border border-border/50 bg-muted/70 shadow-2xs">
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                    <div className="file-list-cover">
                                         {isFolder ? (
-                                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-muted/80 to-muted/40 text-muted-foreground">
-                                                <Folder className="h-7 w-7 stroke-[1.7] text-muted-foreground/80" />
+                                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-amber-100/50 dark:bg-amber-300/10">
+                                                <Folder className="size-8 stroke-[1.4] fill-amber-300/65 text-amber-600 dark:text-amber-300" />
                                             </div>
                                         ) : isAudio ? (
-                                            <div className="absolute inset-0">
-                                                <MusicCard fileName={v.fileName} />
+                                            <div className="absolute inset-0 flex items-center justify-center bg-indigo-100/60 text-indigo-600 dark:bg-indigo-300/10 dark:text-indigo-300">
+                                                <FileAudio2 className="h-1/2 w-auto stroke-[1.6]" />
                                             </div>
                                         ) : shouldLoadThumbnail ? (
                                             <HoverVideoThumbnail
@@ -137,7 +134,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                             </div>
                                         )}
                                         {!isFolder && !isAudio && v?.duration > 0 && (
-                                            <div className="z-10 pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
+                                            <div className="file-list-duration">
                                                 {TimeUtil.secondToTimeStrCompact(v.duration)}
                                             </div>
                                         )}
@@ -151,23 +148,20 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                                         <div className="flex items-center gap-1.5 min-w-0">
                                             <div
-                                                className={cn(
-                                                    'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground min-w-0',
-                                                    variant === 'highlight' && 'text-primary font-bold'
-                                                )}
+                                                className="file-list-name"
                                                 title={isFolder ? PathUtil.parse(v.basePath).base : v.fileName}
                                             >
                                                 {isFolder ? PathUtil.parse(v.basePath).base : v.fileName}
                                             </div>
                                             {badge}
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
                                             {v?.updatedAt && (
                                                 <span>{TimeUtil.dateToRelativeTime(v.updatedAt)}</span>
                                             )}
                                             {!isFolder && v?.duration > 0 && (
                                                 <>
-                                                    <span className="text-muted-foreground/40">•</span>
+                                                    <span className="file-list-separator text-muted-foreground/40">•</span>
                                                     <span>
                                                         {TimeUtil.secondToTimeStrCompact(v.current_position ?? 0)} / {TimeUtil.secondToTimeStrCompact(v.duration)}
                                                     </span>
@@ -186,7 +180,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                                 <Button
                                                     size="icon"
                                                     variant="ghost"
-                                                    className="h-7 w-7 rounded-lg text-muted-foreground opacity-60 transition-opacity hover:opacity-100 hover:bg-muted group-hover/file-item:opacity-100 shrink-0"
+                                                    className="h-7 w-7 rounded-lg text-muted-foreground opacity-65 transition-opacity hover:bg-background focus-visible:opacity-100 group-hover/file-item:opacity-100 shrink-0"
                                                     onClick={(event) => {
                                                         event.stopPropagation();
                                                     }}

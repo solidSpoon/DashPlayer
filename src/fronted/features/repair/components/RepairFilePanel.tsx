@@ -73,7 +73,6 @@ const RepairFilePanel = ({
 }: RepairFilePanelProps) => {
     const { t } = useTranslation('pages');
     const [visibleItems, setVisibleItems] = useState<WatchHistoryVO[]>([]);
-    const [currentFolderPath, setCurrentFolderPath] = useState<string>('');
 
     const handleItemsChange = useCallback((items: WatchHistoryVO[]) => {
         setVisibleItems(items);
@@ -96,9 +95,9 @@ const RepairFilePanel = ({
     const cachedSet = useMemo(() => new Set(cachedPaths), [cachedPaths]);
 
     return (
-        <div className="flex-1 flex flex-col h-full min-h-0 rounded-2xl border border-border/70 bg-card p-3 overflow-hidden shadow-2xs">
+        <div className="flex-1 flex flex-col h-full min-h-0 gap-3 overflow-hidden">
             {/* 顶部本地导入按钮：用于导入尚未打开过的新媒体文件/文件夹 */}
-            <div className="flex items-center gap-2 pb-3 border-b border-border/50">
+            <div className="flex shrink-0 items-center gap-2">
                 <div className="flex-1 min-w-0">
                     <RepairFileSelector onSelected={onImportFiles} />
                 </div>
@@ -111,36 +110,26 @@ const RepairFilePanel = ({
                 </div>
             </div>
 
-            {/* 副标题与当前下钻文件夹快捷全选 */}
-            <div className="flex items-center justify-between gap-2 pt-2.5 pb-1 px-1">
-                <span className="text-[11px] font-medium text-muted-foreground">
-                    {t('playbackRepair.recent.sectionTitle')}
-                </span>
-                {currentFolderPath && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-2 text-[11px] font-medium text-primary hover:bg-primary/10 gap-1"
-                        onClick={() => void onEnqueueFolders([currentFolderPath])}
-                    >
-                        <FolderPlus className="h-3 w-3" />
-                        <span>{t('playbackRepair.recent.enqueueCurrentFolder')}</span>
-                    </Button>
-                )}
-            </div>
-
             {/* 最近浏览列表 */}
             <div className="flex-1 min-h-0 overflow-hidden">
                 <ProjectListComp
                     onItemsChange={handleItemsChange}
-                    onPathChange={setCurrentFolderPath}
                     backEle={(root, currentPath, hc) => (
-                        <BackNavItem
-                            root={root}
-                            currentPath={currentPath}
-                            onClick={hc}
-                        />
+                        <div className="flex items-center gap-1">
+                            <BackNavItem root={root} currentPath={currentPath} onClick={hc} />
+                            {!root && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="shrink-0 h-7 px-2 text-xs font-medium gap-1"
+                                    onClick={() => void onEnqueueFolders([currentPath])}
+                                >
+                                    <FolderPlus className="h-3 w-3" />
+                                    <span>{t('playbackRepair.recent.enqueueCurrentFolder')}</span>
+                                </Button>
+                            )}
+                        </div>
                     )}
                     videoEle={(pv) => {
                         const filePath = PathUtil.join(pv.basePath, pv.fileName);

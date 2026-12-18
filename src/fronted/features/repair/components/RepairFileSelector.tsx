@@ -28,8 +28,8 @@ export default function RepairFileSelector({
     return (
         <Button
             onClick={() => void handleClick()}
-            variant="outline"
-            className={cn('w-full gap-1.5 text-xs h-8', className)}
+            variant="secondary"
+            className={cn('w-full h-10 rounded-xl px-2 gap-2 hover:bg-foreground/10', className)}
         >
             <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{t('addFile')}</span>

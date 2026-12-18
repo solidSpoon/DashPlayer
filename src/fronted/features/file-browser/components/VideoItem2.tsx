@@ -16,7 +16,6 @@ import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import TimeUtil from '@/common/utils/TimeUtil';
 import { SWR_KEY } from '@/fronted/lib/swr-util';
-import MusicCard from '@/fronted/features/file-browser/components/music-card';
 import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
@@ -30,6 +29,7 @@ export interface CtxMenu {
 
 export type BrowserItemVariant = 'highlight' | 'normal' | 'lowlight';
 
+/** 展示目录内的媒体文件，保留预览、上下文菜单和任务状态。 */
 const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
     pv: WatchHistoryVO,
     variant?: BrowserItemVariant;
@@ -87,20 +87,17 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                         onClick?.();
                                     }
                                 }}
-                                className={cn(
-                                    'group/file-item w-full flex items-center gap-3.5 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-all duration-150 hover:bg-muted/60',
-                                    variant === 'highlight' && 'border-primary/40 bg-primary/10 text-foreground ring-1 ring-primary/20 shadow-2xs hover:bg-primary/15',
-                                    variant === 'lowlight' && 'text-muted-foreground/90',
-                                    contextMenu && variant !== 'highlight' && 'border-border/70 bg-muted/60'
-                                )}
+                                className="file-list-row group/file-item"
+                                data-variant={variant}
+                                data-menu={contextMenu}
                                 onClick={() => {
                                     onClick?.();
                                 }}
                             >
-                                <div className="relative aspect-video w-28 sm:w-32 flex-shrink-0 overflow-hidden rounded-lg border border-border/50 bg-muted/70 shadow-2xs">
+                                <div className="file-list-cover">
                                     {isAudio ? (
-                                        <div className="absolute inset-0">
-                                            <MusicCard fileName={pv.fileName} />
+                                        <div className="absolute inset-0 flex items-center justify-center bg-indigo-100/60 text-indigo-600 dark:bg-indigo-300/10 dark:text-indigo-300">
+                                            <FileAudio2 className="h-1/2 w-auto stroke-[1.6]" />
                                         </div>
                                     ) : shouldLoadThumbnail ? (
                                         <HoverVideoThumbnail
@@ -124,7 +121,7 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                         </div>
                                     )}
                                     {!isAudio && pv?.duration > 0 && (
-                                        <div className="z-10 pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/75 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-medium text-white/95 shadow-2xs">
+                                        <div className="file-list-duration">
                                             {TimeUtil.secondToTimeStrCompact(pv.duration)}
                                         </div>
                                     )}
@@ -138,23 +135,20 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                                     <div className="flex items-center gap-1.5 min-w-0">
                                         <div
-                                            className={cn(
-                                                'truncate text-xs font-semibold text-foreground/90 transition-colors group-hover/file-item:text-foreground min-w-0',
-                                                variant === 'highlight' && 'text-primary font-bold'
-                                            )}
+                                            className="file-list-name"
                                             title={pv.fileName}
                                         >
                                             {pv.fileName}
                                         </div>
                                         {badge}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
                                         {pv?.updatedAt && (
                                             <span>{TimeUtil.dateToRelativeTime(pv.updatedAt)}</span>
                                         )}
                                         {!isAudio && pv?.duration > 0 && (
                                             <>
-                                                <span className="text-muted-foreground/40">•</span>
+                                                <span className="file-list-separator text-muted-foreground/40">•</span>
                                                 <span>
                                                     {TimeUtil.secondToTimeStrCompact(pv.current_position ?? 0)} / {TimeUtil.secondToTimeStrCompact(pv.duration)}
                                                 </span>
@@ -178,7 +172,7 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                                             }
                                                             await item.onClick();
                                                         }}
-                                                        className="h-7 w-7 rounded-lg text-muted-foreground opacity-60 transition-opacity hover:opacity-100 hover:bg-muted group-hover/file-item:opacity-100"
+                                                        className="h-7 w-7 rounded-lg text-muted-foreground opacity-65 transition-opacity hover:bg-background focus-visible:opacity-100 group-hover/file-item:opacity-100"
                                                     >
                                                         {renderMenuIcon(item.icon)}
                                                     </Button>

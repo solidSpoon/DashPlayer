@@ -106,7 +106,6 @@
             "guide": "Pick recent videos or entire folders from the left, or import local media files to start checking"
         },
         "recent": {
-            "sectionTitle": "Recent & Quick Select",
             "cachedBadge": "Repaired",
             "queuedBadge": "Queued",
             "enqueueFolder": "Check entire folder",

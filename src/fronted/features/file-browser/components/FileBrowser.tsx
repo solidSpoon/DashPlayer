@@ -8,7 +8,7 @@ import { Folder, X } from 'lucide-react';
 import { apiPath, swrApiMutate } from '@/fronted/lib/swr-util';
 import FolderSelector, { FolderSelectAction } from '@/fronted/features/file-browser/components/FolderSelector';
 import FileSelector, { FileAction } from '@/fronted/features/file-browser/components/FileSelector';
-import VideoItem2, { type BrowserItemVariant } from '@/fronted/features/file-browser/components/VideoItem2';
+import VideoItem2 from '@/fronted/features/file-browser/components/VideoItem2';
 import ProjItem2 from '@/fronted/features/file-browser/components/ProjItem2';
 import PathUtil from '@/common/utils/PathUtil';
 import useSWR from 'swr';
@@ -136,12 +136,6 @@ const FileBrowser = () => {
                         )}
                         videoEle={(pv) => {
                             const itemPath = PathUtil.join(pv.basePath, pv.fileName);
-                            let variant: BrowserItemVariant = 'normal';
-                            if (file === itemPath) {
-                                variant = 'highlight';
-                            } else if (pv.current_position > 5) {
-                                variant = 'lowlight';
-                            }
                             return (
                                 <VideoItem2
                                     onClick={() => navigate(`/player/${pv.id}`)}
@@ -155,7 +149,7 @@ const FileBrowser = () => {
                                                 await fileBrowserApi.openFolder(pv.basePath);
                                             }
                                         }
-                                    ]} variant={variant} />
+                                    ]} variant={file === itemPath ? 'highlight' : 'normal'} />
                             );
                         }}
                         projEle={(p, hc) => {
@@ -178,16 +172,10 @@ const FileBrowser = () => {
                                     }
                                 }
                             ];
-                            let variant: BrowserItemVariant = 'normal';
-                            if (file === itemPath) {
-                                variant = 'highlight';
-                            } else if (!p.isFolder && p?.current_position > 5) {
-                                variant = 'lowlight';
-                            }
                             return (
                                 <ProjItem2 v={p}
                                            badge={!p.isFolder ? renderRepairedBadge(itemPath) : undefined}
-                                           variant={variant}
+                                           variant={file === itemPath ? 'highlight' : 'normal'}
                                            onClick={async () => {
                                                logger.debug('project clicked', { projectId: p.id });
                                                hc();
