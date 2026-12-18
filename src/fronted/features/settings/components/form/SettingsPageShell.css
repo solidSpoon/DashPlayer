@@ -51,11 +51,10 @@
     text-wrap: pretty;
 }
 
-.settings-detail :is(input:not([type="radio"]), textarea, button[role="combobox"]) {
+.settings-detail :is(input:not([type="radio"]), textarea) {
     border-radius: 10px;
     background-color: hsl(var(--muted) / 45%);
 }
-.settings-detail button[role="combobox"] > span { overflow: hidden; text-overflow: ellipsis; }
 
 .proxy-modes {
     display: grid;

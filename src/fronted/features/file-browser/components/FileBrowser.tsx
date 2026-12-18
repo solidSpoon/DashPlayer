@@ -4,8 +4,9 @@ import { cn } from '@/fronted/lib/utils';
 import { Card, CardContent } from '@/fronted/components/ui/card';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListComp from '@/fronted/features/file-browser/components/project-list-comp';
-import { Folder, X } from 'lucide-react';
-import { apiPath, swrApiMutate } from '@/fronted/lib/swr-util';
+import { Folder } from 'lucide-react';
+import { historyActions } from './FileMenu';
+import { apiPath } from '@/fronted/lib/swr-util';
 import FolderSelector, { FolderSelectAction } from '@/fronted/features/file-browser/components/FolderSelector';
 import FileSelector, { FileAction } from '@/fronted/features/file-browser/components/FileSelector';
 import VideoItem2 from '@/fronted/features/file-browser/components/VideoItem2';
@@ -139,24 +140,7 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
                         }}
                         projEle={(p, hc) => {
                             const itemPath = PathUtil.join(p.basePath, p.fileName);
-                            const ctxMenus = [
-                                {
-                                    icon: <Folder />,
-                                    text: t('showInExplorer'),
-                                    onClick: async () => {
-                                        await fileBrowserApi.openFolder(p.basePath);
-                                    }
-                                },
-                                {
-                                    icon: <X />,
-                                    text: t('delete'),
-                                    disabled: file === itemPath,
-                                    onClick: async () => {
-                                        await fileBrowserApi.deleteWatchHistoryGroup(p.id);
-                                        await swrApiMutate('watch-history/list');
-                                    }
-                                }
-                            ];
+                            const ctxMenus = historyActions(p, file === itemPath);
                             return (
                                 <ProjItem2 v={p}
                                            badge={!p.isFolder ? renderRepairedBadge(itemPath) : undefined}

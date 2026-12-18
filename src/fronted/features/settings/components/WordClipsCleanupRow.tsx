@@ -144,7 +144,7 @@ const WordClipsCleanupRow = ({ enabled, onCleaned }: WordClipsCleanupRowProps) =
                     onValueChange={(value) => setMaxClipsPerWord(Number(value))}
                     disabled={!enabled || cleaning}
                 >
-                    <SelectTrigger aria-label={t('storage.wordClipsCleanup.limitTitle')} className="h-9 w-full text-[13px]">
+                    <SelectTrigger aria-label={t('storage.wordClipsCleanup.limitTitle')}>
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

@@ -1,15 +1,14 @@
-import type { BrowserItemVariant, CtxMenu } from '@/fronted/features/file-browser/components/VideoItem2';
+import { FileMenuItems, type FileActionItem } from './FileMenu';
+import type { BrowserItemVariant } from '@/fronted/features/file-browser/components/VideoItem2';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import {
     ContextMenu,
     ContextMenuContent,
-    ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
-import { cn } from '@/fronted/lib/utils';
 import { EllipsisVertical, FileAudio2, FileVideo2, Folder, Loader2 } from 'lucide-react';
 import MediaUtil from '@/common/utils/MediaUtil';
 import { Button } from '@/fronted/components/ui/button';
@@ -22,7 +21,6 @@ import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoTh
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from '@/fronted/components/ui/dropdown-menu';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
@@ -33,7 +31,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
     v: WatchHistoryVO;
     variant?: BrowserItemVariant;
     onClick?: () => void,
-    ctxMenus: CtxMenu[],
+    ctxMenus: FileActionItem[],
     /** 标题行右侧的状态徽章（如「已优化」）。 */
     badge?: React.ReactNode;
     /** 行尾三点菜单前的快捷操作插槽（如「整文件夹加入检查」）。 */
@@ -59,14 +57,6 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
     const progress = !isFolder && v?.duration
         ? Math.min(100, Math.floor(((v?.current_position ?? 0) / v.duration) * 100))
         : 0;
-    const renderMenuIcon = (icon: React.ReactNode) => {
-        if (React.isValidElement<{ className?: string }>(icon)) {
-            return React.cloneElement(icon, {
-                className: cn('h-4 w-4', icon.props.className)
-            });
-        }
-        return icon;
-    };
     return (
         <ContextMenu
             onOpenChange={(open) => {
@@ -178,6 +168,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                         <TooltipTrigger asChild>
                                             <DropdownMenuTrigger asChild>
                                                 <Button
+                                                    aria-label={t('moreActions')}
                                                     size="icon"
                                                     variant="ghost"
                                                     className="h-7 w-7 rounded-lg text-muted-foreground opacity-65 transition-opacity hover:bg-background focus-visible:opacity-100 group-hover/file-item:opacity-100 shrink-0"
@@ -195,25 +186,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                         align="end"
                                         onClick={(event) => event.stopPropagation()}
                                     >
-                                        {ctxMenus.map((item, idx) => (
-                                            <DropdownMenuItem
-                                                key={idx}
-                                                disabled={item.disabled ?? false}
-                                                onClick={async (event) => {
-                                                    event.stopPropagation();
-                                                    if (item.disabled) {
-                                                        return;
-                                                    }
-                                                    await item.onClick();
-                                                }}
-                                                className="cursor-pointer"
-                                            >
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-muted-foreground">{renderMenuIcon(item.icon)}</span>
-                                                    <span>{item.text}</span>
-                                                </div>
-                                            </DropdownMenuItem>
-                                        ))}
+                                        <FileMenuItems actions={ctxMenus} trigger="more" />
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             )}
@@ -228,23 +201,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                 </TooltipProvider>
             </ContextMenuTrigger>
             <ContextMenuContent>
-                {ctxMenus.map((item, idx) => (
-                    <ContextMenuItem
-                        disabled={item.disabled ?? false}
-                        key={idx}
-                        onClick={async () => {
-                            if (item.disabled) {
-                                return;
-                            }
-                            await item.onClick();
-                        }}
-                    >
-                        <div className="flex items-center gap-2">
-                            <span className="text-muted-foreground">{renderMenuIcon(item.icon)}</span>
-                            <span>{item.text}</span>
-                        </div>
-                    </ContextMenuItem>
-                ))}
+                <FileMenuItems actions={ctxMenus} trigger="context" />
             </ContextMenuContent>
         </ContextMenu>
     );

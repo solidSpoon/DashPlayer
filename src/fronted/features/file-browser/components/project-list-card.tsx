@@ -1,3 +1,4 @@
+import { FileMenuItems, historyActions } from './FileMenu';
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
 import React from 'react';
@@ -9,7 +10,6 @@ import { Progress } from '@/fronted/components/ui/progress';
 import {
     ContextMenu,
     ContextMenuContent,
-    ContextMenuItem,
     ContextMenuTrigger
 } from '@/fronted/components/ui/context-menu';
 import HoverVideoThumbnail from '@/fronted/components/shared/common/HoverVideoThumbnail';
@@ -158,21 +158,7 @@ const ProjectListCard = ({ video, onSelected }: {
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
-                <ContextMenuItem
-                    onClick={async () => {
-                        await fileBrowserApi.openFolder(video.basePath);
-                    }}
-                >
-                    {i18n.t('common:showInExplorer')}
-                </ContextMenuItem>
-                <ContextMenuItem
-                    onClick={async () => {
-                        await fileBrowserApi.deleteWatchHistoryGroup(video.id);
-                        await swrApiMutate('watch-history/list');
-                    }}
-                >
-                    {i18n.t('common:delete')}
-                </ContextMenuItem>
+                <FileMenuItems actions={historyActions(video, false)} trigger="context" />
             </ContextMenuContent>
         </ContextMenu>
     );

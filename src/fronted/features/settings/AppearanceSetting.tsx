@@ -145,7 +145,7 @@ const AppearanceSetting = () => {
                             applyLanguageSetting(value).catch(() => undefined);
                         }}
                     >
-                        <SelectTrigger aria-labelledby="appearance-language" className="w-56 justify-self-end h-9 rounded-lg">
+                        <SelectTrigger aria-labelledby="appearance-language" className="w-56 justify-self-end">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

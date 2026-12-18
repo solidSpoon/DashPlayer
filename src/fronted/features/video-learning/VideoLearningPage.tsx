@@ -36,6 +36,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/fronted/components/ui/dropdown-menu';
@@ -672,19 +673,21 @@ export default function VideoLearningPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => void handleImportMenuClick()}>
-                <Upload className="w-4 h-4" />
-                <span>{tCommon('importExcel')}</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void exportTemplate()}>
-                <Download className="w-4 h-4" />
-                <span>{tCommon('exportTemplate')}</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void recoverVocabularyStudio()}>
-                <RotateCcw className="w-4 h-4" />
-                <span>{t('vocabularyStudio.recover.button')}</span>
-              </DropdownMenuItem>
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => void handleImportMenuClick()}>
+                  <Upload />
+                  <span>{tCommon('importExcel')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void exportTemplate()}>
+                  <Download />
+                  <span>{tCommon('exportTemplate')}</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void recoverVocabularyStudio()}>
+                  <RotateCcw />
+                  <span>{t('vocabularyStudio.recover.button')}</span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

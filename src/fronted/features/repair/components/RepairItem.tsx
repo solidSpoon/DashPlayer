@@ -530,31 +530,31 @@ const RepairItem = ({
             <ContextMenuContent>
                 {canPlay && onPlay && (
                     <ContextMenuItem onClick={onPlay}>
-                        <Play className="mr-2 h-3.5 w-3.5" />
+                        <Play />
                         {t('playbackRepair.playAction')}
                     </ContextMenuItem>
                 )}
                 {hasFreshCache && onClearCache && (
-                    <ContextMenuItem onClick={onClearCache}>
-                        <Trash2 className="mr-2 h-3.5 w-3.5" />
+                    <ContextMenuItem destructive onClick={onClearCache}>
+                        <Trash2 />
                         {cacheSizeText
                             ? t('playbackRepair.clearItemCacheWithSize', { size: cacheSizeText })
                             : t('playbackRepair.clearItemCache')}
                     </ContextMenuItem>
                 )}
                 {!isRunning && (
-                    <ContextMenuItem onClick={onRemove}>
-                        <X className="mr-2 h-3.5 w-3.5" />
+                    <ContextMenuItem destructive onClick={onRemove}>
+                        <X />
                         {t('playbackRepair.removeFromList')}
                     </ContextMenuItem>
                 )}
-                <ContextMenuSeparator />
+                {((canPlay && onPlay) || (hasFreshCache && onClearCache) || !isRunning) && <ContextMenuSeparator />}
                 <ContextMenuItem
                     onClick={async () => {
                         await repairApi.openFolder(file);
                     }}
                 >
-                    <Folder className="mr-2 h-3.5 w-3.5" />
+                    <Folder />
                     {i18n.t('common:showInExplorer')}
                 </ContextMenuItem>
             </ContextMenuContent>

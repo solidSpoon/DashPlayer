@@ -303,7 +303,7 @@ export default function WordSidebar({
 
             <Select value={sortMode} onValueChange={(value) => onSortModeChange(value as SortMode)}>
               <SelectTrigger
-                className="h-7 w-auto min-w-0 gap-1 rounded-lg px-1.5 text-xs text-muted-foreground border-transparent bg-transparent hover:bg-muted/60 whitespace-nowrap [&>svg]:shrink-0 [&>span]:truncate"
+                variant="toolbar"
                 aria-label={t('sortMode')}
               >
                 <ArrowUpDown className="w-3 h-3 shrink-0" />
