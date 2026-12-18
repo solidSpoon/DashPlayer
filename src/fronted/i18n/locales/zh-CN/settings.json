@@ -112,7 +112,7 @@
         "title": "快捷键",
         "description": "自定义播放、字幕与工具操作的键盘快捷键，支持单个功能绑定多个按键组合。",
         "clearSearch": "清空搜索",
-        "searchPlaceholder": "搜索快捷键或功能名称...",
+        "searchPlaceholder": "搜索功能或按键组合",
         "groups": {
             "playback": "播放与控制",
             "playbackDesc": "控制视频播放、单句复读与跳转导航。",
@@ -126,9 +126,11 @@
         "record": "录制快捷键",
         "edit": "编辑快捷键",
         "resetDefault": "恢复默认",
+        "or": "或",
+        "unbound": "未绑定",
         "dialogTitle": "录制快捷键",
-        "dialogDescription": "请直接按下键盘上的快捷键组合，完成后点击保存。",
-        "listeningPrompt": "请按下键盘按键...",
+        "dialogDescription": "按下组合键，点击「添加此按键」，再保存。可为同一操作添加多组按键。",
+        "listeningPrompt": "按下快捷键",
         "clickToListen": "点击开始录制按键",
         "dialogCurrentShortcuts": "已绑定的快捷键",
         "dialogNoShortcuts": "暂无快捷键（点击上方录入添加）",
@@ -234,7 +236,7 @@
         },
         "rerecord": "重新录制",
         "cancel": "取消",
-        "listeningPromptHint": "等待按键输入...（可随时直接按下新按键）"
+        "listeningPromptHint": "例如 Shift + L"
     },
     "about": {
         "title": "关于与更新",

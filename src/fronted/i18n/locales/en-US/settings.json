@@ -112,7 +112,7 @@
         "title": "Shortcuts",
         "description": "Customize keyboard shortcuts for playback, subtitles, and tools. Supports multiple keybindings per action.",
         "clearSearch": "Clear search",
-        "searchPlaceholder": "Search shortcuts or action names...",
+        "searchPlaceholder": "Search actions or key combinations",
         "groups": {
             "playback": "Playback & Control",
             "playbackDesc": "Control video playback, loop repetitions, and navigation.",
@@ -126,13 +126,15 @@
         "record": "Record Shortcut",
         "edit": "Edit Shortcut",
         "resetDefault": "Reset to Default",
+        "or": "or",
+        "unbound": "Unassigned",
         "dialogTitle": "Record Shortcut",
-        "dialogDescription": "Press key combinations directly on your keyboard, then click Save.",
-        "listeningPrompt": "Press keys on your keyboard...",
+        "dialogDescription": "Press a shortcut, choose Add, then save. You can add more than one shortcut for this action.",
+        "listeningPrompt": "Press a shortcut",
         "clickToListen": "Click to start recording keys",
         "dialogCurrentShortcuts": "Bound Shortcuts",
         "dialogNoShortcuts": "No shortcuts bound (record above to add)",
-        "dialogAddRecorded": "Add Recorded Key",
+        "dialogAddRecorded": "Add",
         "dialogRemoveShortcut": "Remove",
         "dialogResetDefault": "Reset to Default",
         "clearAll": "Clear All",
@@ -234,7 +236,7 @@
         },
         "rerecord": "Record again",
         "cancel": "Cancel",
-        "listeningPromptHint": "Waiting for a keypress... (you can press a new combination any time)"
+        "listeningPromptHint": "For example, Shift + L"
     },
     "about": {
         "title": "About & Updates",

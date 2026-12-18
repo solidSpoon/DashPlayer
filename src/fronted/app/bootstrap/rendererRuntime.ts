@@ -23,7 +23,7 @@ let cleanupRuntime: (() => void) | null = null;
  * 1. 出现碍眼的 focus ring；
  * 2. 空格键同时触发快捷键和按钮原生 click。
  *
- * 文本输入类元素（input / textarea / contenteditable）不受影响，保证可正常点击输入。
+ * 文本输入框和显式标记为需要持续接收键盘输入的控件保留焦点。
  *
  * @returns 注销全局监听器的清理函数。
  */
@@ -34,6 +34,7 @@ function initMouseFocusCleanup(): () => void {
         if (e.button === 0) mouseDown = true;
     };
 
+    /** 左键松开时清理普通控件的焦点，保留仍在接收输入的控件。 */
     const onUp = (): void => {
         if (!mouseDown) return;
         mouseDown = false;
@@ -41,11 +42,11 @@ function initMouseFocusCleanup(): () => void {
         const el = document.activeElement;
         if (!el || el === document.body) return;
 
-        // 文本输入类元素保留焦点，以免影响正常输入
+        if (!(el instanceof HTMLElement)) return;
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-        if (el instanceof HTMLElement && el.isContentEditable) return;
+        if (el.isContentEditable || el.hasAttribute('data-keep-mouse-focus')) return;
 
-        if (el instanceof HTMLElement) el.blur();
+        el.blur();
     };
 
     document.addEventListener('mousedown', onDown, true);
