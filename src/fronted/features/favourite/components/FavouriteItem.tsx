@@ -3,6 +3,7 @@ import { usePlayer } from '@/fronted/features/player/playerStore';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/fronted/lib/utils';
+import PlaybackCover from '@/fronted/components/shared/common/PlaybackCover';
 import UrlUtil from '@/common/utils/UrlUtil';
 import { Button } from '@/fronted/components/ui/button';
 import { Trash2, Play } from 'lucide-react';
@@ -13,13 +14,13 @@ import type { ClipMeta, OssBaseMeta, ClipSrtLine } from '@/common/types/clipMeta
  */
 const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
   const { t } = useTranslation('common');
-  const isCurrentPlaying = useFavouriteClip((state) => state.playInfo?.video.key === item.key);
+  const isSelected = useFavouriteClip((state) => state.playInfo?.video.key === item.key);
   const setPlayInfo = useFavouriteClip((state) => state.setPlayInfo);
   const deleteClip = useFavouriteClip((state) => state.deleteClip);
 
   // 仅当前正在播放的条目订阅句子索引变化，避免切句时整张收藏列表重渲染。
   const currentSentenceIndex = usePlayer((state) => (
-    isCurrentPlaying ? (state.currentSentence?.index ?? -1) : -1
+    isSelected ? (state.currentSentence?.index ?? -1) : -1
   ));
   const lines: ClipSrtLine[] = item.clip_content ?? [];
 
@@ -47,10 +48,8 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
 
   return (
     <div
-      className={cn(
-        'group relative flex items-start gap-3.5 px-3 py-3 rounded-xl transition-colors duration-150 select-text',
-        isCurrentPlaying ? 'saved-current' : 'hover:bg-muted/50'
-      )}
+      aria-current={isSelected}
+      className="group relative flex items-start gap-3.5 px-3 py-3 select-text"
     >
       {/* 缩略图区域 */}
       <div
@@ -74,15 +73,15 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
           alt=""
           loading="lazy"
         />
-        {/* 轻量播放指示标记（仅在当前播放中或鼠标悬停在封面上时轻微显现） */}
-        <div className={cn(
-          'absolute inset-0 bg-black/20 flex items-center justify-center transition-opacity',
-          isCurrentPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-        )}>
-          <div className="size-7 rounded-full bg-black/55 text-white flex items-center justify-center">
-            <Play className="w-3 h-3 ml-0.5 fill-current" />
+        {isSelected ? (
+          <PlaybackCover />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center transition-opacity opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+            <div className="size-7 rounded-full bg-black/55 text-white flex items-center justify-center">
+              <Play className="w-3 h-3 ml-0.5 fill-current" />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* 文本内容与信息 */}
@@ -90,7 +89,7 @@ const FavouriteItem = ({ item }: { item: OssBaseMeta & ClipMeta }) => {
         {/* 字幕上下文段落 */}
         <div className="text-[13px] leading-relaxed cursor-pointer [overflow-wrap:anywhere]">
           {lines.map((contextLine: ClipSrtLine, index) => {
-            const isHighlight = isCurrentPlaying && index === currentSentenceIndex;
+            const isHighlight = isSelected && index === currentSentenceIndex;
             return (
               <span
                 key={`${item.key}-${index}`}

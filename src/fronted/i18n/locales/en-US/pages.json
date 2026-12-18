@@ -242,6 +242,7 @@
             "tabAll": "All Subtitles ({{count}})",
             "emptyDubbed": "No dubbed recordings for this video",
             "sentenceFallback": "Sentence #{{index}} (subtitle text unavailable)",
+            "waveformFailed": "Unable to load recording waveform",
             "playTake": "Play recording",
             "stopTake": "Stop recording",
             "clearSentence": "Delete recording",

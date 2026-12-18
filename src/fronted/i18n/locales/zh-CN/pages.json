@@ -242,6 +242,7 @@
             "tabAll": "全部字幕 ({{count}})",
             "emptyDubbed": "该视频暂无已录制的配音",
             "sentenceFallback": "第 {{index}} 句（未匹配到字幕文本）",
+            "waveformFailed": "无法读取录音波形",
             "playTake": "试听录音",
             "stopTake": "停止试听",
             "clearSentence": "删除本句配音",

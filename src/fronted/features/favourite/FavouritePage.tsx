@@ -162,7 +162,7 @@ const Favorite = () => {
                 </div>
 
                 {/* 内容主体：左侧列表 + 右侧播放器与金句 */}
-                <div className="saved-columns flex-1 min-h-0">
+                <div className="saved-columns playback-library flex-1 min-h-0">
                     {data.length === 0 ? (
                         <div className="w-full h-full flex flex-col gap-3 items-center justify-center text-center text-muted-foreground/60">
                             <h3 className="text-base font-medium text-foreground/80">{t('savedMoments.empty.title')}</h3>

@@ -10,8 +10,6 @@
     gap: clamp(16px, 2.2cqw, 40px);
 }
 
-.saved-current { background: #f5f3ed; }
-.dark .saved-current { background: #292824; }
 
 .saved-thumbnail { width: clamp(96px, 12cqw, 160px); }
 .saved-player { width: min(100%, 105vh); }

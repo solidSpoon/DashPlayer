@@ -1,0 +1,38 @@
+.playback-cover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: rgb(0 0 0 / 52%);
+}
+
+.playback-cover i {
+    width: 3px;
+    height: 50%;
+    border-radius: 3px;
+    background: white;
+    transform: scaleY(.38);
+}
+
+.playback-cover i:nth-child(2) { transform: scaleY(.72); animation-delay: -.36s; }
+.playback-cover i:nth-child(3) { transform: scaleY(1); animation-delay: -.65s; }
+.playback-cover i:nth-child(4) { transform: scaleY(.62); animation-delay: -.19s; }
+.playback-cover i:nth-child(5) { transform: scaleY(.3); animation-delay: -.52s; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .playback-library:has([data-preview-playing="true"]) .playback-cover i {
+        animation-name: playback-cover-pulse;
+        animation-duration: .86s;
+        animation-iteration-count: infinite;
+        animation-timing-function: ease-in-out;
+    }
+}
+
+@keyframes playback-cover-pulse {
+    0%, 100% { transform: scaleY(.28); }
+    35% { transform: scaleY(1); }
+    65% { transform: scaleY(.48); }
+    80% { transform: scaleY(.68); }
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { AudioLines, Loader2 } from 'lucide-react';
+import { AudioLines, Loader2, Mic } from 'lucide-react';
 
 import type { DubbingExportStatus, DubbingLibraryEntry } from '@/common/contracts/dubbing';
 import UrlUtil from '@/common/utils/UrlUtil';
@@ -9,7 +9,6 @@ import { dubbingApi } from '@/fronted/features/player/dubbing/dubbingApi';
 import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
 import { requestVideoThumbnail } from '@/fronted/lib/video-thumbnail';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
-import PageHeader from '@/fronted/components/shared/common/PageHeader';
 import { Progress } from '@/fronted/components/ui/progress';
 import {
     AlertDialog,
@@ -21,8 +20,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/fronted/components/ui/alert-dialog';
-import { cn } from '@/fronted/lib/utils';
 import DubbingPreviewPane, { type VideoExportState } from './components/DubbingPreviewPane';
+
+import PlaybackCover from '@/fronted/components/shared/common/PlaybackCover';
+import './DubbingExportPage.css';
 
 const logger = getRendererLogger('DubbingExportPage');
 
@@ -173,31 +174,27 @@ export default function DubbingExportPage() {
 
     return (
         <div className="w-full h-full flex flex-col overflow-hidden select-none bg-background text-foreground">
-            <div className="px-6 pt-5 pb-2">
-                <PageHeader title={t('dubbingExport.title')} description={t('dubbingExport.description')} />
-            </div>
+            <h1 className="sr-only">{t('dubbingExport.title')}</h1>
 
-            <div className="flex-1 min-h-0 px-6 pb-5 pt-1 overflow-hidden">
+            <div className="flex-1 min-h-0 px-6 pb-5 pt-10 overflow-hidden">
                 {loading ? (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground">
                         <Loader2 className="w-4 h-4 animate-spin" />
                     </div>
                 ) : entries.length === 0 ? (
-                    <div className="w-full h-full flex flex-col gap-3 items-center justify-center text-center text-muted-foreground/60">
-                        <AudioLines className="w-8 h-8 text-muted-foreground/40" />
-                        <h3 className="text-base font-medium text-foreground/80">{t('dubbingExport.empty.title')}</h3>
-                        <p className="text-xs max-w-sm leading-5">{t('dubbingExport.empty.guide')}</p>
+                    <div className="w-full h-full flex flex-col gap-2 items-center justify-center text-center">
+                        <div className="flex items-center gap-1 mb-3" aria-hidden="true">
+                            <AudioLines className="size-7 text-primary" />
+                            <Mic className="size-12 stroke-[1.7]" />
+                            <AudioLines className="size-7 text-primary" />
+                        </div>
+                        <h3 className="text-lg font-semibold">{t('dubbingExport.empty.title')}</h3>
+                        <p className="text-sm text-muted-foreground max-w-sm text-balance leading-relaxed">{t('dubbingExport.empty.guide')}</p>
                     </div>
                 ) : (
-                    <div
-                        className="w-full h-full min-h-0 grid gap-5"
-                        style={{
-                            gridTemplateColumns: 'minmax(340px, 0.85fr) minmax(460px, 1.15fr)',
-                            gridTemplateRows: '100%',
-                        }}
-                    >
+                    <div className="dubbing-library playback-library">
                         {/* 左栏：缩略图 + 标题 + 已录句数 */}
-                        <div className="h-full min-h-0 overflow-y-auto pr-2 border-r border-border/40 flex flex-col gap-2">
+                        <div className="dubbing-videos min-h-0 overflow-y-auto scrollbar-thin flex flex-col gap-1">
                             {entries.map((entry) => {
                                 const isSelected = entry.videoKey === selectedVideoKey;
                                 const thumbUrl = thumbnails[entry.videoKey];
@@ -214,36 +211,30 @@ export default function DubbingExportPage() {
                                                 setSelectedVideoKey(entry.videoKey);
                                             }
                                         }}
-                                        className={cn(
-                                            'rounded-xl border p-2.5 cursor-pointer transition-colors',
-                                            isSelected
-                                                ? 'border-primary/50 bg-accent/50'
-                                                : 'border-border/60 bg-card hover:bg-accent/30',
-                                        )}
+                                        aria-current={isSelected}
+                                        className="group shrink-0 rounded-xl p-2.5 cursor-pointer"
                                     >
                                         <div className="flex items-center gap-3">
-                                            <div className="w-20 h-[45px] shrink-0 rounded-lg overflow-hidden bg-muted flex items-center justify-center">
+                                            <div className="dubbing-cover relative aspect-video shrink-0 rounded-lg overflow-hidden bg-muted flex items-center justify-center">
                                                 {thumbUrl ? (
                                                     <img
                                                         src={thumbUrl}
                                                         alt={entry.videoName}
-                                                        className="w-full h-full object-cover"
+                                                        className="w-full h-full object-cover transition-opacity group-hover:opacity-80"
                                                     />
-                                                ) : (
-                                                    <AudioLines className="w-4 h-4 text-muted-foreground/50" />
+                                                ) : !isSelected && (
+                                                    <AudioLines className="size-4 text-muted-foreground/60 group-hover:text-foreground" />
                                                 )}
+                                                {isSelected && <PlaybackCover />}
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <div className="text-xs font-medium text-foreground truncate" title={entry.videoPath}>
+                                                <div className="text-sm font-semibold text-foreground line-clamp-2 [overflow-wrap:anywhere]" title={entry.videoPath}>
                                                     {entry.videoName}
                                                 </div>
-                                                <div className="text-[11px] text-muted-foreground mt-1">
+                                                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-1.5">
                                                     {t('dubbingExport.recordedCount', { count: entry.dubbedSentenceCount })}
                                                     {entry.updatedAt > 0 && (
-                                                        <>
-                                                            <span className="mx-1">·</span>
-                                                            {new Date(entry.updatedAt).toLocaleDateString()}
-                                                        </>
+                                                        <span>{new Date(entry.updatedAt).toLocaleDateString()}</span>
                                                     )}
                                                 </div>
                                             </div>
