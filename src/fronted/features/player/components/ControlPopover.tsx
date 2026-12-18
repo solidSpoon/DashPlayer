@@ -12,16 +12,16 @@ import { cn } from '@/fronted/lib/utils';
  */
 
 /**
- * 弹窗面板：深色玻璃底，与视频控制条同族；宽度由调用方按内容拼。
+ * 弹窗面板：加深控制条底色，让多行内容在明亮画面上也清晰；宽度由调用方按内容拼。
  *
  * 开启保留 150ms 淡入，关闭则立即隐藏：Radix 在关闭动画播完前不会卸载浮层，
  * 而相邻的两个菜单各自持有浮层，留着淡出会让「旧菜单渐隐 + 新菜单渐显」同时在屏。
  */
 export const CONTROL_POPOVER_PANEL =
-    'p-2 outline-none bg-neutral-900/95 backdrop-blur-xl border border-white/15 text-white shadow-2xl rounded-2xl animate-in fade-in-0 zoom-in-95 duration-150 data-[state=closed]:invisible';
+    'p-2 outline-none bg-[#1d1e21]/98 border border-white/10 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_10px_28px_rgb(0_0_0/0.24)] rounded-[14px] data-[state=open]:duration-150 data-[state=open]:zoom-in-[0.98] motion-reduce:data-[state=open]:animate-none data-[state=closed]:invisible';
 
 /** 弹窗内的分组标题。 */
-export const CONTROL_POPOVER_LABEL = 'px-2 py-1.5 text-xs font-semibold text-neutral-400';
+export const CONTROL_POPOVER_LABEL = 'px-2 py-1.5 ui-meta font-medium text-white/60';
 
 /** 弹窗内的分隔线：拉通到面板边缘。 */
 export const CONTROL_POPOVER_SEPARATOR = '-mx-2 my-1 h-px bg-white/10';
@@ -31,10 +31,10 @@ export const CONTROL_POPOVER_SEPARATOR = '-mx-2 my-1 h-px bg-white/10';
  *
  * 控制条上的弹窗一律向上生长，必须让开宿主控制条自己上方的内容，否则会压住本条的进度条。
  * 按宿主形状取值，不要用一个数字凑两种控制条：
- * - 分层控制条（进度条一行 + 按钮一行）：按钮行上沿距面板上沿约 41px，弹窗正好落在面板之上；
- * - 单行控制条（进度条与按钮同一行）：该距离约 17px。
+ * - 分层控制条（进度条一行 + 按钮一行）：按钮行上沿距面板上沿约 30px，弹窗正好落在面板之上；
+ * - 单行控制条（进度条与按钮同一行）：该距离约 12px。
  */
-export const CONTROL_POPOVER_OFFSET_STACKED_BAR = 44;
+export const CONTROL_POPOVER_OFFSET_STACKED_BAR = 40;
 export const CONTROL_POPOVER_OFFSET_SINGLE_ROW_BAR = 20;
 
 /** 行右侧的次要信息（快捷键、参数摘要）：短、等宽、压暗，过长时截断（全文挂 title）。 */
@@ -44,8 +44,8 @@ export const CONTROL_POPOVER_HINT = 'min-w-0 truncate text-[10px] font-mono text
 export const CONTROL_POPOVER_ICON = 'w-3.5 h-3.5 shrink-0';
 
 const ROW_BASE =
-    'flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer select-none transition-colors outline-none';
-const ROW_EMPHASIZED = 'bg-primary/20 text-primary font-medium';
+    'flex items-center justify-between gap-2 px-2 min-h-8 py-1.5 rounded-lg ui-control font-normal cursor-pointer select-none transition-colors outline-none';
+const ROW_EMPHASIZED = 'bg-primary/15 text-primary font-medium';
 const ROW_IDLE =
     'text-neutral-300 hover:bg-white/10 hover:text-white focus-visible:bg-white/10 focus-visible:text-white';
 

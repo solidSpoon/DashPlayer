@@ -88,7 +88,6 @@
         "rowPassThrough": "播完本句进下一句",
         "rowPassThroughCancel": "取消顺播下一句",
         "passThroughTitle": "暂缓当前句循环或暂停，自然播完进入下一句后自动恢复原模式",
-        "badgePassThrough": "→ 下一句",
         "tooltipPassThrough": "已暂缓当前句循环，播完后自然进入下一句并继续",
         "tooltipPassThroughWithKey": "已暂缓当前句循环，播完后自然进入下一句（再按 {{shortcut}} 取消）",
         "tooltipPassThroughHint": "按 {{shortcut}} 播完本句后自然进入下一句",
@@ -125,7 +124,7 @@
         "cycleToggleRemoveHint": "已加入 {{shortcut}} 键快捷循环（点击移出）",
         "cycleFooterTip": "点亮 {{shortcut}} 键帽可加入快捷循环",
         "modifiedTag": "已微调",
-        "badgeManualWait": "等待",
+        "adjustedHint": "当前参数已调整",
         "builtin": {
             "normal": "常规观看",
             "intensive-repeat": "精听复读",

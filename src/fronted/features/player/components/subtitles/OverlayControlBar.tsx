@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { shallow } from 'zustand/shallow';
 
+import { DARK_BAR_BUTTON_HOVER, playbackPanel, playbackProgress, playbackVolume } from '../playbackBarStyles';
 import VolumeSlider from '../VolumeSlider';
 import AudioEnhanceControl from '../AudioEnhanceControl';
 import { Slider } from '@/fronted/components/ui/slider';
@@ -13,7 +14,6 @@ import { usePlayerState } from '@/fronted/features/player/playerState';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import {
-    DARK_BAR_BUTTON_HOVER,
     PlaybackModeControls,
     PlaybackNavControls
 } from '@/fronted/features/player/components/PlaybackGlobalControls';
@@ -30,6 +30,7 @@ export interface OverlayControlBarProps {
     onTimeChange?: (time: number) => void;
 }
 
+/** 全屏单行控制条，在底部感应区内显示并为硬字幕贴片让位。 */
 const OverlayControlBar = ({
     className,
     onTimeChange
@@ -74,7 +75,7 @@ const OverlayControlBar = ({
 
     return (
         <div
-            onMouseOver={() => {
+            onMouseEnter={() => {
                 setMouseOver(true);
             }}
             onMouseLeave={() => {
@@ -91,31 +92,32 @@ const OverlayControlBar = ({
         >
             <div
                 className={cn(
-                    'w-full px-2 lg:px-4 py-2.5 rounded-2xl border border-white/10 bg-black/65 backdrop-blur-md shadow-2xl transition-opacity duration-200 ease-out pointer-events-auto',
+                    playbackPanel,
+                    'py-2.5',
                     maskAdjust.ghost
                         ? 'opacity-40 pointer-events-none'
                         : barVisible
                         ? 'opacity-100'
-                        : 'opacity-0 pointer-events-none',
+                        : 'opacity-0 pointer-events-none motion-safe:translate-y-1',
                     className
                 )}
             >
-                <div className="flex items-center w-full gap-3 text-white/90">
+                <div className="flex items-center w-full gap-1.5 @min-[760px]/bar:gap-3 text-white/90 overflow-x-auto scrollbar-none py-1 -my-1">
                     <div className="flex gap-2 items-center shrink-0">
                         {/* 上一句 / 播放暂停 / 下一句：与普通控制条共用同一份控件 */}
                         <PlaybackNavControls />
-                        <div className="h-full flex items-center font-mono text-xs text-white/80 tabular-nums shrink-0">
-                            <span>{TimeUtil.secondToTimeStr(displayValue)}</span>
-                            {/* lg 以下只留当前时间：与普通控制条一致，窄窗里先让位给右侧按钮 */}
-                            <span className="hidden lg:inline-flex items-center">
+                        <div className="h-full flex items-center text-xs font-medium text-white/90 tabular-nums tracking-wide shrink-0">
+                            <span>{TimeUtil.secondToTimeStrCompact(displayValue)}</span>
+                            {/* 窄面板只留当前时间：与普通控制条一致，窄窗里先让位给右侧按钮 */}
+                            <span className="hidden @min-[820px]/bar:inline-flex items-center">
                                 <span className="mx-1 text-white/40">/</span>
-                                <span className="text-white/60">{TimeUtil.secondToTimeStr(duration)}</span>
+                                <span className="text-white/55">{TimeUtil.secondToTimeStrCompact(duration)}</span>
                             </span>
                         </div>
                     </div>
-                    <div className="flex-1 px-2 flex items-center">
+                    <div className="flex-1 min-w-12 @min-[820px]/bar:px-2 flex items-center">
                         <Slider
-                            className="w-full"
+                            {...playbackProgress}
                             max={Math.max(duration, 0.1)}
                             min={0}
                             step={0.1}
@@ -124,8 +126,8 @@ const OverlayControlBar = ({
                             {...sliderProps}
                         />
                     </div>
-                    {/* 右侧按钮组：与普通控制条保持同样的间隙收紧策略（xl 以下 gap-1），两条条子不能长得不一样 */}
-                    <div className="flex justify-center items-center gap-1 xl:gap-2 shrink-0">
+                    {/* 右侧按钮间距跟随播放器可用宽度。 */}
+                    <div className="flex justify-center items-center gap-0.5 @min-[620px]/bar:gap-1.5 shrink-0">
                         {/* 播放模式（含倍速与预设）/ 字幕轨道：与普通控制条共用同一份控件 */}
                         <PlaybackModeControls
                             popoverOffset={CONTROL_POPOVER_OFFSET_SINGLE_ROW_BAR}
@@ -137,7 +139,8 @@ const OverlayControlBar = ({
                             volume={volume}
                             onVolumeChange={(nextVolume) => playerActions.setVolume(nextVolume)}
                             triggerClassName={DARK_BAR_BUTTON_HOVER}
-                            collapseSliderBelowXl
+                            {...playbackVolume}
+                            compactInBar
                         />
                         <AudioEnhanceControl
                             popoverOffset={CONTROL_POPOVER_OFFSET_SINGLE_ROW_BAR}

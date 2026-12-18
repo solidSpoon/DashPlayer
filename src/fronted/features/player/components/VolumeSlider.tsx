@@ -22,13 +22,14 @@ export interface VolumeSliderProps {
     sliderRangeClassName?: string;
     sliderThumbClassName?: string;
     /**
-     * 窄窗（xl 以下）把滑条收起，只留静音图标与百分比。
+     * 视频控制条较窄时把滑条收起，只留静音图标与百分比。
      * 视频控制条在窄窗里摆不下整排控件，滑条是最容易让位的一个（静音/恢复仍可点图标）；
      * 默认关闭，因为播客控制条这类宽松宿主需要完整滑条。
      */
-    collapseSliderBelowXl?: boolean;
+    compactInBar?: boolean;
 }
 
+/** 按宿主提供的外观展示音量按钮与可拖动滑杆，紧凑模式保留音量数值。 */
 const VolumeSlider = ({
     volume,
     onVolumeChange,
@@ -39,7 +40,7 @@ const VolumeSlider = ({
     sliderTrackClassName,
     sliderRangeClassName,
     sliderThumbClassName,
-    collapseSliderBelowXl = false,
+    compactInBar = false,
 }: VolumeSliderProps) => {
     const { t } = useI18nTranslation('player');
     const [localVolume, setLocalVolume] = useState<number>(volume);
@@ -63,16 +64,17 @@ const VolumeSlider = ({
                 className={cn(
                     // 默认 hover 跟随应用主题（亮色宿主）；深色控制条由 triggerClassName 覆盖
                     'h-8 px-2 rounded-lg text-inherit hover:bg-black/5 dark:hover:bg-white/15 transition-colors gap-1.5',
+                    compactInBar && '@max-[500px]/bar:px-1 @max-[500px]/bar:gap-0.5',
                     triggerClassName
                 )}
                 title={muted ? t('volumeSlider.unmute') : t('volumeSlider.mute')}
             >
                 {getVolumeIcon()}
-                <span className="text-xs font-mono w-6 text-left tabular-nums">
+                <span className={cn('text-xs w-6 text-left tabular-nums', compactInBar ? 'font-sans @max-[450px]/bar:sr-only' : 'font-mono')}>
                     {muted ? '0' : Math.round(localVolume * 100)}
                 </span>
             </Button>
-            <div className={cn('w-20 items-center', collapseSliderBelowXl ? 'hidden xl:flex' : 'flex')}>
+            <div className={cn('w-20 items-center', compactInBar ? 'hidden @min-[850px]/bar:flex' : 'flex')}>
                 <Slider
                     trackClassName={sliderTrackClassName}
                     rangeClassName={sliderRangeClassName}
@@ -99,4 +101,3 @@ const VolumeSlider = ({
 };
 
 export default VolumeSlider;
-
