@@ -21,12 +21,14 @@ import {
     Square,
     Subtitles,
     Terminal,
-    Trash2,
+    Link2,
+    PanelLeftClose,
+    PanelLeftOpen,
     XCircle,
 } from 'lucide-react';
-import PageHeader from '@/fronted/components/shared/common/PageHeader';
+import DownloadHistory, { sessionTitle } from './DownloadHistory';
+import './DownloadPage.css';
 import { Button } from '@/fronted/components/ui/button';
-import { Input } from '@/fronted/components/ui/input';
 import { Progress } from '@/fronted/components/ui/progress';
 import { downloadApi } from '@/fronted/features/download/downloadApi';
 import { useDownloadStore, type DownloadTimelineItem } from '@/fronted/features/download/downloadStore';
@@ -102,25 +104,6 @@ const buildRenderBlocks = (items: DownloadTimelineItem[]): RenderBlock[] => {
     flushPendingDownloadingCard();
     return blocks;
 };
-
-/**
- * 格式化会话时间显示：当天显示 HH:mm，跨天显示 MM/DD。
- */
-const formatSessionTime = (timestamp: number): string => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const isToday = date.toDateString() === now.toDateString();
-    if (isToday) {
-        return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
-    }
-    return date.toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' });
-};
-
-/**
- * 精简展示未命名会话的链接文本（去掉协议前缀）。
- */
-const formatCompactUrl = (rawUrl: string): string =>
-    rawUrl.replace(/^https?:\/\/(www\.)?/i, '');
 
 /**
  * 内联思考 / 工具执行折叠条：将阶段文案与命令行细节融合，默认折叠保持对话流清爽。
@@ -232,11 +215,10 @@ const MediaDownloadCard: React.FC<{
     if (card.state === 'downloading') {
         const hasPercent = typeof card.percent === 'number';
         return (
-            <div className="flex items-center gap-4 rounded-xl border bg-card p-3 shadow-xs">
+            <div className="flex items-center gap-4 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
                 {/* 下载中占位动画封面 */}
-                <div className="relative flex h-20 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
-                    <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-muted via-muted-foreground/10 to-muted" />
-                    <Film className="relative h-6 w-6 text-muted-foreground/60" />
+                <div className="relative flex aspect-video w-[34%] max-w-60 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+                    <Download className="size-7 text-foreground motion-safe:animate-pulse" />
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-2">
@@ -245,14 +227,14 @@ const MediaDownloadCard: React.FC<{
                             {card.title}
                         </span>
                         {hasPercent && (
-                            <span className="shrink-0 tabular-nums text-xs font-semibold text-primary">
+                            <span className="shrink-0 tabular-nums text-xs font-semibold text-foreground">
                                 {card.percent!.toFixed(1).replace(/\.0$/, '')}%
                             </span>
                         )}
                     </div>
 
                     {hasPercent ? (
-                        <Progress value={card.percent!} className="h-1.5" />
+                        <Progress value={card.percent!} className="h-2 [&>div]:rounded-full [&>div]:duration-300 motion-reduce:[&>div]:transition-none" />
                     ) : (
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
@@ -285,12 +267,12 @@ const MediaDownloadCard: React.FC<{
                 }
             }}
             className={cn(
-                'group flex items-center gap-4 rounded-xl border bg-card p-3 shadow-xs transition-colors',
+                'group flex items-center gap-4 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm transition-colors',
                 canPlay && 'cursor-pointer hover:border-primary/40 hover:bg-accent/30',
             )}
         >
             {/* 缩略图封面 */}
-            <div className="relative flex h-20 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+            <div className="relative flex aspect-video w-[34%] max-w-60 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
                 {thumbnailUrl ? (
                     <img
                         src={UrlUtil.toUrl(thumbnailUrl)}
@@ -328,7 +310,7 @@ const MediaDownloadCard: React.FC<{
                         </span>
                     )}
                     {canPlay && (
-                        <span className="text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                        <span className="text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                             点击观看 →
                         </span>
                     )}
@@ -501,6 +483,7 @@ export default function DownloadPage() {
     const location = useLocation();
     const initialRouteStateRef = useRef<DownloadRouteState | null>((location.state as DownloadRouteState | null) ?? null);
     const handledInitialUrlRef = useRef(false);
+    const [collapsed, setCollapsed] = useState(false);
     const [urlInput, setUrlInput] = useState('');
     const [followUpInput, setFollowUpInput] = useState('');
     const [starting, setStarting] = useState(false);
@@ -710,8 +693,8 @@ export default function DownloadPage() {
         }
     };
 
-    const handleDeleteSession = async (event: React.MouseEvent, sessionId: string) => {
-        event.stopPropagation();
+    /** 按会话标识删除历史记录，成功后同步当前选中状态。 */
+    const handleDeleteSession = async (sessionId: string) => {
         try {
             await downloadApi.deleteSession(sessionId);
             removeSessionFromList(sessionId);
@@ -744,107 +727,63 @@ export default function DownloadPage() {
         && lastBlock?.kind !== 'tool_group'
         && !(lastBlock?.kind === 'item' && lastBlock.item.kind === 'media_card' && lastBlock.item.card.state === 'downloading');
 
-    return (
-        <div className="flex h-full w-full flex-col overflow-hidden select-none bg-background text-foreground">
-            {/* 与应用内其他页面保持一致的标题栏，不占用右上角窗口控制区 */}
-            <div className="shrink-0 border-b px-6 pt-5 pb-3">
-                <PageHeader
-                    title="视频下载"
-                    description="粘贴链接，自动获取 1080p 视频"
-                />
-            </div>
+    const ToggleHistory = collapsed ? PanelLeftOpen : PanelLeftClose;
+    const historyLabel = collapsed ? '展开下载记录' : '收起下载记录';
 
-            {/* 主体两栏：左侧历史记录 + 中间（新建下载屏 / 标准聊天对话流） */}
-            <div className="flex min-h-0 flex-1">
-                {/* 左侧历史会话列表 */}
-                <aside className="flex w-64 shrink-0 flex-col border-r border-border/60 bg-muted/20">
-                    <div className="flex items-center justify-between px-3.5 pt-3 pb-2">
-                        <span className="text-xs font-medium text-muted-foreground">
-                            下载记录
-                        </span>
+    return (
+        <div className="download-desk select-none" data-collapsed={collapsed}>
+            <div className="download-history" id="download-history" inert={collapsed} aria-hidden={collapsed}>
+                <aside aria-label="下载记录">
+                    <div className="px-4">
                         <Button
                             type="button"
-                            size="sm"
                             variant="ghost"
-                            className="h-7 gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground"
-                            onClick={() => reset()}
+                            className="download-new h-11 w-full gap-2 rounded-xl"
+                            onClick={reset}
                         >
-                            <Plus className="h-3.5 w-3.5" />
-                            新建
+                            <Plus size={18} />
+                            新建下载
                         </Button>
                     </div>
-
-                    <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-                        {sessions.length === 0 ? (
-                            <div className="px-2 py-10 text-center text-xs text-muted-foreground/70">
-                                暂无下载记录
-                            </div>
-                        ) : (
-                            sessions.map((item) => {
-                                const isSelected = session?.sessionId === item.sessionId;
-                                const itemRunning = item.status === 'running' || item.status === 'starting';
-                                const displayTitle = item.title || formatCompactUrl(item.url);
-                                return (
-                                    <div
-                                        key={item.sessionId}
-                                        role="button"
-                                        tabIndex={0}
-                                        onClick={() => { void selectSession(item.sessionId); }}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                                void selectSession(item.sessionId);
-                                            }
-                                        }}
-                                        className={cn(
-                                            'group relative flex h-10 cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left transition-colors',
-                                            isSelected
-                                                ? 'bg-accent text-accent-foreground'
-                                                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
-                                        )}
-                                    >
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-center gap-1.5">
-                                                {itemRunning && (
-                                                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
-                                                )}
-                                                {item.status === 'error' && (
-                                                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
-                                                )}
-                                                <span className="truncate text-[13px] font-medium text-foreground">
-                                                    {displayTitle}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div className="relative flex h-6 w-10 shrink-0 items-center justify-end">
-                                            <span className="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground/70 transition-opacity group-hover:opacity-0">
-                                                {formatSessionTime(item.createdAt)}
-                                            </span>
-                                            <button
-                                                type="button"
-                                                title="删除记录"
-                                                onClick={(e) => { void handleDeleteSession(e, item.sessionId); }}
-                                                className="pointer-events-none absolute right-0 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/15 hover:text-destructive group-hover:pointer-events-auto group-hover:opacity-100"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        )}
-                    </div>
+                    <DownloadHistory
+                        sessions={sessions}
+                        selectedId={session?.sessionId}
+                        onSelect={selectSession}
+                        onDelete={handleDeleteSession}
+                    />
                 </aside>
-
-                {/* 中间主区域：新建下载屏幕 或 标准聊天流 */}
+            </div>
+            <div className="flex min-w-0 flex-col">
+                <header className="flex shrink-0 items-center gap-3 px-5 pt-[34px] pb-3">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-9 shrink-0 rounded-lg"
+                        aria-label={historyLabel}
+                        aria-expanded={!collapsed}
+                        aria-controls="download-history"
+                        title={historyLabel}
+                        onClick={() => setCollapsed(!collapsed)}
+                    >
+                        <ToggleHistory />
+                    </Button>
+                    <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+                        {session ? sessionTitle(session) : '视频下载'}
+                    </h1>
+                    {collapsed && (
+                        <Button type="button" variant="ghost" size="sm" className="download-new gap-2 rounded-lg" onClick={reset}>
+                            <Plus />新建下载
+                        </Button>
+                    )}
+                </header>
                 {!session ? (
-                    <main className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-10 py-10">
-                        <div className="w-full max-w-2xl space-y-6">
-                            <div className="space-y-2">
-                                <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                                    输入链接开始下载
-                                </h2>
+                    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[6%] pb-16 pt-5">
+                        <div className="m-auto w-full max-w-2xl space-y-5">
+                            <div className="space-y-2 pb-3 text-center">
+                                <h2 className="text-[clamp(26px,2.6vw,36px)] font-bold tracking-tight">粘贴链接，下载视频</h2>
                                 <p className="text-sm text-muted-foreground">
-                                    默认优先下载 1080p 兼容视频，完成后可按需补充下载字幕
+                                    优先下载 1080p 视频，完成后可补充下载字幕
                                 </p>
                             </div>
 
@@ -886,29 +825,31 @@ export default function DownloadPage() {
                                 </div>
                             )}
 
-                            <form onSubmit={handleStartDownload} className="flex items-center gap-3">
-                                <Input
+                            <form onSubmit={handleStartDownload} className="download-entry">
+                                <Link2 className="size-5 shrink-0 text-muted-foreground" />
+                                <input
+                                    aria-label="视频或媒体链接"
                                     value={urlInput}
                                     onChange={(e) => setUrlInput(e.target.value)}
                                     placeholder="粘贴视频或媒体链接..."
-                                    className="h-11 flex-1 text-sm select-text"
+                                    className="h-11 min-w-0 flex-1 select-text bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
                                     disabled={starting}
                                 />
-                                <Button type="submit" disabled={starting || !urlInput.trim()} className="h-11 px-6">
+                                <Button type="submit" disabled={starting || !urlInput.trim()} className="h-11 shrink-0 rounded-[13px] px-5 font-semibold disabled:bg-primary disabled:text-primary-foreground/65 disabled:opacity-75">
                                     {starting ? (
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        <Loader2 className="size-4 animate-spin" />
                                     ) : (
-                                        <Download className="mr-2 h-4 w-4" />
+                                        <Download className="size-4" />
                                     )}
                                     开始下载
                                 </Button>
                             </form>
 
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
-                                <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
                                     <FolderOpen className="h-4 w-4 shrink-0" />
-                                    <span className="shrink-0">本次保存目录：</span>
-                                    <span className="truncate font-mono text-foreground/85 select-text" title={customOutputDir ?? defaultVideosDir}>
+                                    <span className="shrink-0">保存到</span>
+                                    <span className="truncate text-foreground/85 select-text" title={customOutputDir ?? defaultVideosDir}>
                                         {customOutputDir ?? (defaultVideosDir || '读取中...')}
                                     </span>
                                 </div>
@@ -928,7 +869,7 @@ export default function DownloadPage() {
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="h-7 px-2.5 text-xs"
+                                        className="h-7 rounded-lg px-2.5 text-xs"
                                         onClick={() => { void handlePickOutputDir(); }}
                                     >
                                         选择目录
@@ -938,9 +879,9 @@ export default function DownloadPage() {
                         </div>
                     </main>
                 ) : (
-                    <main className="flex min-w-0 flex-1 flex-col">
-                        <div className="flex-1 overflow-y-auto px-6 py-5 select-text">
-                            <div className="mx-auto max-w-3xl space-y-4">
+                    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                        <div className="flex-1 overflow-y-auto px-6 py-4 select-text">
+                            <div className="mx-auto max-w-3xl space-y-5">
                                 {(() => {
                                     const stageText = activeStageLabel(progress);
 
@@ -982,7 +923,7 @@ export default function DownloadPage() {
                                         if (item.kind === 'user') {
                                             return (
                                                 <div key={item.id} className="flex justify-end">
-                                                    <div className="max-w-[80%] rounded-2xl bg-primary px-4 py-2.5 text-sm text-primary-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                                                    <div className="max-w-[80%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-sm text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                                                         {item.text}
                                                     </div>
                                                 </div>
@@ -1049,7 +990,7 @@ export default function DownloadPage() {
                         {session.status === 'closed' ? (
                             <div className="shrink-0 px-6 pt-2 pb-5">
                                 <div className="mx-auto max-w-3xl rounded-xl border border-border/60 bg-muted/30 px-4 py-2.5 text-center text-xs text-muted-foreground">
-                                    历史会话仅供查看，如需继续下载或补充字幕请点击左侧「新建」
+                                    历史会话仅供查看，如需继续下载或补充字幕请点击「新建下载」
                                 </div>
                             </div>
                         ) : (
@@ -1070,7 +1011,7 @@ export default function DownloadPage() {
                                     )}
                                     <form
                                         onSubmit={handleSendFollowUp}
-                                        className="flex items-center gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-2 shadow-sm transition-shadow focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15"
+                                        className="flex items-center gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-sm transition-shadow focus-within:border-foreground/40"
                                     >
                                         <input
                                             type="text"
