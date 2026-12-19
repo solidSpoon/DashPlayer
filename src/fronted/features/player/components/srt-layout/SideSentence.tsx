@@ -122,6 +122,7 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
         const [hover, setHover] = React.useState(false);
         const show = !syncSide ? true : showEn;
         const vocabulary = useVocabulary((s) => s.vocabularyWords);
+        const corrections = useVocabulary(s => s.corrections);
 
         const renderStatusIcon = () => {
             if (!isCurrent) return null;
@@ -135,7 +136,7 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
         /** 使用主字幕的分词和原形，保留原文空白及标点。 */
         const renderHighlightedText = () => {
             return sentence.struct.map((part, index) => {
-                if (part.kind !== 'word' || !vocabulary.has(part.lemma)) return part.text;
+                if (part.kind !== 'word' || !vocabulary.has(corrections.get(part) ?? part.lemma)) return part.text;
                 return (
                     <span
                         key={index}

@@ -104,6 +104,8 @@ export interface GenerateDefinitionResult {
 }
 
 export default interface VocabularyService {
+    /** 精确判断修正后的原形是否属于正在学习的生词。 */
+    isLearningWord(lemma: string): Promise<boolean>;
     getAllWords(params: GetAllWordsParams): Promise<GetAllWordsResult>;
     exportTemplate(): Promise<ExportTemplateResult>;
     importWords(filePath: string): Promise<ImportWordsResult>;
@@ -166,6 +168,12 @@ export class VocabularyServiceImpl implements VocabularyService {
         private readonly fileSystemGateway: FileSystemGateway,
     ) {
         this.definitionGenerator = new VocabularyDefinitionGenerator(aiProviderService);
+    }
+
+    /** 直接按原形核对生词状态，已掌握的词不高亮。 */
+    async isLearningWord(lemma: string): Promise<boolean> {
+        const record = await this.wordsRepository.findByWord(lemma);
+        return !!record && !record.mastered;
     }
 
     async getAllWords(params: GetAllWordsParams = {}): Promise<GetAllWordsResult> {

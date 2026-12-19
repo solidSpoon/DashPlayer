@@ -6,9 +6,15 @@
 import { create } from 'zustand';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
 
+import type { WordToken } from './dictionaryStore';
+
+/** 生词表中的变形到原形映射。 */
 type VocabularyFormsMap = Record<string, string>;
 
+/** 播放器生词状态，模型纠正只作用于对应字幕中的那一个词。 */
 interface VocabularyState {
+    corrections: Map<WordToken, string>;
+    confirmLemma: (token: WordToken, lemma: string) => void;
     /** 生词基础形态集合。 */
     vocabularyWords: Set<string>;
     /** 不同形态 -> 基础形态的映射。 */
@@ -20,7 +26,6 @@ interface VocabularyState {
     removeVocabularyWords: (words: string[]) => void;
     clearVocabularyWords: () => void;
     isVocabularyWord: (word: string) => boolean;
-    getBaseWord: (word: string) => string | undefined;
 }
 
 const normalizeWord = (word: string): string | null => {
@@ -32,6 +37,16 @@ const normalizeWord = (word: string): string | null => {
 };
 
 const useVocabularyStore = create<VocabularyState>((set, get) => ({
+    corrections: new Map(),
+    /** 仅记录与本地预测不同的原形，重新确认预测正确时移除旧修正。 */
+    confirmLemma: (token, lemma) => {
+        const current = get().corrections;
+        if ((current.get(token) ?? token.lemma) === lemma) return;
+        const corrections = new Map(current);
+        if (lemma === token.lemma) corrections.delete(token);
+        else corrections.set(token, lemma);
+        set({ corrections });
+    },
     vocabularyWords: new Set<string>(),
     vocabularyForms: {},
     version: 0,
@@ -123,8 +138,10 @@ const useVocabularyStore = create<VocabularyState>((set, get) => ({
         });
     },
 
+    /** 切换字幕时一并清空位置相关的原形修正。 */
     clearVocabularyWords: () => {
         set((state) => ({
+            corrections: new Map(),
             vocabularyWords: new Set<string>(),
             vocabularyForms: {},
             version: state.version + 1
@@ -142,19 +159,7 @@ const useVocabularyStore = create<VocabularyState>((set, get) => ({
         }
         return vocabularyWords.has(normalized);
     },
-
-    getBaseWord: (word: string) => {
-        const normalized = normalizeWord(word);
-        if (!normalized) {
-            return undefined;
-        }
-        const { vocabularyForms, vocabularyWords } = get();
-        if (vocabularyForms[normalized]) {
-            return vocabularyForms[normalized];
-        }
-        return vocabularyWords.has(normalized) ? normalized : undefined;
-    }
-	}));
+}));
 
 const vocabularyStore = useVocabularyStore;
 

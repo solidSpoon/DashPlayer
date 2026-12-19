@@ -77,7 +77,7 @@ const TranslatableLine = ({
             {sentence.struct.map((part, index) => {
                 const partId = `${textHash}:${index}`;
                 if (part.kind === 'word') {
-                    return <Word key={partId} word={part.text} original={part.text} lemma={part.lemma}
+                    return <Word key={partId} sentence={sentence} token={part}
                         pop={popELe === partId} requestPop={() => handleRequestPop(partId)} show={show}
                         alwaysDark={hoverDark} classNames={wordClassNames} />;
                 }

@@ -1,557 +1,198 @@
+import { randomUUID } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
 import { Output, streamText } from 'ai';
 import TYPES from '@/backend/ioc/types';
-import type { WordTranslate, InsertWordTranslate } from '@/backend/infrastructure/db/tables/wordTranslates';
 import type WordTranslatesRepository from '@/backend/services/repositories/WordTranslatesRepository';
-import TimeUtil from '@/common/utils/TimeUtil';
-import StrUtil from '@/common/utils/str-util';
-import { p } from '@/common/utils/Util';
-import type { OpenAIDictionaryResult, OpenAIDictionaryDefinition, OpenAIDictionaryExample } from '@/common/types/DictionaryResult';
+import type { DictionaryRequest, DictionaryCard, DictionaryProgress, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
 import type AiProviderService from '@/backend/services/AiProviderService';
 import type SettingService from '@/backend/services/SettingService';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
-import { getMainLogger } from '@/backend/infrastructure/logger';
 import type LocalAiService from '@/backend/services/LocalAiService';
 import type ResourceFallbackService from '@/backend/services/ResourceFallbackService';
+import { concurrency } from '@/backend/utils/concurrency';
+import { cachedContextSchema, contextKey, definitionPreview, definitionPrompt, definitionSchema, extractQuote } from './dictionary/definition';
 
+/** 提供独立查词以及按字幕位置区分的两段式词卡。 */
 export default interface TranslateService {
-    transWord(
-        str: string,
-        forceRefresh?: boolean,
-        requestId?: string
-    ): Promise<OpenAIDictionaryResult | null>;
-
-    /**
-     * 删除当前词典配置（引擎完全一致）产生的全部查询缓存。
-     *
-     * 供“对词典结果不满意、想重新查询”的场景使用：只精确删除当前引擎对应的
-     * provider 缓存，不影响其他引擎的历史缓存。
-     *
-     * @returns 实际删除的记录数。
-     */
+    /** 非字幕入口只需要通用词条。 */
+    transWord(word: string, forceRefresh?: boolean): Promise<OpenAIDictionaryResult | null>;
+    /** 预览只访问本地；语境请求一次取得两段内容。 */
+    lookup(request: DictionaryRequest): Promise<DictionaryCard>;
+    /** 清除当前词典引擎产生的通用及语境缓存。 */
     clearDictionaryCache(): Promise<number>;
 }
 
-
-const openAIDictionaryExampleSchema = z.object({
-    sentence: z.string().describe('Example sentence in English'),
-    translation: z.string().describe('Translation of the example sentence in Simplified Chinese')
-});
-
-const openAIDictionaryDefinitionSchema = z.object({
-    partOfSpeech: z.string().describe('Part of speech, e.g. n., v., adj.; empty string when unavailable'),
-    meaning: z.string().describe('Meaning or translation in Simplified Chinese'),
-    examples: z.array(openAIDictionaryExampleSchema).describe('Examples illustrating this specific meaning')
-});
-
-const openAIDictionaryResultSchema = z.object({
-    word: z.string().describe('The input word'),
-    phonetic: z.string().describe('International phonetic alphabet pronunciation; empty string when unavailable'),
-    definitions: z.array(openAIDictionaryDefinitionSchema).describe('Array of structured definitions'),
-});
-
-/**
- * 历史缓存兼容 Schema（允许可选字段与不同格式的音标）。
- */
-const openAIDictionaryCacheSchema = z.object({
-    word: z.string().describe('The input word'),
-    phonetic: z.string().optional().nullable(),
-    ukPhonetic: z.string().optional().nullable(),
-    usPhonetic: z.string().optional().nullable(),
+const cachedEntry = z.object({
+    word: z.string(),
+    phonetic: z.string(),
     definitions: z.array(z.object({
-        partOfSpeech: z.string().optional(),
-        meaning: z.string().optional(),
-        examples: z.array(z.object({
-            sentence: z.string(),
-            translation: z.string().optional(),
-            explanation: z.string().optional(),
-        })).optional(),
-    })).optional(),
-    examples: z.array(z.object({
-        sentence: z.string(),
-        translation: z.string().optional(),
-    })).optional(),
-    pronunciation: z.string().optional().nullable(),
+        partOfSpeech: z.string(),
+        meaning: z.string().min(1),
+        examples: z.array(z.object({ sentence: z.string(), translation: z.string() })),
+    })).min(1),
 });
 
-/**
- * 构建高兼容性词典 JSON 输出提示词（兼容不支持 json_schema 的各类大模型服务商）。
- *
- * @param word 查询的英文单词。
- * @returns 提示词文本。
- */
-export const buildDictionaryPrompt = (word: string): string => {
-    return [
-        'You are a professional English-Chinese dictionary.',
-        `Provide concise, structured dictionary information for the word "${word}".`,
-        '',
-        'Requirements:',
-        '1. Respond with valid JSON only. Do not include markdown fences or any explanation.',
-        '2. Structure format:',
-        '   - word: The word itself.',
-        '   - phonetic: IPA pronunciation (e.g. "/.../"). Empty string if unavailable.',
-        '   - definitions: Array of definitions. Each contains partOfSpeech (e.g. "n.", "v."), meaning (in Simplified Chinese), and 1-2 practical examples.',
-        '   - examples: Array of { sentence, translation } illustrating that definition.',
-        '3. If any field is unavailable, provide empty string for text and empty array for lists.',
-        '4. Keep content concise, practical, and clear for a quick word popup.',
-        '',
-        'Output template (field names and nesting must match exactly):',
-        '{"word":"serendipity","phonetic":"/ˌserənˈdɪpəti/","definitions":[{"partOfSpeech":"n.","meaning":"意外发现美好事物的运气","examples":[{"sentence":"Meeting her was a stroke of serendipity.","translation":"遇见她纯属偶然的好运。"}]}]}',
-    ].join('\n');
-};
+/** 同一次查词只保留最近一帧预览，重新悬停时可立即接上。 */
+interface DictionaryStream {
+    listeners: Set<string>;
+    latest?: Omit<DictionaryProgress, 'requestId'>;
+}
 
-const sanitizeString = (value?: unknown): string | undefined => {
-    if (typeof value !== 'string') {
-        return undefined;
-    }
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-};
-
-const sanitizePhonetic = (value?: unknown): string | undefined => {
-    const trimmed = sanitizeString(value);
-    if (!trimmed) {
-        return undefined;
-    }
-    const core = trimmed.replace(/^\/+/, '').replace(/\/+$/, '');
-    return core.length > 0 ? core : undefined;
-};
-
-/**
- * 清洗例句数组并补齐必填字段；非法项会被过滤。
- */
-const sanitizeExamples = (value?: unknown): OpenAIDictionaryExample[] => {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    const normalized: OpenAIDictionaryExample[] = value
-        .map((example) => {
-            if (!example || typeof example !== 'object') {
-                return null;
-            }
-            const record = example as Record<string, unknown>;
-            const sentence = sanitizeString(record.sentence);
-            if (!sentence) {
-                return null;
-            }
-            const translation = sanitizeString(record.translation) ?? '';
-            return { sentence, translation };
-        })
-        .filter((example): example is OpenAIDictionaryExample => example !== null);
-    return normalized;
-};
-
-/**
- * 清洗释义数组并补齐必填字段；无效释义会被过滤。
- */
-const sanitizeDefinitions = (value?: unknown): OpenAIDictionaryDefinition[] => {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    return value
-        .map((definition) => {
-            if (!definition || typeof definition !== 'object') {
-                return null;
-            }
-
-            const record = definition as Record<string, unknown>;
-            const meaning = sanitizeString(record.meaning);
-            if (!meaning) {
-                return null;
-            }
-
-            return {
-                partOfSpeech: sanitizeString(record.partOfSpeech) ?? '',
-                meaning,
-                examples: sanitizeExamples(record.examples)
-            };
-        })
-        .filter((definition): definition is OpenAIDictionaryDefinition => definition !== null);
-};
-
-type OpenAIDictionaryResultLike = z.infer<typeof openAIDictionaryCacheSchema> | OpenAIDictionaryResult;
-
-/**
- * 将 OpenAI 原始/缓存字典结果归一化为前端约定的简化必填结构。
- */
-const sanitizeDictionaryResult = (value: OpenAIDictionaryResultLike): OpenAIDictionaryResult => ({
-    word: sanitizeString(value.word) ?? '',
-    phonetic: sanitizePhonetic(value.phonetic)
-        ?? sanitizePhonetic('ukPhonetic' in value ? value.ukPhonetic : undefined)
-        ?? sanitizePhonetic('usPhonetic' in value ? value.usPhonetic : undefined)
-        ?? '',
-    definitions: sanitizeDefinitions(value.definitions),
-});
-
-const deepEqual = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
+/** 统一管理预制词条与模型补充内容，只有完整通过校验的结果才持久化。 */
 @injectable()
 export class TranslateServiceImpl implements TranslateService {
-    private readonly logger = getMainLogger('TranslateServiceImpl');
-    /**
-     * 记录进行中的单词词典查询，避免同 provider + 同单词被短时间重复触发。
-     *
-     * 约束：
-     * - 仅用于非强制刷新请求。
-     * - key 由 provider 与归一化后的单词组成。
-     * - 请求完成后必须立即清理，避免脏状态长期驻留。
-     */
-    private readonly wordLookupInFlight = new Map<string, Promise<OpenAIDictionaryResult | null>>();
-    private readonly rendererGateway: RendererGateway;
-    private readonly aiProviderService: AiProviderService;
-    private readonly settingService: SettingService;
-    private readonly wordTranslatesRepository: WordTranslatesRepository;
-    private readonly builtinDictionaryStore: BuiltinDictionaryStore;
-    /** 本地模型服务，用于 local 词典引擎；由容器注入，与云端引擎互备。 */
-    @inject(TYPES.LocalAiService)
-    private localAiService!: LocalAiService;
+    private readonly active = new Map<string, {
+        task: Promise<DictionaryCard>;
+        stream: DictionaryStream;
+    }>();
 
-    /** 补充资源不可用时登记回退状态，供设置页展示。 */
-    @inject(TYPES.ResourceFallbackService)
-    private resourceFallback!: ResourceFallbackService;
-
+    /** 注入词条、引擎、缓存和流式通知依赖。 */
     constructor(
-        @inject(TYPES.RendererGateway) rendererGateway: RendererGateway,
-        @inject(TYPES.AiProviderService) aiProviderService: AiProviderService,
-        @inject(TYPES.SettingService) settingService: SettingService,
-        @inject(TYPES.WordTranslatesRepository) wordTranslatesRepository: WordTranslatesRepository,
-        @inject(TYPES.BuiltinDictionaryStore) builtinDictionaryStore: BuiltinDictionaryStore,
-    ) {
-        this.rendererGateway = rendererGateway;
-        this.aiProviderService = aiProviderService;
-        this.settingService = settingService;
-        this.wordTranslatesRepository = wordTranslatesRepository;
-        this.builtinDictionaryStore = builtinDictionaryStore;
-    }
+        @inject(TYPES.RendererGateway) private readonly renderer: RendererGateway,
+        @inject(TYPES.AiProviderService) private readonly ai: AiProviderService,
+        @inject(TYPES.SettingService) private readonly settings: SettingService,
+        @inject(TYPES.WordTranslatesRepository) private readonly cache: WordTranslatesRepository,
+        @inject(TYPES.BuiltinDictionaryStore) private readonly builtin: BuiltinDictionaryStore,
+        @inject(TYPES.LocalAiService) private readonly local: Pick<LocalAiService, 'getActiveModelId' | 'generate'>,
+        @inject(TYPES.ResourceFallbackService) private readonly resources: ResourceFallbackService,
+    ) {}
 
-    public async transWord(
-        str: string,
-        forceRefresh?: boolean,
-        requestId?: string
-    ): Promise<OpenAIDictionaryResult | null> {
-        // 预置词典不依赖任何密钥配置，命中即返回，保证未配置词典服务时也能开箱查词；
-        // 强制刷新的语义是绕过预置库与缓存重新在线查询，因此不在这里拦截。
+    /** 独立查词保留原词优先和变形查询，同一引擎下的相同请求共享结果。 */
+    async transWord(input: string, forceRefresh = false): Promise<OpenAIDictionaryResult | null> {
+        const word = input.trim().toLowerCase();
+        if (!word) return null;
         if (!forceRefresh) {
-            const builtinResult = this.builtinDictionaryStore.lookup(str);
-            if (builtinResult) {
-                this.logger.info('命中预置词典', { word: str });
-                return builtinResult;
-            }
+            const hit = this.builtin.lookup(word);
+            if (hit) return hit;
         }
-
-        const currentProvider = await this.settingService.getCurrentDictionaryProvider();
-
-        if (!currentProvider) {
-            this.logger.info('没有启用的字典服务', { word: str });
-            return null;
-        }
-
-        if (forceRefresh) {
-            return this.executeWordLookup(str, currentProvider, true, requestId);
-        }
-
-        const lookupKey = this.buildWordLookupKey(currentProvider, str);
-        const existingPromise = this.wordLookupInFlight.get(lookupKey);
-        if (existingPromise) {
-            this.logger.debug('复用进行中的单词查询请求', {
-                provider: currentProvider,
-                word: str,
-                lookupKey,
-            });
-            return existingPromise;
-        }
-
-        const lookupPromise = this.executeWordLookup(str, currentProvider, false, requestId)
-            .finally(() => {
-                this.wordLookupInFlight.delete(lookupKey);
-            });
-        this.wordLookupInFlight.set(lookupKey, lookupPromise);
-        return lookupPromise;
+        const card = await this.lookup({
+            requestId: randomUUID(), word, mode: forceRefresh ? 'refresh' : 'generate',
+        });
+        return card.entry;
     }
 
-    /**
-     * 归一化单词查询 key，保证大小写与首尾空白不会影响并发合并。
-     *
-     * @param provider 当前字典 provider。
-     * @param word 原始查询词。
-     * @returns 可用于 in-flight 映射的稳定 key。
-     */
-    private buildWordLookupKey(provider: 'openai' | 'local', word: string): string {
-        return `${provider}:${word.trim().toLowerCase()}`;
-    }
+    /** 同一引擎下同一位置共享请求，不同语境可独立生成。 */
+    async lookup(request: DictionaryRequest): Promise<DictionaryCard> {
+        const word = request.word.trim().toLowerCase();
+        if (!word || !request.requestId) throw new Error('词典请求参数无效');
+        const key = request.context && contextKey(request.context);
+        const provider = await this.settings.getCurrentDictionaryProvider();
+        const normalized = { ...request, word };
+        const stream: DictionaryStream = { listeners: new Set([request.requestId]) };
+        if (!provider || request.mode === 'preview') return this.resolve(normalized, provider, key, stream);
 
-    /**
-     * 执行单词词典查询，并优先复用持久化缓存结果。
-     *
-     * @param str 查询单词。
-     * @param currentProvider 当前字典 provider。
-     * @param forceRefresh 是否绕过缓存强制刷新。
-     * @param requestId 渲染层流式请求 id。
-     * @returns 命中缓存或远端查询得到的词典结果。
-     */
-    private async executeWordLookup(
-        str: string,
-        currentProvider: 'openai' | 'local',
-        forceRefresh: boolean,
-        requestId?: string
-    ): Promise<OpenAIDictionaryResult | null> {
-
-        // 如果不是强制刷新，先检查缓存
-        if (!forceRefresh) {
-            const cacheRes = await this.wordLoad(str, currentProvider);
-            if (cacheRes) {
-                this.logger.info('命中单词缓存', { provider: currentProvider, cache: cacheRes });
-                return cacheRes;
+        const id = provider + ':' + (key ?? word);
+        const pending = this.active.get(id);
+        if (pending) {
+            pending.stream.listeners.add(request.requestId);
+            if (pending.stream.latest) {
+                this.renderer.fireAndForget('dictionary/progress', { requestId: request.requestId, ...pending.stream.latest });
             }
-        } else {
-            this.logger.info('强制刷新单词', { provider: currentProvider, word: str });
+            return pending.task;
         }
-
-        if (currentProvider === 'local') {
-            // 补充资源处于回退冷却时不再调用，直接用内置词库结果
-            if (this.resourceFallback.isFallbackActive('dictionary')) {
-                return null;
-            }
-            try {
-                const result = await this.translateWordWithLocal(str, requestId);
-                this.resourceFallback.clear('dictionary');
-                if (result) await this.wordRecordOpenAI(str, result, 'local');
-                return result;
-            } catch (error) {
-                this.resourceFallback.markFallback(
-                    'dictionary',
-                    'local',
-                    'builtinDictionary',
-                    error instanceof Error ? error.message : String(error)
-                );
-                return null;
-            }
-        }
-        return await this.translateWordWithOpenAI(str, requestId);
-    }
-
-    /**
-     * 使用 OpenAI 生成简化单词卡并在需要时推送流式更新。
-     * @param word 查询单词。
-     * @param requestId 渲染层流式请求 id；为空时仅返回最终结果。
-     * @returns 生成成功返回简化词典结果；无有效释义或异常时返回 null。
-     */
-    private async translateWordWithOpenAI(word: string, requestId?: string): Promise<OpenAIDictionaryResult | null> {
-        const streamId = requestId ?? `openai-dict-${Date.now()}-${word}`;
-        const streamLogger = this.logger;
-
+        const task = this.resolve(normalized, provider, key, stream);
+        this.active.set(id, { task, stream });
         try {
-            const model = this.aiProviderService.getModel('dictionary');
-            if (!model) {
-                this.logger.error('OpenAI 模型未配置');
-                this.resourceFallback.markFallback('dictionary', 'openai', 'builtinDictionary', '云端模型未配置');
-                return null;
-            }
-
-            const prompt = buildDictionaryPrompt(word);
-
-            const { partialOutputStream } = streamText({
-                model,
-                output: Output.object({ schema: openAIDictionaryResultSchema }),
-                prompt,
-            });
-
-            const aggregated: OpenAIDictionaryResult = {
-                word: sanitizeString(word) ?? word,
-                phonetic: '',
-                definitions: []
-            };
-            let hasStreamed = false;
-            let chunkCount = 0;
-
-            for await (const partialObject of partialOutputStream) {
-                // 词典流式 chunk 频率同样较高，按间隔采样，保留进度可见性。
-                chunkCount += 1;
-                if (chunkCount === 1 || chunkCount % 20 === 0) {
-                    streamLogger.debug('dictionary json chunk', {
-                        word,
-                        chunkCount,
-                        keys: Object.keys(partialObject ?? {}),
-                    });
-                }
-                let changed = false;
-
-                if (partialObject.word !== undefined) {
-                    const sanitizedWord = sanitizeString(partialObject.word) ?? aggregated.word;
-                    if (sanitizedWord !== aggregated.word) {
-                        aggregated.word = sanitizedWord;
-                        changed = true;
-                    }
-                }
-
-                if (partialObject.phonetic !== undefined) {
-                    const sanitizedPhoneticValue = sanitizePhonetic(partialObject.phonetic);
-                    if (sanitizedPhoneticValue !== aggregated.phonetic) {
-                        aggregated.phonetic = sanitizedPhoneticValue ?? '';
-                        changed = true;
-                    }
-                }
-
-                if (partialObject.definitions !== undefined) {
-                    const sanitizedDefinitions = sanitizeDefinitions(partialObject.definitions);
-                    if (!deepEqual(sanitizedDefinitions, aggregated.definitions)) {
-                        aggregated.definitions = sanitizedDefinitions;
-                        changed = true;
-                    }
-                }
-
-                if (changed && requestId) {
-                    await this.emitOpenAIDictionaryUpdate(streamId, aggregated.word, sanitizeDictionaryResult(aggregated), false);
-                    hasStreamed = true;
-                }
-            }
-
-            const finalResult = sanitizeDictionaryResult(aggregated);
-
-            if (finalResult.definitions.length > 0) {
-                if (requestId) {
-                    await this.emitOpenAIDictionaryUpdate(streamId, finalResult.word, finalResult, true);
-                }
-                await this.wordRecordOpenAI(word, finalResult);
-                return finalResult;
-            }
-
-            if (hasStreamed && requestId) {
-                await this.emitOpenAIDictionaryUpdate(streamId, finalResult.word, finalResult, true);
-            }
-
-            return null;
-        } catch (error) {
-            this.logger.error('OpenAI 字典查询失败', { word, error });
-            this.resourceFallback.markFallback(
-                'dictionary',
-                'openai',
-                'builtinDictionary',
-                error instanceof Error ? error.message : String(error)
-            );
-            if (requestId) {
-                try {
-                    await this.emitOpenAIDictionaryUpdate(
-                        streamId,
-                        sanitizeString(word) ?? word,
-                        { word: sanitizeString(word) ?? word, phonetic: '', definitions: [] },
-                        true
-                    );
-                } catch (emitError) {
-                    this.logger.error('failed to notify renderer about OpenAI dictionary error', { error: emitError });
-                }
-            }
-            return null;
+            return await task;
+        } finally {
+            this.active.delete(id);
         }
     }
 
-    /** 使用使用中的本地模型生成同一份词典结构，复用现有清洗与缓存格式。 */
-    private async translateWordWithLocal(word: string, requestId?: string): Promise<OpenAIDictionaryResult | null> {
-        const modelId = await this.localAiService.getActiveModelId();
-        const result = await this.localAiService.generate(buildDictionaryPrompt(word), z.toJSONSchema(openAIDictionaryResultSchema), modelId);
-        const parsed = openAIDictionaryResultSchema.safeParse(result);
-        if (!parsed.success) {
-            this.logger.error('本地字典模型返回结构无效', { word, issues: parsed.error.issues, requestId });
-            return null;
-        }
-        return sanitizeDictionaryResult(parsed.data);
+    /** 按已确认的原形精确查词，不再对原形做第二次还原。 */
+    private async readEntry(word: string, provider: DictionaryCard['provider'], corrected: boolean) {
+        const preset = corrected ? null : this.builtin.lookup(word, true);
+        if (preset || !provider) return preset;
+        const row = await this.cache.findOne(word, provider);
+        if (!row) return null;
+        if (!row.translate) throw new Error('通用词条缓存为空');
+        return cachedEntry.parse(JSON.parse(row.translate));
     }
 
-    /**
-     * 将简化词典结果推送到渲染层，供弹窗实时刷新。
-     * @param requestId 当前流式请求 id。
-     * @param word 查询单词。
-     * @param data 已归一化的词典数据。
-     * @param isComplete 是否已完成本次流式推送。
-     */
-    private async emitOpenAIDictionaryUpdate(
-        requestId: string,
-        word: string,
-        data: OpenAIDictionaryResult,
-        isComplete: boolean
-    ): Promise<void> {
-        /**
-         * 深拷贝例句数组，避免渲染层误改后端持有对象。
-         */
-        const cloneExamples = (examples: OpenAIDictionaryExample[]): OpenAIDictionaryExample[] => {
-            return examples.map(example => ({
-                sentence: example.sentence,
-                translation: example.translation
-            }));
-        };
-
-        const payload: OpenAIDictionaryResult = {
-            word: data.word,
-            phonetic: data.phonetic,
-            definitions: data.definitions.map(def => ({
-                partOfSpeech: def.partOfSpeech,
-                meaning: def.meaning,
-                examples: cloneExamples(def.examples)
-            }))
-        };
-
+    /** 优先读取本句原形，再查通用词条。云端按字段增量发送预览，只有最终结果可以入库。 */
+    private async resolve(
+        request: DictionaryRequest, provider: DictionaryCard['provider'], key: string | undefined, stream: DictionaryStream,
+    ): Promise<DictionaryCard> {
+        const { mode, context } = request;
+        const card: DictionaryCard = { provider, entry: null, context: null };
+        let word = request.word;
+        if (mode !== 'refresh' && provider && key) {
+            const row = await this.cache.findOne(key, provider);
+            if (row && !row.translate) throw new Error('语境释义缓存为空');
+            if (row?.translate) {
+                const cached = cachedContextSchema.parse(JSON.parse(row.translate));
+                word = cached.lemma;
+                if (cached.explanation !== null) card.context = { ...cached, explanation: cached.explanation };
+            }
+        }
+        if (mode !== 'refresh' || context) card.entry = await this.readEntry(word, provider, word !== request.word);
+        const target = card.context ? undefined : context;
+        if (mode === 'preview' || !provider || (card.entry && !target)) return card;
+        if (mode !== 'refresh' && this.resources.isFallbackActive('dictionary')) return { ...card, failed: true };
+        const schema = definitionSchema(!!target);
+        const prompt = definitionPrompt(target ?? word);
+        let generated: z.infer<typeof schema>;
         try {
-            await this.rendererGateway.call('dictionary/openai-update', {
-                requestId,
-                word,
-                data: payload,
-                isComplete
-            });
-        } catch (error) {
-            this.logger.error('发送 OpenAI 字典流式更新失败', { requestId, word, error });
-        }
-    }
-
-    private async wordLoad(word: string, provider: 'openai' | 'local'): Promise<OpenAIDictionaryResult | undefined> {
-        const value: WordTranslate | null = await this.wordTranslatesRepository.findOne(p(word), provider);
-        if (!value) return undefined;
-
-        const trans = value.translate;
-        if (StrUtil.isBlank(trans)) {
-            return undefined;
-        }
-
-        try {
-            const parsed = JSON.parse(trans ?? '');
-            const parsedResult = openAIDictionaryCacheSchema.safeParse(parsed);
-            if (!parsedResult.success) {
-                this.logger.warn('OpenAI 字典缓存格式不正确，忽略本地缓存', {
-                    word,
-                    issues: parsedResult.error.issues
+            if (provider === 'local') {
+                const modelId = await this.local.getActiveModelId();
+                generated = schema.parse(await this.local.generate(prompt, z.toJSONSchema(schema), modelId));
+            } else {
+                const model = this.ai.getModel('dictionary');
+                if (!model) throw new Error('词典模型未配置');
+                await concurrency.waitTurn('gpt');
+                const result = streamText({
+                    model, prompt, maxRetries: 0,
+                    output: Output.object({ schema }),
                 });
-                return undefined;
+                let lastPreview = '';
+                for await (const partial of result.partialOutputStream) {
+                    const preview = definitionPreview(partial, word, target, !!card.entry);
+                    if (!preview) continue;
+                    const serialized = JSON.stringify(preview);
+                    if (serialized === lastPreview) continue;
+                    lastPreview = serialized;
+                    stream.latest = preview;
+                    for (const requestId of stream.listeners) {
+                        this.renderer.fireAndForget('dictionary/progress', { requestId, ...preview });
+                    }
+                }
+                generated = await result.output;
             }
-            const sanitized = sanitizeDictionaryResult(parsedResult.data as OpenAIDictionaryResult);
-            if (!sanitized.definitions.length) {
-                this.logger.warn('OpenAI 字典缓存缺少有效释义，忽略本地缓存', { word });
-                return undefined;
+            // 单条摘录有误只拒绝本次结果，不触发整个词典服务的冷却。
+            if (target && generated.context) {
+                const sentence = extractQuote(target, generated.context.sentence);
+                if (!sentence) return { ...card, failed: true };
+                generated.context.sentence = sentence;
             }
-            return sanitized;
+            this.resources.clear('dictionary');
         } catch (error) {
-            this.logger.error('解析字典缓存失败', { provider, word, error });
-            return undefined;
+            this.resources.markFallback('dictionary', provider, 'builtinDictionary',
+                error instanceof Error ? error.name : '词典生成失败');
+            return { ...card, failed: true };
         }
-    }
 
-    private async wordRecordOpenAI(word: string, translate: OpenAIDictionaryResult, provider: 'openai' | 'local' = 'openai'): Promise<void> {
-        const sanitized = sanitizeDictionaryResult(translate);
-        const value = JSON.stringify(sanitized);
-        const wt: InsertWordTranslate = { word: p(word), provider, translate: value };
-        await this.wordTranslatesRepository.upsert(wt.word, provider, value, TimeUtil.timeUtc());
-    }
-
-    public async clearDictionaryCache(): Promise<number> {
-        const provider = await this.settingService.getCurrentDictionaryProvider();
-        if (!provider) {
-            throw new Error('未启用词典服务');
+        const lemma = generated.context?.lemma ?? word;
+        // 预测正确时保留已有通用义项，纠正时只给新原形写入模型词条。
+        if (!card.entry || lemma !== word) {
+            card.entry = {
+                word: lemma, phonetic: generated.entry.phonetic,
+                definitions: generated.entry.definitions.map(d => ({ ...d, examples: [] })),
+            };
+            await this.cache.upsert(lemma, provider, JSON.stringify(card.entry));
         }
-        const deleted = await this.wordTranslatesRepository.deleteByProvider(provider);
-        this.logger.info('已清除当前配置的词典缓存', { provider, deleted });
-        return deleted;
+        if (key && generated.context) {
+            card.context = generated.context;
+            await this.cache.upsert(key, provider, JSON.stringify(card.context));
+        }
+        return card;
     }
 
+    /** 清理同一引擎的两类缓存，保留预制词条和用户生词。 */
+    async clearDictionaryCache(): Promise<number> {
+        const provider = await this.settings.getCurrentDictionaryProvider();
+        if (!provider) throw new Error('未启用词典服务');
+        return this.cache.deleteByProvider(provider);
+    }
 }

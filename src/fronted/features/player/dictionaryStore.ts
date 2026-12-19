@@ -1,208 +1,117 @@
-/**
- * 管理词典流式查询过程，按 requestId 缓存中间结果和最终释义。
- */
-import { create } from 'zustand';
-import type { OpenAIDictionaryResult, OpenAIDictionaryDefinition, OpenAIDictionaryExample } from '@/common/types/DictionaryResult';
+import { useEffect, useState } from 'react';
+import type { DictionaryCard, DictionaryContext, DictionaryProgress } from '@/common/types/DictionaryResult';
+import type { Sentence } from '@/common/types/SentenceC';
+import type { AnalyzedToken } from '@/common/types/SentenceStruct';
+import { playerApi } from './playerApi';
+import useVocabulary from './vocabularyStore';
+import { usePlayer } from './playerStore';
 
-interface DictionaryEntry {
-    requestId: string;
-    word: string;
-    data: OpenAIDictionaryResult;
-    isComplete: boolean;
-    updatedAt: number;
+const listeners = new Map<string, (update: DictionaryProgress) => void>();
+
+/** 按单次请求分发流式词卡，已关闭弹窗的迟到消息直接丢弃。 */
+export function receiveDictionaryProgress(update: DictionaryProgress): void {
+    listeners.get(update.requestId)?.(update);
 }
 
-interface DictionaryState {
-    entries: Map<string, DictionaryEntry>;
-    wordActiveRequest: Map<string, string>;
-    startRequest: (word: string, requestId: string) => void;
-    receiveUpdate: (requestId: string, word: string, data: OpenAIDictionaryResult, isComplete?: boolean) => void;
-    setFinalResult: (word: string, requestId: string, data: OpenAIDictionaryResult | null) => void;
-    clearByWord: (word: string) => void;
-    getActiveEntry: (word: string) => DictionaryEntry | undefined;
+/** 仅单词可触发查词，起始位置用于区分同句中相同的拼写。 */
+export type WordToken = Extract<AnalyzedToken, { kind: 'word' }>;
+
+/** 按字幕实际排列取前后各三条英文字幕，找不到当前行时不拼接其他片段。 */
+function buildContext(sentence: Pick<Sentence, 'key' | 'text'>, token: Pick<WordToken, 'text' | 'start'>): DictionaryContext {
+    const lines = usePlayer.getState().sentences;
+    const index = lines.findIndex(line => line.key === sentence.key && line.text === sentence.text);
+    return {
+        sentence: sentence.text, start: token.start, surface: token.text,
+        previous: index > 0 ? lines.slice(Math.max(0, index - 3), index).map(line => line.text).join('\n') : undefined,
+        next: index >= 0 && index + 1 < lines.length ? lines.slice(index + 1, index + 4).map(line => line.text).join('\n') : undefined,
+    };
 }
 
-/**
- * 复制例句数组，确保 store 内部持有独立对象引用。
- */
-const cloneExamples = (examples: OpenAIDictionaryExample[]): OpenAIDictionaryExample[] => {
-    return examples.map(example => ({
-        sentence: example.sentence,
-        translation: example.translation
-    }));
-};
+/** 弹窗出现先读本地；停留满 300 毫秒后合并缺失项，手动刷新立即执行。 */
+export function useDictionaryCard(sentence: Sentence, token: WordToken, enabled: boolean) {
+    const [card, setCard] = useState<DictionaryCard>();
+    const [progress, setProgress] = useState<DictionaryProgress>();
+    const [busy, setBusy] = useState(true);
+    const [error, setError] = useState(false);
+    const [refresh, setRefresh] = useState(0);
+    const lemma = useVocabulary(s => enabled ? token.lemma : s.corrections.get(token) ?? token.lemma);
+    const { key, text: line } = sentence;
 
-/**
- * 复制释义数组，避免 UI 渲染时出现引用共享副作用。
- */
-const cloneDefinitions = (definitions: OpenAIDictionaryDefinition[]): OpenAIDictionaryDefinition[] => {
-    return definitions.map(definition => ({
-        partOfSpeech: definition.partOfSpeech,
-        meaning: definition.meaning,
-        examples: cloneExamples(definition.examples)
-    }));
-};
+    useEffect(() => {
+        const started = performance.now();
+        const requestId = crypto.randomUUID();
+        let disposed = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const request = {
+            requestId, word: lemma,
+            context: enabled ? buildContext({ key, text: line }, token) : undefined,
+        };
 
-/**
- * 复制单词卡数据，保证外部更新不会直接污染状态树。
- *
- * 说明：collins/oxford/bnc/frq/tags 是预置词典命中的结果才有的词库元信息，
- * 需要一并透传，否则预置词条目经流式 store 后会丢失元信息展示。
- */
-const cloneEntryData = (data: OpenAIDictionaryResult): OpenAIDictionaryResult => ({
-    word: data.word,
-    phonetic: data.phonetic,
-    definitions: cloneDefinitions(data.definitions),
-    ...(data.collins !== undefined ? { collins: data.collins } : {}),
-    ...(data.oxford !== undefined ? { oxford: data.oxford } : {}),
-    ...(data.bnc !== undefined ? { bnc: data.bnc } : {}),
-    ...(data.frq !== undefined ? { frq: data.frq } : {}),
-    ...(data.tags !== undefined ? { tags: [...data.tags] } : {}),
-});
-
-/**
- * 生成流式请求的初始空数据，所有字段均为必填默认值。
- */
-const createEmptyEntry = (word: string, requestId: string): DictionaryEntry => ({
-    requestId,
-    word,
-    data: {
-        word,
-        phonetic: '',
-        definitions: []
-    },
-    isComplete: false,
-    updatedAt: Date.now()
-});
-
-const useDictionaryStream = create<DictionaryState>((set, get) => ({
-    entries: new Map<string, DictionaryEntry>(),
-    wordActiveRequest: new Map<string, string>(),
-
-    startRequest: (word: string, requestId: string) => {
-        set(state => {
-            const entries = new Map(state.entries);
-            const wordActiveRequest = new Map(state.wordActiveRequest);
-
-            const previousId = wordActiveRequest.get(word);
-            if (previousId && previousId !== requestId) {
-                entries.delete(previousId);
-            }
-
-            const entry = createEmptyEntry(word, requestId);
-            entries.set(requestId, entry);
-            wordActiveRequest.set(word, requestId);
-
-            return {
-                ...state,
-                entries,
-                wordActiveRequest
-            };
-        });
-    },
-
-    receiveUpdate: (requestId: string, word: string, data: OpenAIDictionaryResult, isComplete = false) => {
-        set(state => {
-            const entries = new Map(state.entries);
-            const wordActiveRequest = new Map(state.wordActiveRequest);
-
-            const existing = entries.get(requestId) ?? createEmptyEntry(word, requestId);
-
-            const updatedEntry: DictionaryEntry = {
-                requestId,
-                word,
-                data: cloneEntryData(data),
-                isComplete: isComplete ?? existing.isComplete,
-                updatedAt: Date.now()
-            };
-
-            entries.set(requestId, updatedEntry);
-            wordActiveRequest.set(word, requestId);
-
-            return {
-                ...state,
-                entries,
-                wordActiveRequest
-            };
-        });
-    },
-
-    setFinalResult: (word: string, requestId: string, data: OpenAIDictionaryResult | null) => {
-        set(state => {
-            const entries = new Map(state.entries);
-            const wordActiveRequest = new Map(state.wordActiveRequest);
-
-            if (!data) {
-                // 如果没有结果，仍然确保状态为完成
-                const existing = entries.get(requestId);
-                if (existing) {
-                    entries.set(requestId, {
-                        ...existing,
-                        isComplete: true,
-                        updatedAt: Date.now()
-                    });
+        /** 只使用完整的语境结果核对原形，防止流式片段污染收藏。 */
+        const showCard = (result: DictionaryCard) => {
+            if (result.context) {
+                const vocabulary = useVocabulary.getState();
+                const confirmed = result.context.lemma;
+                vocabulary.confirmLemma(token, confirmed);
+                if (result.correctedWordInVocabulary && !vocabulary.vocabularyWords.has(confirmed)) {
+                    vocabulary.addVocabularyWords([confirmed]);
                 }
-
-                return {
-                    ...state,
-                    entries,
-                    wordActiveRequest
-                };
             }
+            setCard(result);
+        };
 
-            const updatedEntry: DictionaryEntry = {
-                requestId,
-                word,
-                data: cloneEntryData(data),
-                isComplete: true,
-                updatedAt: Date.now()
-            };
-
-            entries.set(requestId, updatedEntry);
-            wordActiveRequest.set(word, requestId);
-
-            return {
-                ...state,
-                entries,
-                wordActiveRequest
-            };
-        });
-    },
-
-    clearByWord: (word: string) => {
-        set(state => {
-            const entries = new Map(state.entries);
-            const wordActiveRequest = new Map(state.wordActiveRequest);
-            const requestId = wordActiveRequest.get(word);
-
-            if (requestId) {
-                entries.delete(requestId);
-                wordActiveRequest.delete(word);
+        /** 同一次请求的片段只用于预览，收藏和缓存均使用通过校验的最终结果。 */
+        const generate = async () => {
+            if (disposed) return;
+            listeners.set(requestId, setProgress);
+            try {
+                const result = await playerApi.translateWord({ ...request, mode: refresh ? 'refresh' : 'generate' });
+                if (disposed) return;
+                if (result.failed) setError(true);
+                else showCard(result);
+            } catch {
+                if (!disposed) setError(true);
+            } finally {
+                listeners.delete(requestId);
+                if (!disposed) {
+                    setProgress(undefined);
+                    setBusy(false);
+                }
             }
+        };
 
-            return {
-                ...state,
-                entries,
-                wordActiveRequest
-            };
-        });
-    },
+        /** 读取本机缓存不触发模型，等待时间从弹窗挂载开始计算。 */
+        const preview = async () => {
+            try {
+                const local = await playerApi.translateWord({ ...request, mode: 'preview' });
+                if (disposed) return;
+                showCard(local);
+                if (!local.provider || (local.entry && (!enabled || local.context))) {
+                    setBusy(false);
+                    return;
+                }
+                timer = setTimeout(generate, Math.max(0, 300 - (performance.now() - started)));
+            } catch {
+                if (!disposed) {
+                    setBusy(false);
+                    setError(true);
+                }
+            }
+        };
+        if (refresh) void generate();
+        else void preview();
+        return () => {
+            disposed = true;
+            clearTimeout(timer);
+            listeners.delete(requestId);
+        };
+    }, [key, line, token, lemma, enabled, refresh]);
 
-    getActiveEntry: (word: string) => {
-        const requestId = get().wordActiveRequest.get(word);
-        if (!requestId) {
-            return undefined;
-        }
-        return get().entries.get(requestId);
-    }
-}));
-
-export default useDictionaryStream;
-
-/**
- * 生成字典流式请求 id，便于同词并发请求去重。
- */
-export const createDictionaryRequestId = (word: string): string => {
-    const normalized = word.trim().toLowerCase().replace(/\s+/g, '-');
-    return `dict-${normalized}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
-};
+    /** 手动刷新保留上一次可读的词条，失败后仍可继续使用。 */
+    const retry = () => {
+        setBusy(true);
+        setError(false);
+        setRefresh(n => n + 1);
+    };
+    return { card, progress, busy, error, refresh: retry };
+}

@@ -1,3 +1,5 @@
+import { Switch } from '@/fronted/components/ui/switch';
+import useSetting from './settingsStore';
 import React from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import useSWR from 'swr';
@@ -85,6 +87,8 @@ const parseEngineValue = (value: string): { engine: string; model: string | null
  * 按本地资源、云端服务与凭据、功能偏好分组，两份表单独立保存。
  */
 const ServiceResourceSetting: React.FC = () => {
+    const contextEnabled = useSetting(s => s.setting('player.dictionaryContext') === 'true');
+    const saveSetting = useSetting(s => s.setSetting);
     const { t } = useI18nTranslation('settings');
 
     const { data: settings } = useSWR(
@@ -768,6 +772,21 @@ const ServiceResourceSetting: React.FC = () => {
                                 <div className="text-xs text-destructive">{t('resources.preference.notReadyHint')}</div>
                             )}
                         </div>
+                    </SettingRow>
+
+                    <SettingRow
+                        title={t('resources.preference.wordContext')}
+                        description={t('resources.preference.wordContextDesc')}
+                        icon={Languages}
+                    >
+                        <Switch
+                            aria-label={t('resources.preference.wordContext')}
+                            checked={contextEnabled}
+                            onCheckedChange={checked => {
+                                void saveSetting('player.dictionaryContext', String(checked))
+                                    .catch(error => toast.error(String(error)));
+                            }}
+                        />
                     </SettingRow>
 
                     <SettingRow
