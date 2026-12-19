@@ -7,7 +7,7 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
 import objectHash from 'object-hash';
 import { serializeSrt, type SrtLine } from '@/common/utils/subtitle';
 import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
-import { type SpeechRecognitionResult, type SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
+import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
@@ -25,7 +25,8 @@ import type SubtitleService from '@/backend/services/SubtitleService';
 import type SettingService from '@/backend/services/SettingService';
 import type { Sentence } from '@/common/types/SentenceC';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
-import { type PlannedAudioChunk, planSilenceAlignedChunks } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import { offsetTokens, planTranscriptionGaps } from '@/backend/utils/subtitle/transcriptionGaps';
+import { type PcmEnergyProfile, type PlannedAudioChunk, planSilenceAlignedChunks } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 
 /**
  * 本地转录任务的持久化、排队、执行与取消契约。
@@ -157,6 +158,17 @@ interface BatchChunkEntry {
     chunk: PlannedAudioChunk;
     /** 本批次内该槽位对应的临时 WAV 文件路径。 */
     wavPath: string;
+}
+
+/** 识别批次共享的取消、进度和结果回调，时间戳统一使用原音轨秒数。 */
+interface RecognitionBatch {
+    entries: BatchChunkEntry[];
+    modelsRoot: string;
+    signal: AbortSignal;
+    job: string;
+    gateway: SpeechRecognitionGateway;
+    onHeartbeat: () => void;
+    onEntryResult: (entry: BatchChunkEntry, timeline: SpeechRecognitionToken[]) => void;
 }
 
 /**
@@ -671,7 +683,8 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         }
 
         // 流式扫描真实 PCM 字节与分窗能量，避免容器头时长虚高并在自然停顿处切分短片。
-        const { durationSeconds: audioDuration, energies } = await this.ffmpegService.scanPcmEnergies(pcmPath);
+        const profile = await this.ffmpegService.scanPcmEnergies(pcmPath);
+        const { durationSeconds: audioDuration, energies } = profile;
         if (!Number.isFinite(audioDuration) || audioDuration <= 0) {
             throw new Error('媒体文件没有可用音频内容');
         }
@@ -744,7 +757,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
             let progressChain: Promise<void> = Promise.resolve();
             let progressError: unknown = null;
 
-            await this.transcribeBatchWithRetry({
+            await this.transcribeWithGapRecovery(pcmPath, profile, {
                 entries: batchEntries,
                 modelsRoot,
                 signal,
@@ -759,20 +772,14 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                         totalChunks,
                     });
                 },
-                onEntryResult: (entry, result) => {
+                onEntryResult: (entry, timeline) => {
                     settledChunks.add(entry.chunkIndex);
                     const currentSettled = settledChunks.size;
                     const progress = Math.min(99, Math.floor((currentSettled / Math.max(totalChunks, 1)) * 100));
 
-                    if (result.tokens.length === 0) {
+                    if (timeline.length === 0) {
                         this.logger.debug('silent or non-speech chunk skipped', { job, chunkIndex: entry.chunkIndex });
                     } else {
-                        const offset = entry.chunk.audioStart;
-                        const timeline = result.tokens.map((token) => ({
-                            ...token,
-                            start: token.start + offset,
-                            end: token.end === undefined ? undefined : token.end + offset,
-                        }));
                         chunkTimelines[entry.chunkIndex] = timeline;
 
                         // 按真实切分点 [cutStart, cutEnd) 排除左右重叠区，避免边界词重复或截断。
@@ -870,24 +877,68 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
     }
 
     /**
+     * 正常分片立即推送；存在有声空档时等本批首轮结束，再集中补识别一次。
+     * 先释放首轮识别许可，再使用同一并发与重试策略，避免嵌套持锁。
+     */
+    private async transcribeWithGapRecovery(pcmPath: string, profile: PcmEnergyProfile, batch: RecognitionBatch): Promise<void> {
+        const pending = new Map<number, SpeechRecognitionToken[]>();
+        const repairs: BatchChunkEntry[] = [];
+        await this.transcribeBatchWithRetry({
+            ...batch,
+            onEntryResult: (entry, timeline) => {
+                const gaps = planTranscriptionGaps(entry.chunk, timeline, profile);
+                if (!gaps.length) {
+                    batch.onEntryResult(entry, timeline);
+                    return;
+                }
+                pending.set(entry.chunkIndex, timeline);
+                for (const chunk of gaps) {
+                    const wavPath = path.join(path.dirname(entry.wavPath), `gap-${repairs.length}.wav`);
+                    repairs.push({ chunkIndex: entry.chunkIndex, chunk, wavPath });
+                }
+            },
+        });
+        if (!repairs.length) return;
+
+        let addedWords = 0;
+        for (let i = 0; i < repairs.length; i += BATCH_MAX_CHUNKS) {
+            const entries = repairs.slice(i, i + BATCH_MAX_CHUNKS);
+            for (const { chunk, wavPath } of entries) {
+                if (batch.signal.aborted) throw new CancelByUserError('Transcription cancelled by user');
+                const written = await this.ffmpegService.slicePcmToWav({
+                    pcmPath, outputWavPath: wavPath, startSecond: chunk.audioStart, endSecond: chunk.audioEnd,
+                });
+                if (!written) throw new Error('补识别区间未能读取到音频');
+            }
+            await this.transcribeBatchWithRetry({
+                ...batch, entries,
+                onEntryResult: (entry, recovered) => {
+                    const original = pending.get(entry.chunkIndex)!;
+                    const merged = this.subtitleSegmenter.insertGapWords(original, recovered, entry.chunk.cutStart, entry.chunk.cutEnd);
+                    addedWords += merged.length - original.length;
+                    pending.set(entry.chunkIndex, merged);
+                },
+            });
+        }
+        this.logger.info('transcription gaps checked', { job: batch.job, gapCount: repairs.length, addedWords });
+        for (const entry of batch.entries) {
+            const timeline = pending.get(entry.chunkIndex);
+            if (timeline) batch.onEntryResult(entry, timeline);
+        }
+    }
+
+    /**
      * 批量识别一组音频短片；失败时仅重试尚未完成的剩余分片，避免浪费已吐出的结果。
      *
      * @param opts 批次条目、模型目录、取消信号与流式回调。
      */
-    private async transcribeBatchWithRetry(opts: {
-        entries: BatchChunkEntry[];
-        modelsRoot: string;
-        signal: AbortSignal;
-        job: string;
-        gateway: SpeechRecognitionGateway;
-        onHeartbeat: () => void;
-        onEntryResult: (entry: BatchChunkEntry, result: SpeechRecognitionResult) => void;
-    }): Promise<void> {
+    private async transcribeBatchWithRetry(opts: RecognitionBatch): Promise<void> {
         const { entries, modelsRoot, signal, job, gateway, onHeartbeat, onEntryResult } = opts;
-        const completedInBatch = new Set<number>();
+        // 同一原分片可能有多个补识别区间，按条目分别记录成功状态。
+        const completedInBatch = new Set<BatchChunkEntry>();
 
         for (let attempt = 1; attempt <= MAX_CHUNK_ATTEMPTS; attempt++) {
-            const remaining = entries.filter((entry) => !completedInBatch.has(entry.chunkIndex));
+            const remaining = entries.filter((entry) => !completedInBatch.has(entry));
             if (remaining.length === 0) {
                 return;
             }
@@ -911,11 +962,11 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                         },
                         onItemResult: (index, result) => {
                             const entry = remaining[index];
-                            if (!entry || completedInBatch.has(entry.chunkIndex)) {
+                            if (!entry || completedInBatch.has(entry)) {
                                 return;
                             }
-                            completedInBatch.add(entry.chunkIndex);
-                            onEntryResult(entry, result);
+                            onEntryResult(entry, offsetTokens(result.tokens, entry.chunk.audioStart));
+                            completedInBatch.add(entry);
                         },
                     });
                 }, { skipOrderCheck: true });
@@ -925,7 +976,7 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
                     throw new CancelByUserError('Transcription cancelled by user');
                 }
                 const message = error instanceof Error ? error.message : String(error);
-                const failedTarget = remaining.find((entry) => !completedInBatch.has(entry.chunkIndex)) ?? remaining[0];
+                const failedTarget = remaining.find((entry) => !completedInBatch.has(entry)) ?? remaining[0];
                 if (attempt >= MAX_CHUNK_ATTEMPTS) {
                     this.logger.error('Chunk transcription failed after retries', {
                         job,

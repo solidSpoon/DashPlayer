@@ -162,6 +162,25 @@ export default class EnglishSubtitleSegmenter {
     }
 
     /**
+     * 仅补入首轮空档内的完整单词，保留原时间轴和已有标点。
+     * 先合并子词再按词首判断归属，排除上下文中因时间漂移重复出现的相邻词。
+     * 所有时间均为相对整条音轨的秒数。
+     */
+    public insertGapWords(
+        original: SpeechRecognitionToken[], recovered: SpeechRecognitionToken[], start: number, end: number,
+    ): SpeechRecognitionToken[] {
+        const existing = this.createWords(original);
+        const additions = this.createWords(recovered)
+            .filter(word => word.start >= start && word.start < end)
+            .filter(word => !existing.some(other =>
+                Math.abs(other.start - word.start) <= OVERLAP_MAX_TIME_DELTA_SECONDS
+                && normalizeWordForOverlap(other.word) === normalizeWordForOverlap(word.word)))
+            .map(word => ({ text: ' ' + word.word, start: word.start, end: Math.min(word.end, end) }));
+        if (!additions.length) return original;
+        return [...original, ...additions].sort((a, b) => a.start - b.start);
+    }
+
+    /**
      * 将多段时间轴归并为单调递增的单词序列。
      * 单分段直接沿用 `[ownCut, nextCut)` 区间过滤，多分段在切点处做词级重叠对齐拼接。
      */
