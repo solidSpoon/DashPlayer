@@ -6,7 +6,10 @@ import { cn } from '@/fronted/lib/utils';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
 import { blurSliderElement, preventSliderArrowKeys } from '@/fronted/features/player/components/usePlaybackProgress';
 
+/** 音量读数、滑杆及宿主控制条的展示选项。 */
 export interface VolumeSliderProps {
+    /** 按可用宽度设置滑杆长度，独立于按钮紧凑样式。 */
+    railClassName?: string;
     volume: number;
     onVolumeChange: (volume: number) => void;
     muted: boolean;
@@ -41,6 +44,7 @@ const VolumeSlider = ({
     sliderRangeClassName,
     sliderThumbClassName,
     compactInBar = false,
+    railClassName,
 }: VolumeSliderProps) => {
     const { t } = useI18nTranslation('player');
     const [localVolume, setLocalVolume] = useState<number>(volume);
@@ -74,7 +78,7 @@ const VolumeSlider = ({
                     {muted ? '0' : Math.round(localVolume * 100)}
                 </span>
             </Button>
-            <div className={cn('w-20 items-center', compactInBar ? 'hidden @min-[850px]/bar:flex' : 'flex')}>
+            <div className={cn('w-20 items-center', railClassName ?? (compactInBar ? 'hidden @min-[850px]/bar:flex' : 'flex'))}>
                 <Slider
                     trackClassName={sliderTrackClassName}
                     rangeClassName={sliderRangeClassName}

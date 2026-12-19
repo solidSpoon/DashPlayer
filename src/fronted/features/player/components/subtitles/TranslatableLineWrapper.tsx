@@ -8,15 +8,15 @@ import useSetting from '@/fronted/features/settings/settingsStore';
 import TranslatableLine from '@/fronted/features/player/components/translatable-line/translatable-line';
 
 
+/** 可查词的字幕行，外层与正文分别接收布局样式。 */
 interface TranslatableLineWrapperProps {
   sentence: Sentence;
-  adjusted: boolean;
-  clearAdjust: () => void;
   className?: string;     // 可选：容器附加 class
   coreClassName?: string; // 可选：如需给 Core 容器加类，可结合 atoms 改动一起使用
   variant?: 'default' | 'plain';
 }
 
+/** 根据英文轨道开关和悬停状态展示正文，时间调整统一由当前句操作栏负责。 */
 const TranslatableLineWrapper: React.FC<TranslatableLineWrapperProps> = ({
   sentence,
   className,

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useHover } from '@uidotdev/usehooks';
+import SentenceActions from '../srt-layout/SentenceActions';
 import { shallow } from 'zustand/shallow';
 
 import { DARK_BAR_BUTTON_HOVER, playbackPanel, playbackProgress, playbackVolume } from '../playbackBarStyles';
@@ -30,7 +32,7 @@ export interface OverlayControlBarProps {
     onTimeChange?: (time: number) => void;
 }
 
-/** 全屏单行控制条，在底部感应区内显示并为硬字幕贴片让位。 */
+/** 全屏控制条和右上方的当前句操作共用底部感应区，弹窗展开期间保持可见。 */
 const OverlayControlBar = ({
     className,
     onTimeChange
@@ -48,11 +50,12 @@ const OverlayControlBar = ({
         shallow
     );
 
-    const [mouseOver, setMouseOver] = useState<boolean>(false);
+    const [zoneRef, mouseOver] = useHover<HTMLDivElement>();
     // 训练模式/字幕轨道菜单或音频优化弹窗展开期间钉住控制条：鼠标移向菜单会先离开本条区域
     const [modeMenuOpen, setModeMenuOpen] = useState<boolean>(false);
     const [audioMenuOpen, setAudioMenuOpen] = useState<boolean>(false);
-    const menuOpen = modeMenuOpen || audioMenuOpen;
+    const [adjustOpen, setAdjustOpen] = useState(false);
+    const menuOpen = modeMenuOpen || audioMenuOpen || adjustOpen;
     const { displayValue, sliderProps } = usePlaybackProgress({
         onCommit: (next) => {
             onTimeChange?.(next);
@@ -75,21 +78,22 @@ const OverlayControlBar = ({
 
     return (
         <div
-            onMouseEnter={() => {
-                setMouseOver(true);
-            }}
-            onMouseLeave={() => {
-                setMouseOver(false);
-            }}
+            ref={zoneRef}
             style={{ marginBottom: maskAdjust.liftPx }}
             // 这条感应区整块都能收指针，而全屏遮罩层整体压在贴片（z-15）之上：
             // 贴片压到底部时，落在感应区里的那部分贴片抓不到（从贴片靠上的部分起拖不受影响）。
             // 彻底解法是把「感应区」拆成压在贴片之下的独立图层，与面板分开渲染，属于单独一次改动。
             className={cn(
-                'w-full flex flex-col justify-end h-32 p-4 pointer-events-auto',
+                'w-full flex flex-col justify-end h-32 px-4 pb-4 pointer-events-auto',
                 'transition-[margin] duration-200 ease-out'
             )}
         >
+            {/* 隐藏时保留录音卡片的挂载，移出控制条不会中止试听。 */}
+            <SentenceActions
+                surface="video"
+                className={cn('ml-auto mb-2 shrink-0', !barVisible && 'hidden')}
+                onAdjustOpenChange={setAdjustOpen}
+            />
             <div
                 className={cn(
                     playbackPanel,

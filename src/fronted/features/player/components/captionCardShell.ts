@@ -10,10 +10,13 @@
  * 处处等宽。按钮之间用 2 倍环宽（6px），整排的留白节奏才一致。
  * 改图标格尺寸时必须同步改这里，否则同心关系会被破坏。
  *
- * 刻意不加边框与阴影：叠在视频上时描边和投影会让卡片显得厚重，改由半透明底色区分。
+ * 播客和全屏控制条沿用胶囊尺寸，单独套用各自的面板配色。
  */
+export const CAPTION_CARD_SHAPE = 'inline-flex items-center gap-1.5 p-[3px] rounded-full';
+
+/** 普通字幕区和学习界面的默认胶囊外观。 */
 export const CAPTION_CARD_CLASS =
-    'inline-flex items-center gap-1.5 p-[3px] rounded-full bg-stone-200/70 dark:bg-neutral-700/70 backdrop-blur-sm';
+    `${CAPTION_CARD_SHAPE} bg-stone-200/70 dark:bg-neutral-700/70 backdrop-blur-sm`;
 
 /**
  * 卡片悬浮区在画面右下角的锚点：离右边框与下边框等距，视觉上才不偏。
@@ -52,7 +55,9 @@ export const CAPTION_CARD_WIDTH_THREE_SLOT = 90;
  * 胶囊里的按钮共用这一份，避免各写一份后慢慢漂移。
  */
 export const CAPTION_CARD_IDLE_CLASS =
-    'text-stone-600 dark:text-neutral-400 hover:text-stone-900 dark:hover:text-white hover:bg-stone-300/60 dark:hover:bg-neutral-600/60';
+    'text-stone-600 dark:text-neutral-400 hover:text-stone-900 dark:hover:text-white hover:bg-stone-300/60 dark:hover:bg-neutral-600/60 ' +
+    '[.transport-actions_&]:text-inherit [.transport-actions_&]:hover:text-inherit ' +
+    '[.transport-actions_&]:hover:bg-current/10 [.transport-actions_&]:data-[state=open]:bg-current/15';
 
 /** 卡片内按钮「已生效」的色相：琥珀=收藏/微调，翠绿=整句学习，红=录音中。 */
 export type CaptionCardAccent = 'amber' | 'emerald' | 'red';

@@ -1,8 +1,20 @@
-/** 面板只绘制半透明底色和内侧高光，不采样正在播放的视频。 */
-export const playbackPanel = [
-    '@container/bar w-full rounded-[17px] px-2 lg:px-4 text-white/90 pointer-events-auto',
+/** 视频控制条和当前句操作栏共用深色面板，不采样正在播放的视频。 */
+export const videoBarSurface = [
+    'text-white/90',
     'bg-[linear-gradient(175deg,rgba(39,39,43,0.88),rgba(18,19,22,0.94))]',
     'shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_5px_16px_rgb(0_0_0/0.16)]',
+];
+
+/** 播客控制条和当前句操作栏随应用主题切换底色和描边。 */
+export const podcastBarSurface = [
+    'border border-black/5 bg-white/95 text-zinc-700 shadow-[0_6px_24px_rgba(0,0,0,0.08)]',
+    'dark:border-white/10 dark:bg-zinc-800/95 dark:text-zinc-200',
+];
+
+/** 视频控制条的容器布局与交互反馈。 */
+export const playbackPanel = [
+    ...videoBarSurface,
+    '@container/bar w-full rounded-[17px] px-2 lg:px-4 pointer-events-auto',
     'motion-safe:transition-[opacity,translate] duration-150 ease-out',
     '[&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-1 [&_button:focus-visible]:outline-white/70',
 ];

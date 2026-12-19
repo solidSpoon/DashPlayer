@@ -105,6 +105,10 @@ function isSameModeSpec(
 
 /** 播放模式控制面板入参。 */
 export interface TrainingModeControlProps {
+    /** 宿主控制条的按钮配色。 */
+    triggerClassName?: string;
+    /** 已有独立倍速按钮时隐藏重复的速度读数。 */
+    showInlineRate?: boolean;
     /** 弹窗底边到触发按钮顶边的间距，按宿主控制条形状取值 */
     popoverOffset: number;
     /** 弹窗展开/收起时回调，供宿主控制条保持可见 */
@@ -119,7 +123,7 @@ export interface TrainingModeControlProps {
  *
  * @returns 播放模式按钮与左右分栏一体化面板。
  */
-export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingModeControlProps) {
+export function TrainingModeControl({ popoverOffset, onOpenChange, triggerClassName = DARK_BAR_BUTTON_HOVER, showInlineRate = true }: TrainingModeControlProps) {
     const { t } = useI18nTranslation('player');
     const [open, setOpen] = useState(false);
     const [selectedRateIdx, setSelectedRateIdx] = useState(0);
@@ -399,14 +403,14 @@ export function TrainingModeControl({ popoverOffset, onOpenChange }: TrainingMod
                             <button
                                 type="button"
                                 aria-expanded={open}
-                                className={cn(playbackMenuButton, DARK_BAR_BUTTON_HOVER)}
+                                className={cn(playbackMenuButton, triggerClassName)}
                             >
                                 <SlidersHorizontal
                                     className={cn('size-4 shrink-0 transition-colors', hasNonDefaultPlayback && 'text-primary')}
                                 />
                                 <span className="@max-[560px]/bar:sr-only">{t('playbackMode.buttonIdle')}</span>
                                 {modeDescription && <span className="sr-only">{modeDescription}</span>}
-                                {showRate && (
+                                {showInlineRate && showRate && (
                                     <span className="tabular-nums">{formatNum(playbackRate)}×</span>
                                 )}
                             </button>

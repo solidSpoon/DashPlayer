@@ -45,12 +45,14 @@ function formatShortcut(key?: string): string {
 /**
  * 播放导航控件：上一句 / 播放暂停 / 下一句。
  *
- * 普通视图与全屏视图的控制条共用；播放状态与指令直接读播放器 store，
- * 不自带文案，因此两条控制条的落点与宽度都一致。
+ * @param podcast 播客舞台使用随主题变化的大号播放键。
  *
  * @returns 播放导航控件。
  */
-export function PlaybackNavControls() {
+export function PlaybackNavControls({ podcast = false }: { podcast?: boolean }) {
+    const skipClass = podcast
+        ? 'size-9 inline-flex items-center justify-center rounded-full hover:bg-foreground/8 transition-colors'
+        : ICON_BUTTON_CLASS;
     const { t } = useI18nTranslation('player');
     const playing = usePlayerState((s) => s.playing);
     const { singleRepeat, sentenceLoop, autoPause } = usePlayer(
@@ -74,7 +76,7 @@ export function PlaybackNavControls() {
                         <button
                             aria-label={t('controlBar.prevSentence')}
                             onClick={() => { void playerActions.prevSentence(); }}
-                            className={ICON_BUTTON_CLASS}
+                            className={skipClass}
                         >
                             <SkipBack className="size-4 fill-current" />
                         </button>
@@ -87,7 +89,12 @@ export function PlaybackNavControls() {
                         <button
                             aria-label={playing ? t('controlBar.pause') : t('controlBar.play')}
                             onClick={() => playerActions.togglePlay()}
-                            className="size-9 rounded-full flex items-center justify-center shrink-0 bg-[#f8f8f5] text-neutral-900 hover:bg-primary motion-safe:active:scale-95 transition-colors"
+                            className={cn(
+                                'rounded-full flex items-center justify-center shrink-0 motion-safe:active:scale-95 transition-colors',
+                                podcast
+                                    ? 'size-11 bg-foreground text-background hover:bg-foreground/85 shadow-sm'
+                                    : 'size-9 bg-[#f8f8f5] text-neutral-900 hover:bg-primary'
+                            )}
                         >
                             {playing ? <Pause className="size-[18px] fill-current" /> : <Play className="size-[18px] fill-current ml-0.5" />}
                         </button>
@@ -100,7 +107,7 @@ export function PlaybackNavControls() {
                         <button
                             aria-label={t('controlBar.nextSentence')}
                             onClick={() => { void playerActions.nextSentence(); }}
-                            className={ICON_BUTTON_CLASS}
+                            className={skipClass}
                         >
                             <SkipForward className="size-4 fill-current" />
                         </button>
@@ -126,6 +133,7 @@ export function PlaybackNavControls() {
  * 因此展开状态下的第一次点击就能既收起旧的又打开新的；换成默认模态的 DropdownMenu 时，
  * 这次点击会被模态层吃掉，要再点一次才打得开。
  *
+ * @param podcast 播客模式使用自适应配色和独立倍速按钮。
  * @param popoverOffset 弹窗底边到按钮顶边的间距，按宿主控制条形状取
  *                      CONTROL_POPOVER_OFFSET_STACKED_BAR / _SINGLE_ROW_BAR，避免弹窗压住本条进度条
  * @param onMenuOpenChange 任一菜单/弹窗展开状态变化时回调：宿主控制条据此保持可见，
@@ -135,11 +143,16 @@ export function PlaybackNavControls() {
 export function PlaybackModeControls({
     popoverOffset,
     onMenuOpenChange,
+    podcast = false,
 }: {
+    podcast?: boolean;
     popoverOffset: number;
     onMenuOpenChange?: (open: boolean) => void;
 }) {
     const { t } = useI18nTranslation('player');
+    const triggerClass = podcast
+        ? 'text-inherit hover:bg-foreground/8 data-[state=open]:bg-foreground/10'
+        : DARK_BAR_BUTTON_HOVER;
     const [trainingMenuOpen, setTrainingMenuOpen] = useState(false);
     const [tracksMenuOpen, setTracksMenuOpen] = useState(false);
 
@@ -165,6 +178,8 @@ export function PlaybackModeControls({
             <div className="flex items-center gap-1.5 @max-[500px]/bar:gap-0.5 shrink-0">
                 {/* 精听与训练控制面板 */}
                 <TrainingModeControl
+                    triggerClassName={triggerClass}
+                    showInlineRate={!podcast}
                     popoverOffset={popoverOffset}
                     onOpenChange={setTrainingMenuOpen}
                 />
@@ -175,7 +190,7 @@ export function PlaybackModeControls({
                         <TooltipTrigger asChild>
                             <PopoverTrigger asChild>
                                 <button
-                                    className={cn(playbackMenuButton, DARK_BAR_BUTTON_HOVER)}
+                                    className={cn(playbackMenuButton, triggerClass)}
                                 >
                                     <Languages className="size-4" />
                                     {/* 窄面板保留图标，当前轨道仍可通过提示查看。 */}

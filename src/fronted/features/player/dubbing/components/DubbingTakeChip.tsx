@@ -7,7 +7,6 @@ import { Loader2, Play, Trash2 } from 'lucide-react';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import {
     CAPTION_CARD_BUTTON_CLASS,
-    CAPTION_CARD_CLASS,
     CAPTION_CARD_WIDTH_ONE_SLOT,
     CAPTION_CARD_WIDTH_THREE_SLOT,
     CAPTION_ICON_SLOT_CLASS,
@@ -100,10 +99,10 @@ const Waveform = () => (
 type PendingState = 'preparing' | 'recording' | 'saving';
 
 /**
- * 占位卡片各阶段的配色：预备=卡片本来的中性灰（还没开始录）、录音=红（已在收音）、处理=天蓝。
+ * 预备阶段沿用所在布局的配色，录音中用红色，处理中用天蓝色。
  */
 const PENDING_STATE_CLASS: Record<PendingState, string> = {
-    preparing: 'text-stone-600 dark:text-neutral-400',
+    preparing: '',
     recording: 'bg-red-100/80 dark:bg-red-950/60 text-red-600 dark:text-red-400',
     saving: 'bg-sky-100/80 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
 };
@@ -121,11 +120,13 @@ const PENDING_STATE_CLASS: Record<PendingState, string> = {
  * 就绪（开始收音）=整卡转红、中格秒数淡入并开始跳；处理=第一格换成转圈。尾部空位与成品录音
  * 卡片的删除键对齐，保存完成后由真实录音卡片原样接替，宽度与图标落点不跳。
  *
+ * @param cardClass 与当前句操作胶囊相同的外壳样式。
  * @param state 预备中/录音中/处理中
  * @param recordingStartTs 本次录音开始时间戳（毫秒），仅录音中用于计时
  * @param hasTake 本次录音前这一句是否已有录音（已有则本卡直接整卡宽入场，不再由窄变宽）
  */
-function PendingCard({ state, recordingStartTs, hasTake }: {
+function PendingCard({ state, recordingStartTs, hasTake, cardClass }: {
+    cardClass: string;
     state: PendingState;
     recordingStartTs: number | null;
     hasTake: boolean;
@@ -158,7 +159,7 @@ function PendingCard({ state, recordingStartTs, hasTake }: {
             animate={{ width: CAPTION_CARD_WIDTH_THREE_SLOT }}
             transition={{ type: 'spring', stiffness: 360, damping: 26, mass: 0.7 }}
             // 形变期间多出来的两格先裁掉，避免内容被挤变形
-            className={cn(CAPTION_CARD_CLASS, 'overflow-hidden origin-right', PENDING_STATE_CLASS[state])}
+            className={cn(cardClass, 'overflow-hidden origin-right', state !== 'preparing' && 'bg-none', PENDING_STATE_CLASS[state])}
         >
             {/* 状态点（处理中换成转圈）：形状先到、内容跟上，所以稍晚一点淡入；接替成品卡时不淡入 */}
             <motion.span
@@ -188,7 +189,7 @@ function PendingCard({ state, recordingStartTs, hasTake }: {
 }
 
 /**
- * 当前句录音卡片（主字幕区胶囊左侧）：
+ * 当前句录音卡片位于操作胶囊左侧，外壳样式由所在播放布局传入。
  *
  * 当前句已配音时展示一张卡片，点击试听（试听中卡片外圈显示倒计时圆环，由满变空），
  * 卡片内的删除键清除本句配音。每句只留一份录音，重录即覆盖；短按录音键等价于点这张卡。
@@ -199,7 +200,7 @@ function PendingCard({ state, recordingStartTs, hasTake }: {
  * 预备中（长按越阈、麦克风已开流但还没开始收音）也占这一格：卡片在开流那一刻从单格小胶囊
  * "长"成三格整卡（形变铺满预备窗、锚在右端像从胶囊里长出来），之后就绪只换配色与格内内容。
  */
-export default function DubbingTakeChip() {
+export default function DubbingTakeChip({ cardClass }: { cardClass: string }) {
     const { t } = useTranslation('player');
 
     const srtHash = useFile((s) => s.srtHash);
@@ -255,6 +256,7 @@ export default function DubbingTakeChip() {
         const pendingState: PendingState = isPreparing ? 'preparing' : isRecording ? 'recording' : 'saving';
         return (
             <PendingCard
+                cardClass={cardClass}
                 state={pendingState}
                 recordingStartTs={recordingStartTs}
                 hasTake={record !== null}
@@ -269,10 +271,10 @@ export default function DubbingTakeChip() {
             title={t('dubbing.preview')}
             className={cn(
                 'relative group cursor-pointer transition-colors',
-                CAPTION_CARD_CLASS,
+                cardClass,
                 previewing
-                    ? 'bg-sky-200/80 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300'
-                    : 'text-stone-600 dark:text-neutral-400 hover:bg-stone-300/70 dark:hover:bg-neutral-600/70'
+                    ? 'bg-none bg-sky-200/80 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300'
+                    : 'hover:brightness-95 dark:hover:brightness-110'
             )}
             onClick={handlePreview}
         >
@@ -290,7 +292,7 @@ export default function DubbingTakeChip() {
                 title={t('dubbing.clearSentence')}
                 className={cn(
                     CAPTION_CARD_BUTTON_CLASS,
-                    'text-stone-400 dark:text-neutral-500 hover:text-red-500 hover:bg-red-500/10'
+                    'text-stone-400 dark:text-neutral-500 [.transport-actions_&]:not-hover:text-inherit hover:text-red-500 hover:bg-red-500/10'
                 )}
                 onClick={(event) => {
                     event.stopPropagation();
