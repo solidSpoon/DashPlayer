@@ -244,7 +244,7 @@ function studyPose(mode, u) {
     }
 }
 
-// 字母直接读取主图标路径和填色，避免重新建模改变笔画和比例。
+// 侧栏与安装动画共用主图标的字母轮廓。
 const glyph = icon.getElementById('glyph');
 const outline = glyph?.getAttribute('d');
 const fill = glyph?.getAttribute('fill');
@@ -255,8 +255,50 @@ const starFill = path.getAttribute('fill');
 if (!starOutline || !starFill) throw new Error('应用图标缺少星形轮廓或填色');
 const flatStar = new Path2D(starOutline);
 
-/** 以画布高度为基准绘制原标识。桌面字母只横移和轻摆，两种姿势保持等大。 */
-function drawLetter(ctx, size, u, docking) {
+/** 在图标坐标系内叠出贴纸的侧面、白色圆边和印刷面，光线从左上方照入。 */
+function drawInstallerSticker(ctx, size) {
+    ctx.save();
+    // 侧面沿右下方逐层铺开，内弯处也保持连续。
+    ctx.lineWidth = 36;
+    for (let i = 9; i > 0; i--) {
+        ctx.save();
+        ctx.translate(i * .38, i);
+        const tone = 227 - i * 6;
+        ctx.strokeStyle = `rgb(${tone}, ${tone}, ${tone + 5})`;
+        ctx.stroke(letter);
+        ctx.restore();
+    }
+    ctx.strokeStyle = '#e7e7eb';
+    ctx.stroke(letter);
+    ctx.translate(-1, -2);
+    ctx.lineWidth = 32;
+    ctx.strokeStyle = '#f6f5f2';
+    ctx.stroke(letter);
+    ctx.restore();
+
+    const face = ctx.createLinearGradient(330, 170, 600, 870);
+    face.addColorStop(0, '#666668');
+    face.addColorStop(.42, fill);
+    face.addColorStop(1, '#4d4d50');
+    ctx.fillStyle = face;
+    ctx.fill(letter);
+    // 用宽而浅的明暗过渡保留哑光字面的厚度。
+    ctx.save();
+    ctx.clip(letter);
+    const outside = new Path2D(letter);
+    outside.rect(0, 0, 1024, 1024);
+    ctx.shadowBlur = size * .019;
+    ctx.shadowOffsetY = size * .004;
+    ctx.shadowColor = 'rgba(255,255,255,.13)';
+    ctx.fill(outside, 'evenodd');
+    ctx.shadowOffsetY = -size * .005;
+    ctx.shadowColor = 'rgba(20,18,28,.32)';
+    ctx.fill(outside, 'evenodd');
+    ctx.restore();
+}
+
+/** 共用字母轮廓与摆动轨迹，只有安装动画采用有厚度的贴纸。 */
+function drawLetter(ctx, size, u, docking, installer) {
     ctx.save();
     const scale = docking ? 1.4 : 1;
     ctx.scale(size / 1200, size / 1200);
@@ -271,11 +313,15 @@ function drawLetter(ctx, size, u, docking) {
     ctx.scale(scale, scale);
     ctx.translate(-512, -877);
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 36;
-    ctx.strokeStyle = 'rgba(255,255,255,.88)';
-    ctx.stroke(letter);
-    ctx.fillStyle = fill;
-    ctx.fill(letter);
+    if (installer) {
+        drawInstallerSticker(ctx, size);
+    } else {
+        ctx.lineWidth = 36;
+        ctx.strokeStyle = 'rgba(255,255,255,.88)';
+        ctx.stroke(letter);
+        ctx.fillStyle = fill;
+        ctx.fill(letter);
+    }
     // 落地后使用原图标的星形，和字母共用坐标系，保持原始位置和比例。
     if (docking && u >= .77) {
         ctx.fillStyle = starFill;
@@ -306,24 +352,6 @@ function duet(u, looping = false) {
     group.rotation.set(0.02 - 0.12 * lift, -0.19 - 0.28 * outward, 0.12 + 0.21 * lift - 0.19 * settle);
 }
 
-/**
- * 安装窗口可能覆盖任意桌面背景。按星星的透明轮廓向外扩出白边，
- * 再叠加彩色原帧，避免透明动图的边缘混入黑色。
- */
-function drawSticker(ctx, size) {
-    const edge = document.createElement('canvas');
-    edge.width = edge.height = size;
-    const mask = edge.getContext('2d');
-    for (let i = 0; i < 32; i++) {
-        const a = (i * Math.PI) / 16;
-        mask.drawImage(canvas, 5 * Math.cos(a), 5 * Math.sin(a), size, size);
-    }
-    mask.globalCompositeOperation = 'source-in';
-    mask.fillStyle = '#fff';
-    mask.fillRect(0, 0, size, size);
-    ctx.drawImage(edge, 0, 0);
-}
-
 /** 桌面搭档在并肩站立和图标中心之间跳跃，起落两端均有蓄力挤压，便于反向播放。 */
 function dock(u) {
     const flight = T.MathUtils.clamp((u - .17) / .56, 0, 1);
@@ -339,16 +367,66 @@ function dock(u) {
     group.rotation.set(.02 - .17 * lift, -.19 * (1 - flight) - .3 * lift, .12 * (1 - flight) + .38 * lift);
 }
 
+/** 以四百八十像素的安装画布为基准，让字母和星星的投影落在同一片暖灰色地面上。 */
+function drawInstallerFloor(ctx, size) {
+    const scale = size / 480;
+    const floor = document.createElement('canvas');
+    floor.width = size;
+    floor.height = Math.ceil(72 * scale);
+    const ground = floor.getContext('2d');
+    ground.scale(scale, scale);
+    ground.beginPath();
+    ground.ellipse(240, 36, 229, 30, 0, 0, Math.PI * 2);
+    ground.clip();
+    const surface = ground.createLinearGradient(0, 6, 0, 66);
+    surface.addColorStop(0, '#e5e2dd');
+    surface.addColorStop(.65, '#f5f3ef');
+    surface.addColorStop(1, '#eae7e2');
+    ground.fillStyle = surface;
+    ground.fillRect(0, 0, 480, 72);
+
+    /** 按受光面积控制阴影的宽度和浓度，中心向右偏移以呼应左上方光源。 */
+    function shade(x, y, width, height, opacity) {
+        ground.save();
+        ground.translate(x, y);
+        ground.scale(width, height);
+        const gradient = ground.createRadialGradient(0, 0, 0, 0, 0, 1);
+        gradient.addColorStop(0, `rgba(52,39,29,${opacity})`);
+        gradient.addColorStop(.5, `rgba(52,39,29,${opacity * .36})`);
+        gradient.addColorStop(1, 'rgba(52,39,29,0)');
+        ground.fillStyle = gradient;
+        ground.fillRect(-1, -1, 2, 2);
+        ground.restore();
+    }
+
+    const lift = T.MathUtils.clamp((group.position.y + .37) / .72, 0, 1);
+    // 将星星的中心投到画面上，起跳时扩大投影，落地时恢复两个星角下的接触阴影。
+    const x = 240 * (1 + group.position.clone().project(camera).x);
+    const contact = 1 - T.MathUtils.smoothstep(lift, 0, .23);
+    shade(171, 36, 165, 21, .26);
+    shade(113, 28, 88, 12, .38);
+    shade(224, 39, 83, 11, .42);
+    shade(x + 12 + lift * 10, 34, 106 + 12 * lift, 17 + lift * 6, .3 - .14 * lift);
+    shade(x - 32, 34, 53, 8, .48 * contact);
+    shade(x + 43, 28, 43, 8, .32 * contact);
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.drawImage(floor, 0, Math.round(346 * scale));
+    ctx.restore();
+}
+
 /** 按指定像素高度缩采样透明单帧。桌面帧向两侧扩展视野，其他动作保持正方形。 */
 window.renderStar = function renderStar(mode, progress, size) {
     const installer = mode === 'install';
     const gaze = mode === 'gaze';
     const docking = mode === 'dock' || gaze;
     const aspect = docking ? 4 / 3 : 1;
-    if (camera.aspect !== aspect) {
+    // 安装窗口按四倍边长渲染，再缩采样以保留眼睛和嘴角的细节。
+    const height = installer ? 1920 : 768;
+    if (camera.aspect !== aspect || canvas.height !== height) {
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
-        renderer.setSize(768 * aspect, 768, false);
+        renderer.setSize(height * aspect, height, false);
     }
     const paired = installer || mode === 'duet';
     // 安装循环在碰肩后留出短暂停顿，闭眼微笑后再轻眨一次。
@@ -397,10 +475,46 @@ window.renderStar = function renderStar(mode, progress, size) {
         ctx.drawImage(canvas, -size * 208 / 240, -size * 132 / 240, size * aspect, size);
         return frame.toDataURL('image/png').split(',')[1];
     }
-    if (paired || docking) drawLetter(ctx, size, u, docking);
-    if (installer) drawSticker(ctx, size);
+    if (paired || docking) drawLetter(ctx, size, u, docking, installer);
+    if (installer) {
+        // 星星的投影仅落在贴纸上，避免在透明背景上产生硬色块。
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-atop';
+        ctx.shadowBlur = size * .023;
+        ctx.shadowOffsetY = size * .009;
+        ctx.shadowColor = 'rgba(43,25,8,.42)';
+        ctx.drawImage(canvas, 0, 0, size, size);
+        ctx.restore();
+    }
     // 玩偶落稳后淡出，反向播放时在起跳前恢复表情。
     if (docking) ctx.globalAlpha = 1 - T.MathUtils.smoothstep(u, .77, .94);
     ctx.drawImage(canvas, 0, 0, frame.width, frame.height);
+    if (installer) drawInstallerFloor(ctx, size);
     return frame.toDataURL('image/png').split(',')[1];
 };
+
+/** 绘制安装页搭档，探头时向上看，步骤横幅中看向左下方。返回独立画布以保留当前姿势。 */
+export function renderInstallerPair(peek) {
+    pose('idle', 0);
+    group.rotation.set(peek ? -0.28 : 0.18, peek ? -0.15 : -0.25, peek ? -0.14 : 0.07);
+    for (const { pupil } of eyes) {
+        pupil.position.x += peek ? -0.042 : -0.069;
+        pupil.position.y += peek ? 0.045 : -0.052;
+    }
+    group.scale.setScalar(0.7);
+    group.position.set(0.695, -0.29, 0.09);
+    renderer.render(scene, camera);
+    const c = document.createElement('canvas');
+    c.width = c.height = 768;
+    const ctx = c.getContext('2d');
+    drawLetter(ctx, 768, 0.53, false, true);
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.shadowColor = 'rgba(53,32,12,.42)';
+    ctx.shadowOffsetY = 7;
+    ctx.shadowBlur = 15;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    ctx.drawImage(canvas, 0, 0);
+    return c;
+}

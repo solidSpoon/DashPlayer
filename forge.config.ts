@@ -338,24 +338,22 @@ const config: ForgeConfig = {
     makers: [
         new MakerSquirrel({
             name: 'DashPlayer',
-            // 安装动画只在安装耗时超过 4 秒（且非静默安装）时才弹出；窗口尺寸等于 GIF 的像素尺寸，
-            // 且窗口全透明，所以素材采用贴纸白边与全透明背景（详见 Squirrel 的 AnimatedGifWindow）。
-            // 安装动画由品牌导出脚本生成，画布为 360 × 360 像素，背景透明。
+            // 引导程序解压后才启动安装进程，非静默安装再延迟 4 秒显示动画。
+            // 透明安装窗口按素材原尺寸显示，调整导出尺寸会改变窗口大小。
             loadingGif: './assets/icons/install.gif',
             setupIcon: './assets/icons/icon.ico',
             iconUrl: 'https://raw.githubusercontent.com/solidSpoon/DashPlayer/main/assets/icons/icon.ico',
         }),
-        // DMG 窗口尺寸由 1x 背景图的像素尺寸决定（appdmg 读 background.png 的宽高当窗口大小，
-        // background@2x.png 仅用于 retina 渲染），因此下面两个图标坐标用的就是背景图那套 640x500 坐标，
-        // 必须与图上箭头对齐：箭头中心约 (341, 226)，两个图标各留一段间距对称摆在箭头两侧。
+        // 安装窗口按 640 × 500 的背景图定位，高清屏幕使用双倍分辨率素材。
+        // 两个图标的中心与背景箭头中心（320，194）在同一水平线上。
         new MakerDMG({
             icon: './assets/icons/icon.icns',
             format: 'ULFO',
             background: './assets/dmg/background.png',
             iconSize: 96,
             contents: (opts) => [
-                { x: 160, y: 226, type: 'file', path: opts.appPath },
-                { x: 480, y: 226, type: 'link', path: '/Applications' },
+                { x: 160, y: 194, type: 'file', path: opts.appPath },
+                { x: 480, y: 194, type: 'link', path: '/Applications' },
             ],
         }),
         new MakerRpm({
