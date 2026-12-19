@@ -5,7 +5,6 @@ import useTranslation from '@/fronted/features/player/translationStore';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import StrUtil from '@/common/utils/str-util';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayer } from '@/fronted/features/player/playerStore';
@@ -32,9 +31,9 @@ import {
 import DubbingRecordButton from '@/fronted/features/player/dubbing/components/DubbingRecordButton';
 import DubbingTakeChip from '@/fronted/features/player/dubbing/components/DubbingTakeChip';
 
+/** 展示普通模式的当前句、译文和学习操作，翻译请求由播放舞台统一发起。 */
 export default function MainSubtitle() {
     const { t } = useI18nTranslation('player');
-    const logger = getRendererLogger('MainSubtitle');
     const sentence = usePlayerState((s) => s.currentSentence);
     const srtTender = usePlayerState((s) => s.srtTender);
     const adjusted = useMemo(() => (sentence && srtTender ? (srtTender.adjusted(sentence) ?? false) : false), [sentence, srtTender]);
@@ -97,20 +96,9 @@ export default function MainSubtitle() {
 
     const formatShortcut = (k?: string) => (k ? ` (${k})` : '');
 
-    const requestTranslation = useTranslation(state => state.requestTranslation);
-    const engine = useTranslation(state => state.engine);
-    const openAiMode = useTranslation(state => state.openAiMode);
-    const activeFileHash = useTranslation(state => state.activeFileHash);
-
     // 在组件顶层获取当前句子的翻译
     const translationKey = sentence?.translationKey || '';
     const newTranslation = useTranslation(state => state.translations.get(translationKey)) || '';
-
-    useEffect(() => {
-        if (sentence && engine !== 'none' && activeFileHash === sentence.fileHash) {
-            requestTranslation(sentence.fileHash, sentence.index);
-        }
-    }, [logger, sentence, engine, openAiMode, activeFileHash, requestTranslation]);
 
     // 两种不会触发胶囊区 mouseleave 的情况兜底关闭悬停临时循环：当前句清空（切视频，胶囊区随早退分支卸载）、组件卸载（离开播放页）
     useEffect(() => {

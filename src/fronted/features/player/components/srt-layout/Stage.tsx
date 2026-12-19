@@ -4,6 +4,7 @@ import { shallow } from 'zustand/shallow';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
 import { usePlayerState } from '@/fronted/features/player/playerState';
+import useTranslation from '@/fronted/features/player/translationStore';
 import useLayout from '@/fronted/hooks/useLayout';
 import PlaybackControlBar from './ControlBar';
 import HardsubMask from '@/fronted/features/player/components/HardsubMask';
@@ -18,6 +19,27 @@ type PlaybackStageProps = {
     onProvideVideoElement?: (video: HTMLVideoElement | null) => void;
 };
 
+/**
+ * 三种播放布局共用当前句的翻译请求。只跟随实际播放句和翻译配置，
+ * 拖动预览、切换布局或收到译文时不重复请求，也不让视频组件跟着切句重绘。
+ */
+function SubtitleTranslationDemand() {
+    const fileHash = usePlayerState((s) => s.currentSentence?.fileHash);
+    const index = usePlayerState((s) => s.currentSentence?.index);
+    const activeFileHash = useTranslation((s) => s.activeFileHash);
+    const engine = useTranslation((s) => s.engine);
+    const openAiMode = useTranslation((s) => s.openAiMode);
+    const requestTranslation = useTranslation((s) => s.requestTranslation);
+
+    useEffect(() => {
+        if (engine === 'none' || !fileHash || activeFileHash !== fileHash || index === undefined) return;
+        requestTranslation(fileHash, index);
+    }, [fileHash, index, activeFileHash, engine, openAiMode, requestTranslation]);
+
+    return null;
+}
+
+/** 有播放源时挂载播放引擎和共用控制器，按布局展示视频控件。 */
 export default function PlaybackStage({ className, onReady, onEnded, onProvideVideoElement }: PlaybackStageProps): ReactElement {
     const {
         src,
@@ -82,7 +104,9 @@ export default function PlaybackStage({ className, onReady, onEnded, onProvideVi
                         className="absolute left-0"
                     />
                 )}
-                {fullScreen && <FullscreenSubtitleOverlay />}
+                {fullScreen && !podcastMode && <FullscreenSubtitleOverlay />}
+
+                <SubtitleTranslationDemand />
 
                 {/* 配音控制器：快捷键监听与配音清单加载，无 UI */}
                 <DubbingStageController />
