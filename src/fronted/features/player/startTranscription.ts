@@ -3,6 +3,8 @@
  *
  * 生成字幕按钮与字幕引导 toast 共用此入口，保证两处行为一致。
  */
+import { mutate } from 'swr';
+import { SWR_KEY } from '@/fronted/lib/swr-util';
 import toast from 'react-hot-toast';
 import i18n from '@/fronted/i18n';
 import StrUtil from '@/common/utils/str-util';
@@ -14,7 +16,7 @@ import { useSubtitleSuspicion } from '@/fronted/features/player/subtitleSuspicio
 /**
  * 启动当前视频的后端转录任务。
  *
- * 未选择视频或本地模型缺失时弹出错误提示；成功入队后清空字幕可疑状态
+ * 未选择视频或本地模型缺失时弹出错误提示；成功入队后刷新任务列表并清空当前视频的字幕可疑状态
  * （引导生成字幕的目的已达成，小圆点与后续提示一并消失）。
  */
 export async function startTranscriptionForCurrentVideo(): Promise<void> {
@@ -30,6 +32,9 @@ export async function startTranscriptionForCurrentVideo(): Promise<void> {
         toast.error(i18n.t('player:transcript.modelMissing'));
         return;
     }
-    useSubtitleSuspicion.getState().setReasons([]);
+    if (useFile.getState().videoPath === videoPath) {
+        useSubtitleSuspicion.getState().setReasons([]);
+    }
+    await mutate(SWR_KEY.TRANSCRIPTION_TASKS);
     toast(i18n.t('player:transcript.addedToQueue'), { icon: '👏' });
 }

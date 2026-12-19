@@ -27,6 +27,7 @@ interface UseBoundaryOptions {
     paddingBottom?: number;
 }
 
+/** 注册字幕容器的实时测量函数，返回绑定容器的引用。安全间距以像素计。 */
 const useBoundary = (options?: UseBoundaryOptions) => {
     const boundaryRef = useRef<HTMLDivElement>(null);
     const paddingTop = options?.paddingTop ?? DEFAULT_SAFE_PADDING_TOP;
@@ -38,33 +39,25 @@ const useBoundary = (options?: UseBoundaryOptions) => {
             return;
         }
 
-        const updateBoundary = () => {
+        /** 预览缩放和平移不会触发尺寸观察器，切句时必须与字幕行一起读取视口坐标。 */
+        const measureBoundary = (): Ele | null => {
             const rect = element.getBoundingClientRect();
-            if (!rect || rect.height === 0) {
-                return;
+            if (rect.height === 0) {
+                return null;
             }
-
-            // 统一基于 getBoundingClientRect 坐标系：
-            // 容器自身视口顶部 + 上边距，容器视口底部 - 下边距
-            useSubtitleScroll.getState().updateBoundary({
-                yt: rect.top + paddingTop,
-                yb: Math.max(rect.top + paddingTop, rect.bottom - paddingBottom),
-            });
+            const yt = rect.top + paddingTop;
+            return { yt, yb: Math.max(yt, rect.bottom - paddingBottom) };
         };
 
-        // 首次立即同步一次
+        /** 容器尺寸变化时，即使没有切句也要重新检查当前行。 */
+        const updateBoundary = () => useSubtitleScroll.getState().setBoundaryReader(measureBoundary);
         updateBoundary();
-
-        // 使用 ResizeObserver 监听容器尺寸变化（分栏拉伸、全屏、侧边栏折叠等）
-        const resizeObserver = new ResizeObserver(() => {
-            updateBoundary();
-        });
+        const resizeObserver = new ResizeObserver(updateBoundary);
         resizeObserver.observe(element);
-
-        // 兼听全局窗口尺寸变化及滚动
         window.addEventListener('resize', updateBoundary);
 
         return () => {
+            useSubtitleScroll.getState().setBoundaryReader(null);
             resizeObserver.disconnect();
             window.removeEventListener('resize', updateBoundary);
         };

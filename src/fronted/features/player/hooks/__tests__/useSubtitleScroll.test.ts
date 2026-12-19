@@ -24,7 +24,7 @@ const mockVirtuoso = () => {
 const resetStore = () => {
     useSubtitleScroll.setState({
         scrollState: 'NORMAL',
-        boundary: { yt: 50, yb: 500 },
+        readBoundary: () => ({ yt: 50, yb: 500 }),
         internal: {
             virtuoso: null,
             currentListPosition: -1,
@@ -245,8 +245,11 @@ describe('useSubtitleScroll', () => {
         );
     });
 
-    it('当前行已在安全边界内时不产生任何滚动', () => {
+    it('播放器从小窗恢复后，切到可见的下一句或上一句都不滚动', () => {
         const virtuoso = mockVirtuoso();
+        let bounds = { yt: 350, yb: 600 };
+        useSubtitleScroll.getState().setBoundaryReader(() => bounds);
+        bounds = { yt: 50, yb: 700 };
         useSubtitleScroll.setState({
             internal: {
                 ...useSubtitleScroll.getState().internal,
@@ -259,6 +262,11 @@ describe('useSubtitleScroll', () => {
         });
 
         useSubtitleScroll.getState().syncIntoView(5);
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(160, 200), 6);
+        vi.advanceTimersByTime(0);
+        expect(useSubtitleScroll.getState().scrollState).toBe('NORMAL');
+        useSubtitleScroll.getState().updateCurrentRef(mockRow(100, 140), 5);
+        vi.advanceTimersByTime(0);
 
         expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
         expect(virtuoso.scrollBy).not.toHaveBeenCalled();

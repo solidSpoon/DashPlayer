@@ -39,7 +39,7 @@ import {
     type SubtitleSuspicionReason,
     useSubtitleSuspicion,
 } from '@/fronted/features/player/subtitleSuspicion';
-import { useSubtitleSuspicionNudge } from '@/fronted/features/player/hooks/useSubtitleSuspicionNudge';
+import { useCurrentVideoTranscription } from '@/fronted/features/player/hooks/useCurrentVideoTranscription';
 import { startTranscriptionForCurrentVideo } from '@/fronted/features/player/startTranscription';
 import type { PlaybackRepairDiagnosis, RepairEffortTier } from '@/common/contracts/playback-repair';
 
@@ -188,7 +188,7 @@ export default function PlayerNoticeDock() {
     const videoPath = useFile((s) => s.videoPath);
     const videoLoaded = useFile((s) => s.videoLoaded);
     const subtitleReasons = useSubtitleSuspicion((s) => s.reasons);
-    const subtitleNudge = useSubtitleSuspicionNudge();
+    const { showSubtitleNudge: subtitleNudge } = useCurrentVideoTranscription();
 
     const currentFilePath = repairFilePath ?? videoPath ?? null;
 
