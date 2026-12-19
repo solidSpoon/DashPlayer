@@ -277,7 +277,7 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
               className={cn(
                 'h-full rounded-r-[11px] rounded-l-none px-2 text-xs font-medium transition-colors inline-flex items-center justify-center select-none shrink-0 whitespace-nowrap cursor-pointer',
                 autoClipOnWatch
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  ? 'bg-[#ffcf51] text-[#30230d] shadow-none'
                   : 'bg-transparent text-foreground/80 hover:text-foreground hover:bg-muted/50',
               )}
             >
