@@ -1,5 +1,5 @@
 import type { RendererApiDefinitions, RendererApiMap } from '@/common/api/renderer-api-def';
-import useDictionaryStream from '@/fronted/features/player/dictionaryStore';
+import { receiveDictionaryProgress } from '@/fronted/features/player/dictionaryStore';
 import useChatPanel from '@/fronted/features/chat/chatStore';
 import useTranslation from '@/fronted/features/player/translationStore';
 import { registerRendererApi } from '@/fronted/infrastructure/electron/rendererApiRegistry';
@@ -138,16 +138,7 @@ export function initRendererApis(): () => void {
         playerActions.mergeSubtitles(params.sentences);
     });
 
-    register('dictionary/openai-update', async ({ requestId, word, data, isComplete = false }) => {
-        logger.debug('Received OpenAI dictionary update', {
-            requestId,
-            word,
-            isComplete,
-            hasDefinitions: data.definitions.length,
-        });
-
-        useDictionaryStream.getState().receiveUpdate(requestId, word, data, isComplete);
-    });
+    register('dictionary/progress', async progress => receiveDictionaryProgress(progress));
 
     register('video-learning/clip-status-update', async (params) => {
         handleClipStatusUpdate(params);

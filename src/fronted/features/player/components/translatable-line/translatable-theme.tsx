@@ -4,6 +4,7 @@ export type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
 };
 
+/** 字幕行、单词及词典弹窗的主题样式。 */
 export interface TransLineTheme {
   container: string;              // 外层容器（TranslatableLine）
   leftIcon: string;               // 左侧时间/调整区域
@@ -17,8 +18,7 @@ export interface TransLineTheme {
     popReferenceBgClass: string;  // 弹层 reference 的底色（非 hover）
   };
   pop: {
-    openaiContainer: string;      // 单词卡弹层容器
-    refreshButton: string;        // 刷新按钮样式
+    dictionaryContainer: string;      // 单词卡弹层容器
   };
 }
 
@@ -40,8 +40,7 @@ const defaultTheme: TransLineTheme = {
     popReferenceBgClass: 'bg-white/95 shadow-xs text-stone-950 dark:bg-neutral-600/80 dark:text-white'
   },
   pop: {
-    openaiContainer: 'w-[360px] h-[400px] bg-popover text-popover-foreground shadow-lg border border-border/80 rounded-xl overflow-hidden text-left relative flex flex-col',
-    refreshButton: 'p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors'
+    dictionaryContainer: 'w-[440px] h-[380px] max-w-[calc(100vw-24px)] max-h-[var(--word-card-max-height,calc(100vh-24px))] bg-popover text-popover-foreground shadow-lg border border-border/80 rounded-xl overflow-hidden text-left relative flex flex-col',
   }
 };
 

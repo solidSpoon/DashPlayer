@@ -1,3 +1,4 @@
+import type { SentenceStruct } from '@/common/types/SentenceStruct';
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
 import { concurrency } from '@/backend/utils/concurrency';
@@ -63,14 +64,14 @@ export interface SubtitleVocabularyAnalysisService {
      * 获取或启动一份字幕的共享分析。
      *
      * @param fileHash 字幕内容哈希。
-     * @param texts 按原字幕顺序排列的英文文本。
+     * @param sentences 按原字幕顺序排列的结构化英文句子。
      * @param onProgress 分析进度通知。
      * @param isCurrent 可选的任务有效性检查；返回 false 时本轮会终止。
      * @returns 逐行生词匹配结果。
      */
     analyze(
         fileHash: string,
-        texts: string[],
+        sentences: SentenceStruct[],
         onProgress?: (progress: number) => Promise<void> | void,
         isCurrent?: () => boolean,
     ): Promise<SubtitleVocabularyAnalysisResult>;
@@ -84,11 +85,6 @@ export interface SubtitleVocabularyAnalysisService {
     getStatus(fileHash: string): SubtitleVocabularyAnalysisStatus;
 
     /**
-     * 使词表变化后的旧分析结果失效。
-     */
-    invalidate(): void;
-
-    /**
      * 终止当前正在执行的分析，但保留已经完成的分块缓存。
      */
     cancelActive(): void;
@@ -100,14 +96,29 @@ export interface SubtitleVocabularyAnalysisService {
 @injectable()
 export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabularyAnalysisService {
     private readonly states = new Map<string, AnalysisState>();
+    /** 所有分块只属于同一个词表版本。 */
+    private cachedRevision: number;
+    private readonly chunkSize = 50;
     private readonly scheduler = concurrency.scheduler('default');
     /** 当前全局唯一的字幕分析任务。 */
     private activeAnalysis?: ActiveAnalysis;
     /** 单调递增的运行序号。 */
     private nextRunId = 0;
 
-    @inject(TYPES.WordMatchService)
-    private wordMatchService!: WordMatchService;
+    /** 共享词表索引及版本，词表变更后旧任务与结果一并失效。 */
+    constructor(@inject(TYPES.WordMatchService) private readonly wordMatchService: WordMatchService) {
+        this.cachedRevision = wordMatchService.getVocabularyRevision();
+    }
+
+    /** 在读取缓存前统一丢弃旧版本的所有字幕分块，运行中的任务由版本检查终止。 */
+    private currentState(fileHash: string): AnalysisState | undefined {
+        const revision = this.wordMatchService.getVocabularyRevision();
+        if (this.cachedRevision !== revision) {
+            this.states.clear();
+            this.cachedRevision = revision;
+        }
+        return this.states.get(fileHash);
+    }
 
     /**
      * 获取或启动一份字幕的共享分析。
@@ -116,43 +127,29 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
      * 请求另一份字幕会让当前运行失效，但已完成分块仍然保留。
      *
      * @param fileHash 字幕内容哈希。
-     * @param texts 按原字幕顺序排列的英文文本。
+     * @param sentences 按原字幕顺序排列的结构化英文句子。
      * @param onProgress 分析进度通知。
      * @param isCurrent 可选的任务有效性检查。
      * @returns 逐行生词匹配结果。
      */
     public async analyze(
         fileHash: string,
-        texts: string[],
+        sentences: SentenceStruct[],
         onProgress?: (progress: number) => Promise<void> | void,
         isCurrent?: () => boolean,
     ): Promise<SubtitleVocabularyAnalysisResult> {
-        const vocabularyRevision = this.wordMatchService.getVocabularyRevision();
-        const existingState = this.states.get(fileHash);
-        if (
-            existingState
-            && existingState.vocabularyRevision === vocabularyRevision
-            && existingState.result
-        ) {
-            return existingState.result;
-        }
-        if (
-            this.activeAnalysis?.fileHash === fileHash
-            && existingState?.vocabularyRevision === vocabularyRevision
-        ) {
+        const existingState = this.currentState(fileHash);
+        const vocabularyRevision = this.cachedRevision;
+        if (existingState?.result) return existingState.result;
+        if (existingState && this.activeAnalysis?.fileHash === fileHash) {
             return this.activeAnalysis.promise;
         }
         if (isCurrent && !isCurrent()) {
             throw new Error('SUBTITLE_VOCABULARY_ANALYSIS_CANCELLED');
         }
 
-        const chunkSize = 50;
-        const totalChunks = Math.ceil(texts.length / chunkSize);
-        const state: AnalysisState = (
-            existingState
-            && existingState.vocabularyRevision === vocabularyRevision
-            && existingState.totalChunks === totalChunks
-        )
+        const totalChunks = Math.ceil(sentences.length / this.chunkSize);
+        const state: AnalysisState = existingState?.totalChunks === totalChunks
             ? existingState
             : {
                 vocabularyRevision,
@@ -182,7 +179,7 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
             }),
         };
         this.activeAnalysis = run;
-        run.promise = this.runAnalysis(fileHash, texts, state, run, onProgress, isCurrent);
+        run.promise = this.runAnalysis(fileHash, sentences, state, run, onProgress, isCurrent);
         return run.promise;
     }
 
@@ -193,7 +190,7 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
      * @returns 当前分析状态。
      */
     public getStatus(fileHash: string): SubtitleVocabularyAnalysisStatus {
-        const state = this.states.get(fileHash);
+        const state = this.currentState(fileHash);
         if (!state) {
             return { status: 'idle', progress: 0 };
         }
@@ -212,14 +209,6 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
     }
 
     /**
-     * 清除词表变化前的共享字幕分析结果。
-     */
-    public invalidate(): void {
-        this.activeAnalysis = undefined;
-        this.states.clear();
-    }
-
-    /**
      * 终止当前正在执行的分析。
      *
      * 已经完成的分块仍然保留，后续相同字幕再次分析时从未完成的分块继续。
@@ -232,7 +221,7 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
      * 执行逐块字幕生词匹配。
      *
      * @param fileHash 字幕内容哈希。
-     * @param texts 按原字幕顺序排列的英文文本。
+     * @param sentences 按原字幕顺序排列的结构化英文句子。
      * @param state 当前字幕缓存状态。
      * @param run 当前运行标识。
      * @param onProgress 分析进度通知。
@@ -241,7 +230,7 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
      */
     private async runAnalysis(
         fileHash: string,
-        texts: string[],
+        sentences: SentenceStruct[],
         state: AnalysisState,
         run: ActiveAnalysis,
         onProgress?: (progress: number) => Promise<void> | void,
@@ -249,16 +238,15 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
     ): Promise<SubtitleVocabularyAnalysisResult> {
         try {
             this.scheduler.beginFrame();
-            const lineMatches: MatchedWord[][] = new Array(texts.length);
+            const lineMatches: MatchedWord[][] = new Array(sentences.length);
             let completedChunks = 0;
-            const chunkSize = 50;
 
             for (let chunkIndex = 0; chunkIndex < state.totalChunks; chunkIndex++) {
                 const cachedChunk = state.chunks.get(chunkIndex);
                 if (!cachedChunk) {
                     continue;
                 }
-                const start = chunkIndex * chunkSize;
+                const start = chunkIndex * this.chunkSize;
                 cachedChunk.forEach((matches, offset) => {
                     lineMatches[start + offset] = matches;
                 });
@@ -273,9 +261,9 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
                     continue;
                 }
 
-                const start = chunkIndex * chunkSize;
+                const start = chunkIndex * this.chunkSize;
                 const matches = await this.wordMatchService.matchWordsInTexts(
-                    texts.slice(start, start + chunkSize),
+                    sentences.slice(start, start + this.chunkSize),
                 );
                 this.assertCurrent(run, state, isCurrent);
                 state.chunks.set(chunkIndex, matches);
@@ -292,12 +280,13 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
             const result: SubtitleVocabularyAnalysisResult = {
                 fileHash,
                 vocabularyRevision: state.vocabularyRevision,
-                lineMatches: lineMatches.map((matches) => matches ?? []),
+                lineMatches,
             };
             state.result = result;
             state.progress = 100;
             if (onProgress) {
                 await onProgress(100);
+                this.assertCurrent(run, state, isCurrent);
             }
             return result;
         } finally {
@@ -348,7 +337,7 @@ export class SubtitleVocabularyAnalysisServiceImpl implements SubtitleVocabulary
         if (this.activeAnalysis?.runId !== run.runId) {
             throw new Error('SUBTITLE_VOCABULARY_ANALYSIS_REPLACED');
         }
-        if (this.states.get(run.fileHash) !== state) {
+        if (this.states.get(run.fileHash) !== state || state.vocabularyRevision !== this.wordMatchService.getVocabularyRevision()) {
             throw new Error('SUBTITLE_VOCABULARY_ANALYSIS_INVALIDATED');
         }
         if (isCurrent && !isCurrent()) {

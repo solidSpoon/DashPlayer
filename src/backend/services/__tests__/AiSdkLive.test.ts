@@ -1,3 +1,4 @@
+import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { Output, streamText, type LanguageModel } from 'ai';
@@ -18,7 +19,7 @@ vi.mock('@/backend/infrastructure/settings/store', () => ({
 import { loadAiSdkTestConfig } from '@/test/aiSdkTestConfig';
 import { createBuiltinDictionaryFixture } from '@/test/builtinDictionaryFixture';
 import { createMemoryDb, type MemoryDb } from '@/test/database';
-import { BuiltinDictionaryStoreImpl } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
+import { BuiltinDictionaryStoreImpl, syncBuiltinDictionary } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
 import WordTranslatesRepositoryImpl from '@/backend/infrastructure/db/repositories/WordTranslatesRepositoryImpl';
 import { AiProviderServiceImpl } from '@/backend/services/AiProviderService';
 import { ChatServiceImpl } from '@/backend/services/ChatService';
@@ -157,9 +158,10 @@ describeLive('AI SDK 真实连接测试（门控）', () => {
         it('transWord 强制在线查询能通过结构化输出返回词典结果并写入内存库缓存', async () => {
             memoryDb = createMemoryDb();
             const builtinFixture = createBuiltinDictionaryFixture([
-                { word: 'serendipity', phonetic: '', translation: 'n. 意外发现珍奇事物的运气' },
+                { word: 'serendipity', phonetic: '', definitions: [{ partOfSpeech: 'n.', meaning: '意外发现珍奇事物的运气' }] },
             ]);
             closeBuiltin = builtinFixture.close;
+            syncBuiltinDictionary(memoryDb.db, builtinFixture.directory);
 
             const aiProvider = {
                 getModel: () => buildLiveModel(testConfig!.model),
@@ -178,7 +180,8 @@ describeLive('AI SDK 真实连接测试（门控）', () => {
                 aiProvider,
                 settingService,
                 wordRepo,
-                new BuiltinDictionaryStoreImpl(builtinFixture.dbPath),
+                new BuiltinDictionaryStoreImpl(memoryDb.db, new WinkEnglishTextAnalyzer()),
+                { getActiveModelId: vi.fn(), generate: vi.fn() },
             );
 
             const result = await service.transWord('serendipity', true);

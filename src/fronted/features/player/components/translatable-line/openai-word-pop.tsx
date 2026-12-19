@@ -1,251 +1,119 @@
-import React from 'react';
-import { RefreshCw, Star, Loader2 } from 'lucide-react';
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import { Bookmark, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import toast from 'react-hot-toast';
+import { Skeleton } from '@/fronted/components/ui/skeleton';
 import Playable from '@/fronted/components/shared/common/Playable';
 import { cn } from '@/fronted/lib/utils';
 import { formatPhonetic } from '@/fronted/lib/phonetic';
-import { DICT_TAG_I18N_KEYS } from '@/fronted/lib/dict-tags';
-import { useTranslation } from 'react-i18next';
+import useSetting from '@/fronted/features/settings/settingsStore';
+import { useDictionaryCard } from '../../dictionaryStore';
+import { useTransLineTheme } from './translatable-theme';
+import type { WordSubParam } from './word-pop';
 
-/**
- * 统一音标显示格式，自动补齐首尾斜杠。
- */
+/** 只为尚未返回的段落留出行高，整段同步淡入淡出，读屏保留加载提示。 */
+const DefinitionSkeleton = ({ label, context = false }: { label: string; context?: boolean }) => (
+    <div role="status" className="motion-safe:animate-pulse">
+        <span className="sr-only">{label}</span>
+        {context ? (
+            <div className="flex h-11 flex-col justify-around">
+                <Skeleton aria-hidden="true" className="h-2 w-[88%] animate-none rounded-full bg-foreground/[0.08]" />
+                <Skeleton aria-hidden="true" className="h-2 w-[55%] animate-none rounded-full bg-foreground/[0.08]" />
+            </div>
+        ) : (
+            <div className="flex h-5 items-center gap-2">
+                <Skeleton aria-hidden="true" className="h-2 w-6 animate-none rounded-full bg-foreground/[0.08]" />
+                <Skeleton aria-hidden="true" className="h-2 w-2/5 animate-none rounded-full bg-foreground/[0.08]" />
+            </div>
+        )}
+    </div>
+);
 
-const formatPartOfSpeech = (pos?: string) => {
-    if (!pos) return '';
-    const cleaned = pos.trim().replace(/\.+$/, '');
-    return cleaned ? `${cleaned}.` : '';
-};
-
-interface OpenAIWordPopProps {
-    data: OpenAIDictionaryResult | null | undefined;
-    isLoading?: boolean;
-    isStreaming?: boolean;
-    onRefresh?: () => void;
-    /** 点击收藏按钮；未提供时不渲染收藏入口。 */
-    onFavorite?: () => void;
-    /** 当前单词是否已收藏。 */
-    isFavorited?: boolean;
-    /** 收藏请求是否进行中。 */
-    isFavoriting?: boolean;
-    className?: string;
-}
-
-const OpenAIWordPop: React.FC<OpenAIWordPopProps> = ({
-    data,
-    isLoading = false,
-    isStreaming = false,
-    onRefresh,
-    onFavorite,
-    isFavorited = false,
-    isFavoriting = false,
-    className
-}) => {
+/** 分段展示流式释义，引用只在原句与译文一同返回后显示，收藏只使用完整词条。 */
+const OpenAIWordPop = ({
+    sentence, token, enabled, onFavorite, isFavorited, isFavoriting,
+}: Omit<WordSubParam, 'referenceElement'> & { enabled: boolean }) => {
     const { t } = useTranslation('common');
-    const hasDefinitions = !!data && Array.isArray(data.definitions) && data.definitions.length > 0;
-    const hasContent = !!data && (Boolean(data.word) || hasDefinitions);
-
-    const renderSkeleton = () => (
-        <div className="p-4 space-y-4 h-full flex flex-col justify-start">
-            <div className="flex items-center justify-between pb-1">
-                <div className="space-y-2">
-                    <div className="h-6 bg-muted rounded w-28 animate-pulse" />
-                    <div className="h-4 bg-muted/60 rounded w-20 animate-pulse" />
+    const { pop } = useTransLineTheme();
+    const { card, progress, busy, error, refresh } = useDictionaryCard(sentence, token, enabled);
+    const save = useSetting(s => s.setSetting);
+    const entry = progress?.entry ?? card?.entry;
+    const context = progress?.context ?? card?.context;
+    const phonetic = formatPhonetic(entry?.phonetic);
+    const canGenerate = !!card?.provider;
+    const loadingContext = canGenerate && enabled && busy && !error;
+    const favoriteLabel = t(isFavorited ? 'unfavoriteWord' : 'favoriteWord');
+    const action = 'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50';
+    const headword = card?.context?.lemma ?? card?.entry?.word ?? token.lemma;
+    const phrase = context?.expression?.toLowerCase() === headword.toLowerCase() ? null : context?.expression;
+    const meaning = context?.meaning;
+    const quote = context?.translation && context.sentence?.split(`【${token.text}】`);
+    return (
+        <div className={cn(pop.dictionaryContainer, 'text-sm leading-normal font-normal tracking-normal whitespace-normal break-words')}>
+            <header className="flex shrink-0 items-center justify-between gap-2 px-5 pt-3 pb-2">
+                <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <span title={headword} className="min-w-0 truncate select-text text-xl font-semibold tracking-tight"><Playable>{headword}</Playable></span>
+                    {phonetic && <span title={phonetic} className="max-w-[45%] truncate select-text text-[13px] text-muted-foreground">{phonetic}</span>}
                 </div>
-            </div>
-            <div className="space-y-4 pt-1 flex-1">
-                <div className="space-y-2">
-                    <div className="h-5 bg-muted/80 rounded w-1/2 animate-pulse" />
-                    <div className="h-4 bg-muted/40 rounded w-4/5 animate-pulse" />
+                <div className="flex shrink-0 items-center gap-1">
+                    <button type="button" aria-label={favoriteLabel} title={favoriteLabel} aria-pressed={isFavorited}
+                        disabled={isFavoriting || (busy && (enabled || (!card?.entry && !isFavorited)))}
+                        onClick={() => onFavorite(card?.entry ?? null)}
+                        className={cn(action, isFavorited && 'text-emerald-700 dark:text-emerald-400')}>
+                        <Bookmark size={17} strokeWidth={1.7} fill={isFavorited ? 'currentColor' : 'none'} />
+                    </button>
+                    {(canGenerate || error) && <button type="button" className={action} disabled={busy}
+                        onClick={refresh} title={t('forceRefresh')} aria-label={t('forceRefresh')}>
+                        <RefreshCw size={15} strokeWidth={1.7} />
+                    </button>}
                 </div>
-                <div className="space-y-2">
-                    <div className="h-5 bg-muted/80 rounded w-2/3 animate-pulse" />
-                    <div className="h-4 bg-muted/40 rounded w-3/4 animate-pulse" />
-                </div>
-            </div>
-        </div>
-    );
-
-    const renderContent = () => {
-        if (!data) {
-            return (
-                <div className="h-full flex items-center justify-center p-6 text-center text-sm text-muted-foreground select-none">
-                    {t('noDefinition')}
-                </div>
-            );
-        }
-
-        const phonetic = formatPhonetic(data.phonetic);
-        const dictTags = (data.tags ?? []).filter((tag) => DICT_TAG_I18N_KEYS[tag]);
-        const hasMeta = Boolean(data.collins || data.oxford || data.bnc || data.frq || dictTags.length > 0);
-
-        return (
-            <div className="h-full flex flex-col overflow-hidden">
-                {/* 固定头部：单词、音标、刷新操作 */}
-                <div className="px-4.5 pt-4 pb-1.5 flex items-start justify-between shrink-0">
-                    <div>
-                        <div className="flex items-baseline gap-2">
-                            <span className="text-lg font-bold text-foreground tracking-tight select-text">
-                                <Playable>{data.word}</Playable>
-                            </span>
+            </header>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain scrollbar-thin select-text px-5 pb-4">
+                <div className="space-y-1">
+                    {entry?.definitions.length ? entry.definitions.map((def, i) => (
+                        <div key={i} className="flex items-baseline gap-2">
+                            {def.partOfSpeech && <i className="min-w-6 shrink-0 text-[13px] text-muted-foreground">{def.partOfSpeech}</i>}
+                            <span className="min-w-0">{def.meaning}</span>
                         </div>
-                        {phonetic && (
-                            <span className="text-sm font-mono text-muted-foreground/75 mt-0.5 inline-block select-text">
-                                {phonetic}
-                            </span>
-                        )}
-                        {hasMeta && (
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5 select-none">
-                                {data.collins ? (
-                                    <span
-                                        className="text-[11px] font-medium text-amber-500 tracking-tight"
-                                        title={t('collinsRating')}
-                                    >
-                                        {`Collins ${'★'.repeat(data.collins)}`}
-                                    </span>
-                                ) : null}
-                                {data.oxford ? (
-                                    <span className="text-[11px] leading-none px-1.5 py-1 rounded bg-muted/70 text-muted-foreground">
-                                        Oxford
-                                    </span>
-                                ) : null}
-                                {data.bnc ? (
-                                    <span
-                                        className="text-[11px] leading-none px-1.5 py-1 rounded bg-muted/70 text-muted-foreground"
-                                        title="BNC"
-                                    >
-                                        {`BNC #${data.bnc}`}
-                                    </span>
-                                ) : null}
-                                {data.frq ? (
-                                    <span
-                                        className="text-[11px] leading-none px-1.5 py-1 rounded bg-muted/70 text-muted-foreground"
-                                        title="COCA"
-                                    >
-                                        {`COCA #${data.frq}`}
-                                    </span>
-                                ) : null}
-                                {dictTags.map((tag) => (
-                                    <span
-                                        key={tag}
-                                        className="text-[11px] leading-none px-1.5 py-1 rounded bg-muted/70 text-muted-foreground"
-                                    >
-                                        {t(DICT_TAG_I18N_KEYS[tag])}
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                        {isStreaming && (
-                            <span className="text-xs text-muted-foreground/70 animate-pulse mt-0.5 inline-block select-none font-normal">
-                                ···
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-0.5 shrink-0 ml-2">
-                        {onFavorite && (
-                            <button
-                                type="button"
-                                onClick={onFavorite}
-                                disabled={isFavoriting}
-                                className={cn(
-                                    'p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer',
-                                    isFavorited && 'text-amber-500 hover:text-amber-500',
-                                    isFavoriting && 'cursor-default'
-                                )}
-                                title={isFavorited ? t('unfavoriteWord') : t('favoriteWord')}
-                            >
-                                {isFavoriting
-                                    ? <Loader2 size={14} className="animate-spin" />
-                                    : <Star size={14} fill={isFavorited ? 'currentColor' : 'none'} />}
-                            </button>
-                        )}
-                        {onRefresh && (
-                            <button
-                                type="button"
-                                onClick={onRefresh}
-                                disabled={isLoading || isStreaming}
-                                className={cn(
-                                    'p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer',
-                                    (isLoading || isStreaming) && 'opacity-50 cursor-not-allowed'
-                                )}
-                                title={t('forceRefresh')}
-                            >
-                                <RefreshCw size={14} className={isLoading || isStreaming ? 'animate-spin' : ''} />
-                            </button>
-                        )}
-                    </div>
+                    )) : !error && (busy
+                        ? <DefinitionSkeleton label={t('wordLoading')} />
+                        : <p className="text-muted-foreground">{t('wordNeedModel')}</p>)}
                 </div>
-
-                {/* 滚动区域：释义与例句列表 */}
-                <div className="px-4.5 pt-1.5 pb-4 flex-1 overflow-y-auto space-y-4 scrollbar-thin">
-                    {hasDefinitions ? (
-                        data.definitions.map((def, defIdx) => {
-                            const pos = formatPartOfSpeech(def.partOfSpeech);
-                            const hasExamples = Array.isArray(def.examples) && def.examples.length > 0;
-
-                            return (
-                                <div
-                                    key={`def-${defIdx}-${def.meaning}`}
-                                    className="select-text space-y-2"
-                                >
-                                    {/* 词性与释义单行排版 */}
-                                    <div className="flex items-baseline gap-2 leading-snug">
-                                        {pos && (
-                                            <span className="text-xs font-semibold italic text-muted-foreground shrink-0 select-none">
-                                                {pos}
-                                            </span>
-                                        )}
-                                        <span className="text-sm text-foreground font-medium">
-                                            {def.meaning}
-                                        </span>
-                                    </div>
-
-                                    {/* 例句原生缩进排版 (例句 14px，译文 13px) */}
-                                    {hasExamples && (
-                                        <div className="pl-3 border-l-2 border-border/60 space-y-2.5 my-1.5">
-                                            {def.examples.map((ex, exIdx) => (
-                                                <div key={`ex-${exIdx}-${ex.sentence}`} className="space-y-0.5">
-                                                    <div className="text-sm text-foreground/95 font-normal leading-relaxed">
-                                                        <Playable>{ex.sentence}</Playable>
-                                                    </div>
-                                                    {ex.translation && (
-                                                        <div className="text-[13px] text-muted-foreground leading-relaxed">
-                                                            {ex.translation}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })
-                    ) : (
-                        <div className="text-sm text-muted-foreground/70 select-none py-3">
-                            {isStreaming ? (
-                                <div className="flex items-center gap-2 text-muted-foreground/60 animate-pulse">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40" />
-                                    <span>{t('generatingDefinition', { defaultValue: '正在查询释义…' })}</span>
-                                </div>
-                            ) : (
-                                <span>{t('noDefinition', { defaultValue: '暂无释义' })}</span>
-                            )}
+                {(context || loadingContext) && <div className="space-y-3 pt-1" aria-busy={loadingContext}>
+                    {(meaning || phrase) && (
+                        <p className="flex flex-wrap items-baseline gap-x-2 text-[15px] leading-6">
+                            <strong className="font-semibold text-emerald-700 dark:text-emerald-300">{phrase || token.text}</strong>
+                            <span className="font-medium">{meaning}</span>
+                        </p>
+                    )}
+                    {context?.explanation
+                        ? <p className="leading-relaxed">{context.explanation}</p>
+                        : loadingContext && <DefinitionSkeleton context label={t('wordContextLoading')} />}
+                    {quote && quote.length === 2 && (
+                        <div className="space-y-1">
+                            <p>{quote[0]}<mark className="rounded-sm bg-primary/35 px-0.5 font-semibold text-inherit dark:bg-primary/25">{token.text}</mark>{quote[1]}</p>
+                            <p className="text-muted-foreground">{context.translation}</p>
                         </div>
                     )}
-                </div>
+                </div>}
+                {card && !canGenerate && entry && !error && (
+                    <p className="text-[13px] text-muted-foreground">{t('wordContextSetup')}</p>
+                )}
+                {canGenerate && !enabled && <>
+                    <p className="text-[13px] leading-relaxed text-muted-foreground">{t(card.provider === 'local' ? 'wordConsentLocal' : 'wordConsentCloud')}</p>
+                    <button type="button" className="text-sm font-medium text-emerald-800 hover:underline underline-offset-4 dark:text-emerald-300"
+                        onClick={() => void save('player.dictionaryContext', 'true').catch(e => toast.error(String(e)))}>
+                        {t('wordEnable')}
+                    </button>
+                </>}
+                {error && (enabled && entry ? (
+                    <p role="alert" className="text-[13px] text-muted-foreground">
+                        {t('wordContextError')}{' '}
+                        <button type="button" onClick={refresh} className="font-medium text-foreground hover:underline">
+                            {t('wordRetry')}
+                        </button>
+                    </p>
+                ) : <p role="alert" className="text-sm text-destructive">{t('wordError')}</p>)}
             </div>
-        );
-    };
-
-    return (
-        <div
-            className={cn(
-                'w-[360px] h-[400px] bg-popover text-popover-foreground shadow-lg border border-border/80 rounded-xl overflow-hidden text-left relative flex flex-col',
-                className
-            )}
-        >
-            {isLoading && !hasContent ? renderSkeleton() : renderContent()}
         </div>
     );
 };

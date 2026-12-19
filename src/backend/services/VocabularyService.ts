@@ -5,7 +5,6 @@ import type AiProviderService from '@/backend/services/AiProviderService';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type VideoLearningClipWordRepository from '@/backend/services/repositories/VideoLearningClipWordRepository';
 import type WordsRepository from '@/backend/services/repositories/WordsRepository';
-import type SubtitleService from '@/backend/services/SubtitleService';
 import type { VideoLearningService } from '@/backend/services/VideoLearningService';
 import type { WordMatchService } from '@/backend/services/WordMatchService';
 import VocabularyDefinitionGenerator from '@/backend/services/vocabulary/VocabularyDefinitionGenerator';
@@ -14,7 +13,6 @@ import {
     parseVocabularyWorkbookBuffer,
     type VocabularyExportRow,
 } from '@/backend/services/vocabulary/VocabularyExcelCodec';
-import { lemmatizeWord } from '@/backend/utils/language/VocabularyMatcher';
 
 export interface GetAllWordsParams {
     search?: string;
@@ -106,19 +104,21 @@ export interface GenerateDefinitionResult {
 }
 
 export default interface VocabularyService {
+    /** 精确判断修正后的原形是否属于正在学习的生词。 */
+    isLearningWord(lemma: string): Promise<boolean>;
     getAllWords(params: GetAllWordsParams): Promise<GetAllWordsResult>;
     exportTemplate(): Promise<ExportTemplateResult>;
     importWords(filePath: string): Promise<ImportWordsResult>;
     /**
-     * 收藏单词：还原为原始形态后入库。
+     * 按调用方传入的句中原形收藏单词。
      *
      * 行为说明：
-     * - 输入的变体（复数、时态等）先还原为原始形态（lemma）再查重入库；
+     * - 对句中原形直接查重入库，避免脱离上下文再次还原；
      * - 释义优先使用调用方随交互携带的词典结果（如播放器弹窗已查到的释义），
      *   未携带或为空时才调用词典 AI 生成；
      * - 已存在的单词若已标为掌握，则重置回学习中。
      *
-     * @param word 用户点击的单词原文（可能是复数、时态等变体）。
+     * @param word 句中单词原形。
      * @param translate 调用方已有的释义文本；为空时由 AI 生成。
      */
     favoriteWord(word: string, translate?: string): Promise<FavoriteWordResult>;
@@ -134,7 +134,7 @@ export default interface VocabularyService {
      * 删除单词，并清理其片段关联。
      *
      * 行为说明：
-     * - 输入的变体（复数、时态等）先还原为原始形态（lemma）再删除，与收藏入口对称；
+     * - 按词表中的实际键删除，保留同形异义词的区别；
      * - 成功时返回实际删除的入库单词，供前端同步生词高亮词表。
      */
     deleteWord(word: string): Promise<DeleteWordResult>;
@@ -152,6 +152,7 @@ export class VocabularyServiceImpl implements VocabularyService {
     private readonly logger = getMainLogger('VocabularyServiceImpl');
     private readonly definitionGenerator: VocabularyDefinitionGenerator;
 
+    /** 注入词表、片段管理及释义生成依赖。 */
     public constructor(
         @inject(TYPES.VideoLearningService)
         private readonly videoLearningService: VideoLearningService,
@@ -163,12 +164,16 @@ export class VocabularyServiceImpl implements VocabularyService {
         aiProviderService: AiProviderService,
         @inject(TYPES.VideoLearningClipWordRepository)
         private readonly clipWordRepository: VideoLearningClipWordRepository,
-        @inject(TYPES.SubtitleService)
-        private readonly subtitleService: SubtitleService,
         @inject(TYPES.FileSystemGateway)
         private readonly fileSystemGateway: FileSystemGateway,
     ) {
         this.definitionGenerator = new VocabularyDefinitionGenerator(aiProviderService);
+    }
+
+    /** 直接按原形核对生词状态，已掌握的词不高亮。 */
+    async isLearningWord(lemma: string): Promise<boolean> {
+        const record = await this.wordsRepository.findByWord(lemma);
+        return !!record && !record.mastered;
     }
 
     async getAllWords(params: GetAllWordsParams = {}): Promise<GetAllWordsResult> {
@@ -264,11 +269,9 @@ export class VocabularyServiceImpl implements VocabularyService {
 
             await this.wordsRepository.replaceAll(importedWords);
             this.wordMatchService.invalidateVocabularyCache();
-            this.subtitleService.invalidateVocabularyAnalysisCache();
 
             try {
                 await this.videoLearningService.syncFromOss();
-                this.videoLearningService.invalidateClipAnalysisCache();
             } catch (syncError) {
                 this.logger.error('同步单词管理片段失败', { error: syncError });
                 return {
@@ -293,7 +296,7 @@ export class VocabularyServiceImpl implements VocabularyService {
     }
 
     /**
-     * 收藏单词。
+     * 使用句中原形查重并收藏，已有释义直接入库。
      */
     async favoriteWord(word: string, translate?: string): Promise<FavoriteWordResult> {
         try {
@@ -305,13 +308,13 @@ export class VocabularyServiceImpl implements VocabularyService {
                 };
             }
 
-            const lemma = lemmatizeWord(input);
+            const lemma = input.toLowerCase();
             const existing = await this.wordsRepository.findByWord(lemma);
             if (existing) {
                 // 曾标记为已掌握的词被用户再次主动收藏时，恢复到学习中并失效匹配缓存。
                 if (existing.mastered) {
                     await this.wordsRepository.setMastered(existing.word, false);
-                    this.invalidateVocabularyCaches();
+                    this.wordMatchService.invalidateVocabularyCache();
                 }
                 return {
                     success: true,
@@ -342,7 +345,7 @@ export class VocabularyServiceImpl implements VocabularyService {
                 }
                 throw insertError;
             }
-            this.invalidateVocabularyCaches();
+            this.wordMatchService.invalidateVocabularyCache();
 
             return {
                 success: true,
@@ -398,7 +401,7 @@ export class VocabularyServiceImpl implements VocabularyService {
             if (newWord !== oldWord) {
                 await this.clipWordRepository.renameWord(oldWord, newWord);
             }
-            this.invalidateVocabularyCaches();
+            this.wordMatchService.invalidateVocabularyCache();
 
             return { success: true };
         } catch (error) {
@@ -433,7 +436,7 @@ export class VocabularyServiceImpl implements VocabularyService {
 
             const mastered = Boolean(params.mastered);
             await this.wordsRepository.setMastered(existing.word, mastered);
-            this.invalidateVocabularyCaches();
+            this.wordMatchService.invalidateVocabularyCache();
 
             return {
                 success: true,
@@ -452,7 +455,7 @@ export class VocabularyServiceImpl implements VocabularyService {
     }
 
     /**
-     * 删除单词，并清理其学习片段关联。
+     * 按词表键删除单词及其片段关联，不再单独推断原形。
      */
     async deleteWord(word: string): Promise<DeleteWordResult> {
         try {
@@ -464,10 +467,10 @@ export class VocabularyServiceImpl implements VocabularyService {
                 };
             }
 
-            const lemma = lemmatizeWord(input);
+            const lemma = input.toLowerCase();
             await this.wordsRepository.deleteByWord(lemma);
             await this.clipWordRepository.deleteByWord(lemma);
-            this.invalidateVocabularyCaches();
+            this.wordMatchService.invalidateVocabularyCache();
 
             return { success: true, data: { word: lemma } };
         } catch (error) {
@@ -504,14 +507,5 @@ export class VocabularyServiceImpl implements VocabularyService {
                 error: error instanceof Error ? error.message : '生成释义失败',
             };
         }
-    }
-
-    /**
-     * 词表发生变化后失效相关缓存，保证生词高亮与分析结果及时更新。
-     */
-    private invalidateVocabularyCaches(): void {
-        this.wordMatchService.invalidateVocabularyCache();
-        this.subtitleService.invalidateVocabularyAnalysisCache();
-        this.videoLearningService.invalidateClipAnalysisCache();
     }
 }

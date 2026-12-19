@@ -6,7 +6,7 @@ import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status'
 import type { MigrationFailureDetail } from '@/common/contracts/migration-failure';
 import type { GpuAcceleration } from '@/common/contracts/system-info';
 import type { SubtitleResolution } from '@/common/contracts/subtitle-resolution';
-import type {OpenAIDictionaryResult} from '@/common/types/DictionaryResult';
+import type { DictionaryCard, DictionaryRequest } from '@/common/types/DictionaryResult';
 import type {SrtSentence, Sentence} from '@/common/types/SentenceC';
 import type {SentenceStruct} from '@/common/types/SentenceStruct';
 import type {WindowState} from '@/common/types/Types';
@@ -190,10 +190,7 @@ interface SystemDef {
 }
 
 interface AiTransDef {
-    'ai-trans/word': {
-        params: { word: string; forceRefresh?: boolean; requestId?: string },
-        return: OpenAIDictionaryResult | null
-    };
+    'ai-trans/word': { params: DictionaryRequest, return: DictionaryCard };
     /** 更新当前字幕播放位置，后端异步处理当前批次与预取批次。 */
     'ai-trans/update-subtitle-demand': {
         params: {

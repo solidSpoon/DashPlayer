@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import type LocalAiService from '@/backend/services/LocalAiService';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
-import { app, BrowserWindow, type Session } from 'electron';
+import { app, BrowserWindow, dialog, type Session } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
 import { spawn } from 'node:child_process';
 import fs from 'fs';
@@ -24,7 +24,9 @@ import { getMainLogger } from '@/backend/infrastructure/logger';
 import { initProcessWatchdog } from '@/backend/startup/initProcessWatchdog';
 import { initLogMaintenance } from '@/backend/startup/initLogMaintenance';
 import { RESET_DB_RESYNC_FLAG } from '@/common/constants/resetDb';
-import { isDevelopmentMode } from '@/backend/utils/runtimeEnv';
+import db from '@/backend/infrastructure/db';
+import { syncBuiltinDictionary } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
+import { getRuntimeResourcePath, isDevelopmentMode } from '@/backend/utils/runtimeEnv';
 import { storeGet } from '@/backend/infrastructure/settings/store';
 import type { TranscriptionService } from '@/backend/services/TranscriptionService';
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
@@ -223,9 +225,7 @@ const createWindow = () => {
     }
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
+/** 数据库迁移完成后同步预制词典，再开放业务查询并初始化窗口。 */
 app.on('ready', async () => {
     try {
         await runStartupMigrations();
@@ -241,6 +241,11 @@ app.on('ready', async () => {
         return;
     }
     logStartupPhase('migrations');
+    try {
+        syncBuiltinDictionary(db, getRuntimeResourcePath('resources'));
+    } catch (error) {
+        dialog.showErrorBox('预制词典更新失败', error instanceof Error ? error.message : String(error));
+    }
     // 数据库迁移完成后再解析控制器，避免服务的 postConstruct 提前访问未建表数据库。
     registerHandler(mainWindowRef);
     logStartupPhase('controllers');

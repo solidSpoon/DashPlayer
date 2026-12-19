@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import WordPop from './word-pop';
 import { playWord, getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
-import useSWR from 'swr';
+import type { Sentence } from '@/common/types/SentenceC';
 import Style from '@/fronted/styles/style';
 import { cn } from '@/fronted/lib/utils';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
@@ -12,8 +12,7 @@ import Eb from '@/fronted/components/shared/common/Eb';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { useTransLineTheme } from './translatable-theme';
 import { usePlayer } from '@/fronted/features/player/playerStore';
-import useDictionaryStream, { createDictionaryRequestId } from '@/fronted/features/player/dictionaryStore';
-import { playerApi } from '@/fronted/features/player/playerApi';
+import type { WordToken } from '@/fronted/features/player/dictionaryStore';
 import { videoLearningApi } from '@/fronted/features/video-learning/videoLearningApi';
 
 const logger = getRendererLogger('Word');
@@ -56,10 +55,10 @@ const buildFavoriteTranslate = (data: OpenAIDictionaryResult | null | undefined)
         .join('；');
 };
 
+/** 单词原文及整句分析确定的原形与展示状态。 */
 export interface WordParam {
-    word: string;
-    original: string;
-    lemma?: string;
+    sentence: Sentence;
+    token: WordToken;
     pop: boolean;
     requestPop: () => void;
     show: boolean;
@@ -169,147 +168,71 @@ const isPointInConvexPolygon = (point: Point2D, hull: readonly Point2D[]): boole
     return true;
 };
 /**
- * 渲染单个字幕原文词，并使用 lemma 判断生词高亮；词典查询仍传递原文。
- * @param props 字幕词原文、lemma 及交互状态。
+ * 展示与朗读使用原文，查词、高亮和收藏共用句中原形。
+ * @param props 字幕词原文、原形及交互状态。
  */
-const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNames}: WordParam) => {
+const Word = ({sentence, token, pop, requestPop, show, alwaysDark, classNames}: WordParam) => {
+    const word = token.text;
     const pause = usePlayer((s) => s.pause);
     const vocabularyStore = useVocabulary();
+    const lemma = vocabularyStore.corrections.get(token) ?? token.lemma;
     const { t } = useTranslation('common');
     const [hovered, setHovered] = useState(false);
     const [playLoading, setPlayLoading] = useState(false);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    // 收藏状态：idle 未收藏；saving 提交中；saved 已加入收藏
-    const [favoriteState, setFavoriteState] = useState<'idle' | 'saving' | 'saved'>('idle');
+    const [isFavoriting, setIsFavoriting] = useState(false);
     const [referenceElement, setReferenceElement] = useState<HTMLSpanElement | null>(null);
 
     const theme = useTransLineTheme();
 
     // 检查是否是词汇单词
-    const cleanWord = (lemma ?? word).toLowerCase().trim();
-    const isVocabularyWord = cleanWord && vocabularyStore.isVocabularyWord(cleanWord);
+    const isVocabularyWord = vocabularyStore.vocabularyWords.has(lemma);
 
     const hoverBg = classNames?.hover ?? (alwaysDark ? 'hover:bg-neutral-600' : theme.word.hoverBgClass);
     const vocabCls = isVocabularyWord ? (classNames?.vocab ?? theme.word.vocabHighlightClass) : undefined;
-    const dictionaryEntry = useDictionaryStream((state) => state.getActiveEntry(original));
-
-    const shouldFetch = hovered;
-
-    const {
-        data: dictionaryResponse,
-        isLoading: isWordLoading,
-        mutate
-    } = useSWR(
-        shouldFetch ? ['ai-trans/word', original] : null,
-        async ([_apiName, wordParam]) => {
-            const targetWord = wordParam as string;
-            const requestId = createDictionaryRequestId(targetWord);
-            useDictionaryStream.getState().startRequest(targetWord, requestId);
-
-            try {
-                const result = await playerApi.translateWord({
-                    word: targetWord,
-                    forceRefresh: false,
-                    requestId
-                });
-
-                const isOpenAIDictionary = !!result && typeof result === 'object' && 'definitions' in result;
-                useDictionaryStream.getState().setFinalResult(
-                    targetWord,
-                    requestId,
-                    isOpenAIDictionary ? result as OpenAIDictionaryResult : null
-                );
-
-                return result;
-            } catch (error) {
-                useDictionaryStream.getState().setFinalResult(targetWord, requestId, null);
-                throw error;
-            }
-        }
-    );
-
-    const handleRefresh = async () => {
-        setIsRefreshing(true);
-        const requestId = createDictionaryRequestId(original);
-        useDictionaryStream.getState().startRequest(original, requestId);
-
-        try {
-            const newData = await playerApi.translateWord({
-                word: original,
-                forceRefresh: true,
-                requestId
-            });
-
-            const isOpenAIDictionary = !!newData && typeof newData === 'object' && 'definitions' in newData;
-            useDictionaryStream.getState().setFinalResult(
-                original,
-                requestId,
-                isOpenAIDictionary ? newData as OpenAIDictionaryResult : null
-            );
-
-            mutate(newData, { revalidate: false });
-        } catch (error) {
-            logger.error('failed to refresh dictionary result', { error: error instanceof Error ? error.message : error });
-            useDictionaryStream.getState().setFinalResult(original, requestId, null);
-        } finally {
-            setIsRefreshing(false);
-        }
-    };
-
     /**
      * 切换收藏：未收藏时加入词汇工坊，已收藏时从词表移除。
      *
      * 行为说明：
-     * - 收藏：传递点击原文与弹窗已查到的释义，由后端还原为原始形态后入库；
-     * - 取消收藏：传递点击原文由后端删除，成功后同步移除前端生词高亮词表，
+     * - 收藏：传递句中原形与弹窗已查到的释义；
+     * - 取消收藏：按相同的句中原形删除，成功后同步移除前端生词高亮词表，
      *   词表版本变化会触发裁切状态自动重检；
      * - 词表中的词（含默认词表）取消收藏即从词表删除，与词汇工坊删除同义。
      */
-    const handleFavorite = async () => {
-        const favorited = isVocabularyWord || favoriteState === 'saved';
-        if (favoriteState === 'saving') {
+    const handleFavorite = async (dictionaryResponse: OpenAIDictionaryResult | null) => {
+        if (isFavoriting) {
             return;
         }
 
-        const previousState = favoriteState;
-        setFavoriteState('saving');
+        setIsFavoriting(true);
         try {
-            if (favorited) {
-                const result = await videoLearningApi.deleteWord(original);
+            if (isVocabularyWord) {
+                const result = await videoLearningApi.deleteWord(lemma);
                 if (result.success) {
-                    const localBase = vocabularyStore.getBaseWord(cleanWord);
-                    vocabularyStore.removeVocabularyWords([
-                        ...(result.data ? [result.data.word] : []),
-                        ...(localBase ? [localBase] : [])
-                    ]);
-                    setFavoriteState('idle');
+                    vocabularyStore.removeVocabularyWords([lemma]);
                     toast.success(t('wordUnfavorited'));
                 } else {
-                    setFavoriteState(previousState);
                     toast.error(result.error || t('unfavoriteWordFailed'));
                 }
                 return;
             }
 
-            const result = await videoLearningApi.favoriteWord(original, buildFavoriteTranslate(dictionaryResponse));
+            const result = await videoLearningApi.favoriteWord(lemma, buildFavoriteTranslate(dictionaryResponse));
             if (result.success && result.data) {
                 vocabularyStore.addVocabularyWords([result.data.word]);
-                setFavoriteState('saved');
                 toast.success(result.data.alreadyExists ? t('wordAlreadyFavorited') : t('wordFavorited'));
             } else {
-                setFavoriteState('idle');
                 toast.error(result.error || t('favoriteWordFailed'));
             }
         } catch (error) {
             logger.error('failed to toggle favorite word', { error: error instanceof Error ? error.message : error });
-            setFavoriteState(previousState);
-            toast.error(favorited ? t('unfavoriteWordFailed') : t('favoriteWordFailed'));
+            toast.error(isVocabularyWord ? t('unfavoriteWordFailed') : t('favoriteWordFailed'));
+        } finally {
+            setIsFavoriting(false);
         }
     };
 
     const eleRef = useRef<HTMLSpanElement | null>(null);
     const popperRef = useRef<HTMLDivElement | null>(null);
-    const resquested = useRef(false);
 
     /**
      * 判断当前是否存在与该单词相关的有效选区。
@@ -327,40 +250,34 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
         return selection.containsNode(target, true);
     };
 
+    /** 进入单词即打开预览，计费等待从弹窗挂载开始。 */
+    const openCard = () => {
+        setHovered(true);
+        requestPop();
+    };
+
     useEffect(() => {
-        // 如果鼠标移出了凸多边形，就关闭
-        let timeout: NodeJS.Timeout;
+        if (!hovered || !pop) return;
+        /** 保留单词与弹窗之间的移动通道，离开时卸载弹窗并终止查询。 */
         const mouseEvent = (e: MouseEvent) => {
-            if (!eleRef?.current) {
-                return;
-            }
+            if (!eleRef.current) return;
             const hull = computeConvexHull([
                 ...getBoxPoints(eleRef.current),
                 ...getBoxPoints(popperRef.current ?? eleRef.current),
             ]);
-            const inside = isPointInConvexPolygon([e.clientX, e.clientY], hull);
-            clearTimeout(timeout);
-            if (!inside) {
-                setHovered(false);
-                return;
-            }
-            timeout = setTimeout(() => {
-                if (!resquested.current) {
-                    resquested.current = true;
-                    requestPop();
-                }
-            }, 50);
+            if (!isPointInConvexPolygon([e.clientX, e.clientY], hull)) setHovered(false);
         };
-        if (hovered) {
-            document.addEventListener('mousemove', mouseEvent);
-        } else {
-            resquested.current = false;
-        }
+        /** 窗口失焦或指针离开窗口时也要取消等待。 */
+        const close = () => setHovered(false);
+        document.addEventListener('mousemove', mouseEvent);
+        document.addEventListener('mouseleave', close);
+        window.addEventListener('blur', close);
         return () => {
             document.removeEventListener('mousemove', mouseEvent);
-            clearTimeout(timeout);
+            document.removeEventListener('mouseleave', close);
+            window.removeEventListener('blur', close);
         };
-    }, [hovered, requestPop]);
+    }, [hovered, pop]);
 
     /**
      * 单击单词时播放发音；若用户刚通过拖拽产生选区，则跳过播放。
@@ -411,27 +328,22 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
                 className="rounded cursor-pointer inline"
                 role="button"
                 tabIndex={0}
-                onFocus={() => {
-                    setHovered(true);
-                }}
-                onMouseOver={() => {
-                    setHovered(true);
+                onFocus={openCard}
+                onMouseEnter={() => {
+                    openCard();
                     pause();
                 }}
                 onKeyDown={(e) => {
+                    if (e.key === 'Escape') setHovered(false);
                     if (e.key === 'Enter') {
                         e.preventDefault();
                         void playWordAudio();
-                        if (!hovered) {
-                            setHovered(true);
-                        }
+                        openCard();
                     }
                 }}
                 onClick={(e) => {
                     void handleWordClick(e);
-                    if (!hovered) {
-                        setHovered(true);
-                    }
+                    openCard();
                 }}
             >
                 <span
@@ -450,16 +362,13 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
             {pop && hovered ? (
                 <Eb>
                     <WordPop
-                        translation={dictionaryResponse}
+                        sentence={sentence}
+                        token={token}
                         referenceElement={referenceElement}
                         ref={popperRef}
-                        isLoading={isWordLoading || isRefreshing}
-                        openaiStreamingData={dictionaryEntry?.data ?? null}
-                        isStreaming={!!dictionaryEntry && !dictionaryEntry.isComplete}
-                        onRefresh={handleRefresh}
                         onFavorite={handleFavorite}
-                        isFavorited={isVocabularyWord || favoriteState === 'saved'}
-                        isFavoriting={favoriteState === 'saving'}
+                        isFavorited={isVocabularyWord}
+                        isFavoriting={isFavoriting}
                     />
                 </Eb>
             ) : null}

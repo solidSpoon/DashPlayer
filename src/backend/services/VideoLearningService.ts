@@ -143,11 +143,6 @@ export interface VideoLearningService {
     cancelAllAutoClipTasks(): Promise<number>;
 
     /**
-     * 词库更新后清理分析缓存。
-     */
-    invalidateClipAnalysisCache(): void;
-
-    /**
      * 设置学习片段的“不喜欢”状态。
      */
     setClipDisliked(key: string, disliked: boolean): Promise<boolean>;
@@ -197,6 +192,8 @@ type SrtCache = SrtSentence;
 export class VideoLearningServiceImpl implements VideoLearningService {
     private readonly logger = getMainLogger('VideoLearningServiceImpl');
     private readonly clipAnalysis: VideoLearningClipAnalysis;
+    /** 最近一次访问片段分析缓存时的词表版本。 */
+    private clipVocabularyRevision: number;
     private readonly clipTaskQueue: VideoLearningClipTaskQueue;
     private readonly triggerRegistry: AutoClipTriggerRegistry;
     private readonly statusTracker: VideoLearningClipStatusTracker;
@@ -205,6 +202,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
     /** 正在执行兼容转码的片段 Promise 映射，防止浏览器并发 Range 请求重复触发转码。 */
     private readonly transcodingH264Clips = new Map<string, Promise<string>>();
 
+    /** 注入片段管理依赖，使用共享字幕分析结果和词表版本初始化裁切缓存。 */
     public constructor(
         @inject(TYPES.VideoLearningOssService)
         private readonly videoLearningOssService: ClipOssService,
@@ -227,11 +225,12 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         @inject(TYPES.VideoLearningClipWordRepository)
         private readonly videoLearningClipWordRepository: VideoLearningClipWordRepository,
         @inject(TYPES.SubtitleVocabularyAnalysisService)
-        private readonly subtitleVocabularyAnalysisService: SubtitleVocabularyAnalysisService,
+        subtitleVocabularyAnalysisService: SubtitleVocabularyAnalysisService,
         @inject(TYPES.SysConfRepository)
         sysConfRepository: SysConfRepository,
     ) {
-        this.clipAnalysis = new VideoLearningClipAnalysis(() => this.subtitleVocabularyAnalysisService);
+        this.clipVocabularyRevision = wordMatchService.getVocabularyRevision();
+        this.clipAnalysis = new VideoLearningClipAnalysis(subtitleVocabularyAnalysisService);
         this.clipTaskQueue = new VideoLearningClipTaskQueue({
             execute: (task, registerCancel) => this.addLearningClip(task, registerCancel),
             onTaskFinished: (result) => this.handleClipTaskFinished(result),
@@ -275,7 +274,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             throw new Error(ErrorConstants.CACHE_NOT_FOUND);
         }
 
-        const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
+        const candidates = await this.currentClipAnalysis().collectCandidates(srtKey, srt);
         await this.enqueueCandidates(videoPath, srtKey, srt, srtPath, candidates);
     }
 
@@ -416,7 +415,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             }
         }
 
-        const candidates = this.clipAnalysis.getCachedCandidates(task.srtKey);
+        const candidates = this.currentClipAnalysis().getCachedCandidates(task.srtKey);
         if (!candidates) {
             this.statusTracker.delete(task.srtKey);
             return;
@@ -693,7 +692,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             if (!srt) {
                 return false;
             }
-            const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
+            const candidates = await this.currentClipAnalysis().collectCandidates(srtKey, srt);
             if (candidates.length === 0) {
                 return false;
             }
@@ -767,11 +766,11 @@ export class VideoLearningServiceImpl implements VideoLearningService {
 
         matchResults.forEach((matches) => {
             matches.forEach((match) => {
-                const word = (match.databaseWord?.word || match.normalized || '').toLowerCase().trim();
+                const word = match.lemma;
                 if (!word || !baseSet.has(word)) {
                     return;
                 }
-                const matchedForm = (match.original || match.normalized || '').toLowerCase().trim();
+                const matchedForm = match.original.toLowerCase();
                 if (!entryMap.has(word)) {
                     entryMap.set(word, new Set<string>());
                 }
@@ -931,7 +930,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             const uniqueWords = Array.from(
                 new Set(
                     matches
-                        .map((m) => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
+                        .map((m) => m.lemma)
                         .filter(Boolean),
                 ),
             );
@@ -1009,7 +1008,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                     const uniqueWords = Array.from(
                         new Set(
                             matches
-                                .map((m) => (m.databaseWord?.word || m.normalized || m.original || '').toLowerCase())
+                                .map((m) => m.lemma)
                                 .filter(Boolean),
                         ),
                     );
@@ -1113,12 +1112,15 @@ export class VideoLearningServiceImpl implements VideoLearningService {
         }
     }
 
-    /**
-     * 清除字幕分析与状态缓存。
-     */
-    public invalidateClipAnalysisCache(): void {
-        this.clipAnalysis.clear();
-        this.statusTracker.clear();
+    /** 使用片段候选或状态前检查词表版本，保留与词表无关的队列和通知序号。 */
+    private currentClipAnalysis(): VideoLearningClipAnalysis {
+        const revision = this.wordMatchService.getVocabularyRevision();
+        if (revision !== this.clipVocabularyRevision) {
+            this.clipAnalysis.clear();
+            this.statusTracker.clear();
+            this.clipVocabularyRevision = revision;
+        }
+        return this.clipAnalysis;
     }
 
     /**
@@ -1134,24 +1136,25 @@ export class VideoLearningServiceImpl implements VideoLearningService {
             throw new Error(ErrorConstants.CACHE_NOT_FOUND);
         }
 
+        const analysis = this.currentClipAnalysis();
         const cachedStatus = this.statusTracker.getCachedStableStatus(srtKey);
         if (cachedStatus) {
             return cachedStatus;
         }
 
-        const cachedCandidates = this.clipAnalysis.getCachedCandidates(srtKey);
+        const cachedCandidates = analysis.getCachedCandidates(srtKey);
         if (cachedCandidates) {
             return await this.statusTracker.computeStatusFromCandidates(videoPath, srtKey, cachedCandidates);
         }
 
-        const cachedProgress = this.clipAnalysis.getCachedProgress(srtKey);
+        const cachedProgress = analysis.getCachedProgress(srtKey);
         if (cachedProgress === 100) {
-            const candidates = await this.clipAnalysis.collectCandidates(srtKey, srt);
+            const candidates = await analysis.collectCandidates(srtKey, srt);
             return await this.statusTracker.computeStatusFromCandidates(videoPath, srtKey, candidates);
         }
 
-        if (!this.clipAnalysis.isRunning(srtKey)) {
-            void this.clipAnalysis.collectCandidates(
+        if (!analysis.isRunning(srtKey)) {
+            void analysis.collectCandidates(
                 srtKey,
                 srt,
                 async (analysisProgress) => {
@@ -1174,7 +1177,7 @@ export class VideoLearningServiceImpl implements VideoLearningService {
                 });
         }
 
-        const progress = this.clipAnalysis.getProgress(srtKey)
+        const progress = analysis.getProgress(srtKey)
             ?? cachedProgress
             ?? 0;
         await this.statusTracker.notifyClipStatus(videoPath, srtKey, 'analyzing', undefined, undefined, undefined, progress);

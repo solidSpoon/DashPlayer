@@ -20,7 +20,7 @@ interface TranslatableSubtitleLineCoreParam {
 }
 
 /**
- * 按后端 wink token 结构渲染字幕，原文间隔由 source text 保持。
+ * 按整句解析结果渲染字幕，保留原文间隔。
  * @param props 字幕句子和显示交互配置。
  */
 const TranslatableLine = ({
@@ -74,27 +74,15 @@ const TranslatableLine = ({
             )}
             onMouseDown={handleLineMouseDown}
         >
-            {(() => {
-                let sourceCursor = 0;
-                const parts = sentence.struct.blocks.flatMap((block) => block.blockParts);
-                const rendered = parts.flatMap((part, partIndex) => {
-                    const start = text.indexOf(part.content, sourceCursor);
-                    const gap = start >= sourceCursor ? text.slice(sourceCursor, start) : '';
-                    sourceCursor = start >= sourceCursor ? start + part.content.length : sourceCursor;
-                    const partId = `${textHash}:${partIndex}`;
-                    const gapElement = gap ? <span className={cn('whitespace-pre-wrap', !show && 'text-transparent')} key={`${partId}:gap`}>{gap}</span> : null;
-                if (part.isWord) {
-                    return [gapElement, <Word key={partId} word={part.content} original={part.content} lemma={part.lemma}
+            {sentence.struct.map((part, index) => {
+                const partId = `${textHash}:${index}`;
+                if (part.kind === 'word') {
+                    return <Word key={partId} sentence={sentence} token={part}
                         pop={popELe === partId} requestPop={() => handleRequestPop(partId)} show={show}
-                        alwaysDark={hoverDark} classNames={wordClassNames} />];
+                        alwaysDark={hoverDark} classNames={wordClassNames} />;
                 }
-                return [gapElement, <span className={cn('whitespace-pre-wrap', !show && 'text-transparent')} key={partId}>{part.content}</span>];
-                });
-                if (sourceCursor < text.length) {
-                    rendered.push(<span className={cn('whitespace-pre-wrap', !show && 'text-transparent')} key={`${textHash}:tail`}>{text.slice(sourceCursor)}</span>);
-                }
-                return rendered;
-            })()}
+                return <span className={cn('whitespace-pre-wrap', !show && 'text-transparent')} key={partId}>{part.text}</span>;
+            })}
         </div>
     );
 };

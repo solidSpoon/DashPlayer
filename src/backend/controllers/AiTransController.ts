@@ -4,25 +4,19 @@ import registerRoute from '@/backend/controllers/ipc/registerRoute';
 
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types'; // 使用接口定义
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import type Controller from '@/backend/controllers/Controller';
+import type VocabularyService from '@/backend/services/VocabularyService';
 import type TranslateService from '@/backend/services/TranslateService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 
 @injectable()
 export default class AiTransController implements Controller {
-    @inject(TYPES.TranslateService)
-    private translateService!: TranslateService;
-
-    @inject(TYPES.SubtitleTranslationService)
-    private subtitleTranslationService!: SubtitleTranslationService;
-
-    /**
-     * 单词词典查询：预置词典优先，未命中走 OpenAI 词典模型。
-     */
-    public async transWord(params: { word: string; forceRefresh?: boolean; requestId?: string }): Promise<OpenAIDictionaryResult | null> {
-        return this.translateService.transWord(params.word, params.forceRefresh, params.requestId);
-    }
+    /** 注入词卡、生词和字幕翻译服务。 */
+    constructor(
+        @inject(TYPES.VocabularyService) private readonly vocabulary: VocabularyService,
+        @inject(TYPES.TranslateService) private readonly translateService: TranslateService,
+        @inject(TYPES.SubtitleTranslationService) private readonly subtitleTranslationService: SubtitleTranslationService,
+    ) {}
 
     /**
      * 更新当前字幕播放位置并提交翻译需求。
@@ -48,10 +42,15 @@ export default class AiTransController implements Controller {
     }
 
     /**
-     * 注册IPC路由
+     * 注册词卡查询及字幕翻译路由，纠正后补查本地分词可能漏掉的生词
      */
     registerRoutes(): void {
-        registerRoute('ai-trans/word', (p) => this.transWord(p));
+        registerRoute('ai-trans/word', async (p) => {
+            const card = await this.translateService.lookup(p);
+            const lemma = card.context?.lemma;
+            if (!lemma || lemma === p.word) return card;
+            return { ...card, correctedWordInVocabulary: await this.vocabulary.isLearningWord(lemma) };
+        });
 
         registerRoute('ai-trans/update-subtitle-demand', (p) => this.updateSubtitleDemand(p));
         registerRoute('ai-trans/release-subtitle-session', (p) => this.releaseSubtitleSession(p));

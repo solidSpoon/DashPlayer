@@ -1,6 +1,6 @@
-import { getMainLogger } from '@/backend/infrastructure/logger';
-import type { SentenceBlockBySpace, SentenceBlockPart, SentenceStruct } from '@/common/types/SentenceStruct';
 import StrUtil from '@/common/utils/str-util';
+import { getMainLogger } from '@/backend/infrastructure/logger';
+import type { SentenceStruct } from '@/common/types/SentenceStruct';
 import type { Sentence, SrtSentence } from '@/common/types/SentenceC';
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
@@ -13,11 +13,7 @@ import MediaUtil from '@/common/utils/MediaUtil';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type { SubtitleVocabularyAnalysisService } from '@/backend/services/SubtitleVocabularyAnalysisService';
-import {
-    WinkSentenceElementParser,
-    type SentenceElement,
-    type SentenceElementParser
-} from '@/backend/utils/language/SentenceElementParser';
+import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
 
 /**
  * 字幕生词匹配结果。
@@ -112,11 +108,6 @@ export default interface SubtitleService {
      * @returns 结构化句子数组。
      */
     parseStructs(texts: string[]): SentenceStruct[];
-
-    /**
-     * 词表变化后清除共享字幕生词分析缓存。
-     */
-    invalidateVocabularyAnalysisCache(): void;
 }
 
 
@@ -151,7 +142,6 @@ const logger = getMainLogger('SubtitleServiceImpl');
 @injectable()
 export class SubtitleServiceImpl implements SubtitleService {
 
-    private readonly sentenceElementParser: SentenceElementParser = new WinkSentenceElementParser();
     /** 当前生词匹配任务代次；新播放会话或新匹配任务会使旧代次失效。 */
     private vocabularyMatchGeneration = 0;
     /** 当前播放视频 ID，用于阻止旧视频任务重新激活。 */
@@ -159,19 +149,18 @@ export class SubtitleServiceImpl implements SubtitleService {
     /** 当前字幕加载会话 ID。 */
     private activePlaybackSessionId: string | null = null;
 
-    @inject(TYPES.SrtTimeAdjustService)
-    private srtTimeAdjustService!: SrtTimeAdjustService;
-    @inject(TYPES.CacheService)
-    private cacheService!: CacheService;
-    @inject(TYPES.SubtitleVocabularyAnalysisService)
-    private vocabularyAnalysisService!: SubtitleVocabularyAnalysisService;
-    @inject(TYPES.StorageDirectoryProvider)
-    private storageDirectoryProvider!: StorageDirectoryProvider;
-    @inject(TYPES.FileSystemGateway)
-    private fileSystemGateway!: FileSystemGateway;
+    /** 注入字幕读写、时间调整、共享分析和英文解析能力。 */
+    constructor(
+        @inject(TYPES.SrtTimeAdjustService) private readonly srtTimeAdjustService: SrtTimeAdjustService,
+        @inject(TYPES.CacheService) private readonly cacheService: CacheService,
+        @inject(TYPES.SubtitleVocabularyAnalysisService) private readonly vocabularyAnalysisService: SubtitleVocabularyAnalysisService,
+        @inject(TYPES.StorageDirectoryProvider) private readonly storageDirectoryProvider: StorageDirectoryProvider,
+        @inject(TYPES.FileSystemGateway) private readonly fileSystemGateway: FileSystemGateway,
+        @inject(TYPES.EnglishTextAnalyzer) private readonly analyzer: EnglishTextAnalyzer,
+    ) {}
 
     /**
-     * 解析字幕文件并缓存后续生词匹配所需的纯文本。
+     * 解析字幕文件并缓存供展示和生词匹配共用的句子结构。
      *
      * 该方法只负责字幕解析，不再隐式启动生词匹配。
      *
@@ -187,7 +176,6 @@ export class SubtitleServiceImpl implements SubtitleService {
         const hashKey = ObjUtil.hash(content);
         const cache = this.cacheService.get('cache:srt', hashKey);
         if (cache) {
-            this.cacheVocabularyTexts(hashKey, cache.sentences);
             const adjustedSentence = await this.adjustTime(cache.sentences, hashKey);
             return {
                 fileHash: hashKey,
@@ -197,7 +185,7 @@ export class SubtitleServiceImpl implements SubtitleService {
         }
         const lines: SrtLine[] = MediaUtil.isAss(path) ? parseAss(content) : parseSrt(content);
         const subtitles = lines.map<Sentence>((line, index) =>
-            srtLineToSentence(line, hashKey, this.processSentence(line.contentEn), index)
+            srtLineToSentence(line, hashKey, this.analyzer.analyze(line.contentEn), index)
         );
         groupSentence(subtitles, 20, (s, index) => {
             s.transGroup = index;
@@ -208,7 +196,6 @@ export class SubtitleServiceImpl implements SubtitleService {
             sentences: subtitles
         };
         this.cacheService.set('cache:srt', hashKey, res);
-        this.cacheVocabularyTexts(hashKey, subtitles);
         const adjustedSentence = await this.adjustTime(subtitles, hashKey);
 
         return {
@@ -232,7 +219,7 @@ export class SubtitleServiceImpl implements SubtitleService {
             if (cached) {
                 return cached;
             }
-            return srtLineToSentence(line, identityOverride, this.processSentence(line.contentEn), line.index);
+            return srtLineToSentence(line, identityOverride, this.analyzer.analyze(line.contentEn), line.index);
         });
         groupSentence(subtitles, 20, (s, index) => {
             s.transGroup = index;
@@ -325,8 +312,8 @@ export class SubtitleServiceImpl implements SubtitleService {
             return this.createCancelledVocabularyResult(fileHash, videoId, playbackSessionId);
         }
 
-        const texts = this.cacheService.get('cache:srt-vocabulary-texts', fileHash);
-        if (!texts) {
+        const subtitle = this.cacheService.get('cache:srt', fileHash);
+        if (!subtitle) {
             throw new Error(`字幕生词匹配上下文不存在：${fileHash}`);
         }
 
@@ -335,7 +322,7 @@ export class SubtitleServiceImpl implements SubtitleService {
         try {
             analysisResult = await this.vocabularyAnalysisService.analyze(
                 fileHash,
-                texts,
+                subtitle.sentences.map(sentence => sentence.struct),
                 undefined,
                 () => this.isVocabularyMatchCurrent(generation, videoId, playbackSessionId),
             );
@@ -359,7 +346,7 @@ export class SubtitleServiceImpl implements SubtitleService {
 
         const vocabularyWords = new Set<string>();
         analysisResult.lineMatches.flat().forEach((matchedWord) => {
-            vocabularyWords.add(matchedWord.lemma.toLowerCase());
+            vocabularyWords.add(matchedWord.lemma);
         });
 
         const result = Array.from(vocabularyWords);
@@ -376,16 +363,9 @@ export class SubtitleServiceImpl implements SubtitleService {
         };
     }
 
-    /**
-     * 清除词表变化前生成的共享字幕生词分析。
-     */
-    public invalidateVocabularyAnalysisCache(): void {
-        this.vocabularyAnalysisService.invalidate();
-    }
-
     /** {@inheritDoc SubtitleService.parseStructs} */
     public parseStructs(texts: string[]): SentenceStruct[] {
-        return texts.map((text) => this.processSentence(text));
+        return texts.map((text) => this.analyzer.analyze(text));
     }
 
     /**
@@ -448,22 +428,7 @@ export class SubtitleServiceImpl implements SubtitleService {
         };
     }
 
-    /**
-     * 缓存生词匹配所需的英文字幕文本。
-     *
-     * 保留空字幕行，以便共享分析结果与原字幕行号一一对应；
-     * 空行不会产生匹配结果，但不能在这里提前过滤。
-     *
-     * @param fileHash 字幕文件哈希。
-     * @param sentences 已解析字幕句子。
-     */
-    private cacheVocabularyTexts(fileHash: string, sentences: Sentence[]): void {
-        const texts = sentences
-            .map((sentence) => sentence.text || '');
-        this.cacheService.set('cache:srt-vocabulary-texts', fileHash, texts);
-    }
-
-
+    /** 按字幕文件和句子键应用时间调整，保留原始句子结构。 */
     private async adjustTime(subtitles: Sentence[], hashCode: string): Promise<Sentence[]> {
         const adjs = await this.srtTimeAdjustService.getByHash(hashCode);
         const mapping: Map<string, SubtitleTimestampAdjustment> = new Map();
@@ -481,96 +446,5 @@ export class SubtitleServiceImpl implements SubtitleService {
                 adjustedEnd: adj.end_at
             };
         });
-    }
-
-    /**
-     * 将字幕原文转换为前端展示结构。
-     *
-     * @param sentence 原始句子。
-     * @returns 结构化句子。
-     */
-    private processSentence(sentence: string): SentenceStruct {
-        const elements = this.sentenceElementParser.parse(sentence);
-        const blocks: SentenceBlockBySpace[] = [];
-        let blockParts: SentenceBlockPart[] = [];
-
-        for (const element of elements) {
-            blockParts = this.appendElementToBlocks(element, blocks, blockParts);
-        }
-
-        if (blockParts.length > 0) {
-            blocks.push({ blockParts });
-        }
-
-        return {
-            original: sentence,
-            blocks
-        };
-    }
-
-    /**
-     * 将单个句子元素追加到结构化块中。
-     *
-     * @param element 句子元素。
-     * @param blocks 目标块列表。
-     * @param blockParts 当前块内容。
-     * @returns 更新后的当前块内容。
-     */
-    private appendElementToBlocks(
-        element: SentenceElement,
-        blocks: SentenceBlockBySpace[],
-        blockParts: SentenceBlockPart[]
-    ): SentenceBlockPart[] {
-        if (element.kind === 'word') {
-            blockParts.push({
-                content: element.text,
-                implicit: element.implicit ?? '',
-                lemma: element.implicit,
-                pos: element.pos,
-                isWord: true,
-            });
-            return blockParts;
-        }
-
-        return this.appendTextElement(element.text, blocks, blockParts);
-    }
-
-    /**
-     * 处理非单词文本元素。
-     *
-     * 行为说明：
-     * - 空白用于切分 block。
-     * - 非空白文本直接作为普通片段落入当前 block。
-     *
-     * @param text 非单词文本。
-     * @param blocks 目标块列表。
-     * @param blockParts 当前块内容。
-     * @returns 更新后的当前块内容。
-     */
-    private appendTextElement(
-        text: string,
-        blocks: SentenceBlockBySpace[],
-        blockParts: SentenceBlockPart[]
-    ): SentenceBlockPart[] {
-        const segments = text.split(/(\s+)/u).filter((segment) => segment.length > 0);
-        let currentBlockParts = blockParts;
-
-        for (const segment of segments) {
-            if (StrUtil.isBlank(segment)) {
-                if (currentBlockParts.length > 0) {
-                    blocks.push({ blockParts: currentBlockParts });
-                    currentBlockParts = [];
-                }
-                continue;
-            }
-
-            currentBlockParts.push({
-                content: segment,
-                implicit: '',
-                isWord: false,
-            });
-        }
-
-        return currentBlockParts;
     }
 }

@@ -69,6 +69,7 @@ export function clipLinesToSentences(
     clipKey: string,
     structs?: SentenceStruct[]
 ): Sentence[] {
+    if (structs && structs.length !== clipSrtLines.length) throw new Error('片段字幕行数与解析结果不一致');
     return clipSrtLines.map((line, position) => ({
         fileHash: clipKey,
         filePath: videoPath,
@@ -82,6 +83,6 @@ export function clipLinesToSentences(
         key: `${clipKey}-${line.index}`,
         transGroup: 1,
         translationKey: `${clipKey}:${line.index}`,
-        struct: structs?.[position] ?? ({ original: line.contentEn, blocks: [] } as SentenceStruct)
+        struct: structs ? structs[position] : [{ kind: 'text', text: line.contentEn, start: 0, length: line.contentEn.length }]
     }));
 }

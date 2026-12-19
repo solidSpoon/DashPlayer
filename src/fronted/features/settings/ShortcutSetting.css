@@ -1,4 +1,8 @@
-.shortcut-list { container-type: inline-size; }
+.shortcut-list {
+    /* 让开关的隐藏复选框随列表滚动，避免绝对定位撑高整个页面。 */
+    position: relative;
+    container-type: inline-size;
+}
 
 .shortcut-settings {
     display: flex;

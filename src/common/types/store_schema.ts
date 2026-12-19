@@ -20,6 +20,7 @@ export const SettingKeyObj = {
     'shortcut.clearAdjust': 'v',
     'shortcut.nextPlaybackRate': 'p',
     'shortcut.aiChat': 'slash',
+    'player.dictionaryContext': 'false',
     'player.aiChatInInputs': 'true',
     'shortcut.addClip': 'shift+l',
     'shortcut.openControlPanel': 'shift+p',

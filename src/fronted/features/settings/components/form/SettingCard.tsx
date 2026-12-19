@@ -37,6 +37,19 @@ export const SettingCard = ({
     </section>
 );
 
+/** 组名与主设置标题一致，子项可以是设置行或自定义输入区。 */
+export interface SettingGroupProps {
+    label: string;
+    children: React.ReactNode;
+}
+
+/** 第一行作为主设置，后续子项共用缩进和紧凑间距；仅有主项时保持普通行布局。 */
+export const SettingGroup = ({ label, children }: SettingGroupProps) => (
+    <div role="group" aria-label={label} className="settings-group">
+        {children}
+    </div>
+);
+
 /** 控件宽度不足时换到说明下方，保留窄窗口中的操作空间。 */
 export const SettingRow = ({
     title, description, icon: Icon, children, alignTop = false, className, ...props
