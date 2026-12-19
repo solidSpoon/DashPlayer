@@ -5,7 +5,7 @@ import SliderInput from './SliderInput';
 import SettingsPageShell from './SettingsPageShell';
 import { SettingBlockHeader } from './SettingBlockHeader';
 import Title from './Title';
-import { SettingCard, SettingRow } from './SettingCard';
+import { SettingCard, SettingGroup, SettingRow } from './SettingCard';
 import { SettingsLoadingSkeleton } from './SettingsLoadingSkeleton';
 
 export {
@@ -17,6 +17,7 @@ export {
     SettingBlockHeader,
     Title,
     SettingCard,
+    SettingGroup,
     SettingRow,
     SettingsLoadingSkeleton,
 };

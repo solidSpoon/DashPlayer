@@ -12,6 +12,36 @@
     gap: clamp(18px, 3vh, 28px);
 }
 
+.settings-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+}
+
+/* 图标独占左侧一列，主项说明和子项共用文字起点。 */
+.settings-group > .settings-field:first-child:has(h3 svg) .settings-caption,
+.service-preferences .settings-field:has(h3 svg) .settings-caption {
+    margin-inline-start: 1.5rem;
+}
+.settings-group > :not(:first-child) {
+    margin-inline-start: 1.5rem;
+    min-width: 0;
+    max-width: calc(100% - 1.5rem);
+}
+.settings-group > .settings-field:not(:first-child) {
+    position: relative;
+}
+.settings-group > .settings-field:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -1rem;
+    inset-block: 2px;
+    border-inline-start: 2px solid hsl(var(--border));
+}
+.settings-group > .settings-field:not(:first-child) h3 { font: var(--ui-control); }
+
+.settings-group > .settings-field[aria-disabled="true"] h3 { color: hsl(var(--muted-foreground)); }
+
 .settings-detail > section + .settings-section, .settings-actions {
     margin-top: var(--section-gap);
     padding-top: var(--section-gap);
@@ -79,4 +109,15 @@
 @container (max-width: 480px) {
     .proxy-fields .settings-field > :last-child { width: 100%; }
     .settings-field { column-gap: 14px; }
+}
+
+@container (max-width: 480px) {
+    .service-preferences .settings-field:has([role="combobox"]) > :last-child {
+        flex-basis: 100%;
+    }
+    .service-preferences .settings-field:has(h3 svg):has([role="combobox"]) > :last-child {
+        margin-inline-start: 1.5rem;
+    }
+    .service-preferences .settings-field [role="combobox"],
+    .service-preferences .settings-field div:has(> [role="combobox"]) { width: 100%; }
 }
