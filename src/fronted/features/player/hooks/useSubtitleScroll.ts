@@ -39,6 +39,7 @@ const TIMING = {
     PREPEND_SETTLE: 200,
 };
 
+/** 字幕跟随状态，包含当前行、滚动进度和可视区域的测量入口。 */
 export type SubtitleScrollState = {
     internal: {
         virtuoso: VirtuosoHandle | null;
@@ -81,10 +82,11 @@ export type SubtitleScrollState = {
         compensateTimer: number | undefined | NodeJS.Timeout;
     };
     scrollState: ScrollState;
-    /** 字幕容器可视安全边界；组件挂载、useBoundary 测量完成前为 null */
-    boundary: Ele | null;
+    /** 实时读取字幕安全边界，容器隐藏时没有可用坐标。 */
+    readBoundary: (() => Ele | null) | null;
 };
 
+/** 字幕跟随、手动浏览和布局变化的操作入口。 */
 export type SubtitleScrollActions = {
     onScrolling: () => void;
     updateCurrentRef: (ref: HTMLDivElement | null, listPosition: number) => void;
@@ -92,7 +94,7 @@ export type SubtitleScrollActions = {
     syncIntoView: (listPosition: number) => void;
     onUserFinishScrolling: () => void;
     setVirtuoso: (virtuoso: VirtuosoHandle) => void;
-    updateBoundary: (boundary: Ele) => void;
+    setBoundaryReader: (reader: SubtitleScrollState['readBoundary']) => void;
     updateVisibleRange: (range: [number, number]) => void;
     pauseMeasurement: () => void;
     delaySetNormal: () => void;
@@ -174,11 +176,11 @@ const useSubtitleScroll = create(
             };
 
             /**
-             * 判断 currentRef 指向的行是否已在可视安全边界内。
+             * 用同一时刻的视口坐标判断当前行是否完整可见。
              * 行不在渲染范围（含游离的旧 DOM 节点）或边界未就绪时一律视为不可见。
              */
-            const inBoundary = () => {
-                const { boundary, internal } = get();
+            const inBoundary = (boundary = get().readBoundary?.()) => {
+                const { internal } = get();
                 if (!boundary || !internal.currentRef) {
                     return false;
                 }
@@ -254,7 +256,7 @@ const useSubtitleScroll = create(
                     compensateTimer: undefined,
                 },
                 scrollState: 'NORMAL',
-                boundary: null,
+                readBoundary: null,
                 onScrolling: () => {
                     const cs = get().scrollState;
                     if (cs === 'PAUSE_MEASUREMENT') {
@@ -277,10 +279,11 @@ const useSubtitleScroll = create(
                     }
                     if (cs === 'NORMAL') {
                         // 边界未就绪时不做越界判定，避免启动期误判为浏览态
-                        if (!get().boundary) {
+                        const boundary = get().readBoundary?.();
+                        if (!boundary) {
                             return;
                         }
-                        if (get().internal.currentRef && !inBoundary()) {
+                        if (get().internal.currentRef && !inBoundary(boundary)) {
                             cancelPendingTimers();
                             set({ scrollState: 'USER_BROWSING' });
                         }
@@ -336,7 +339,7 @@ const useSubtitleScroll = create(
                  * - 越出下边界：两阶段——先瞬移钉在下边界，停歇后平滑归顶
                  */
                 syncIntoView: (listPosition: number) => {
-                    const { scrollState, boundary, internal } = get();
+                    const { scrollState, readBoundary, internal } = get();
                     internal.syncPending = false;
                     if (internal.holdActive) {
                         return;
@@ -347,6 +350,7 @@ const useSubtitleScroll = create(
                     // 记下这次处理过的目标：随后因为重排而重挂 ref 的回调目标与它相同，应当被去重拦下
                     internal.lastSyncIndex = listPosition;
                     const { virtuoso } = internal;
+                    const boundary = readBoundary?.();
                     if (!virtuoso || !boundary || listPosition < 0) {
                         return;
                     }
@@ -439,14 +443,14 @@ const useSubtitleScroll = create(
                     }
                 },
                 /**
-                 * 更新可视安全边界。
+                 * 注册实时测量函数，卸载时清除对容器的引用。
                  * 边界变化（分栏拖动、窗口缩放、全屏切换）可能把当前行挤出屏幕，
                  * NORMAL 态下重新调度一次同步，把当前行拉回边界内。
                  */
-                updateBoundary: (boundary: Ele) => {
-                    set({ boundary });
+                setBoundaryReader: (readBoundary) => {
+                    set({ readBoundary });
                     const { scrollState } = get();
-                    if (scrollState !== 'NORMAL') {
+                    if (!readBoundary || scrollState !== 'NORMAL') {
                         return;
                     }
                     scheduleSync();
