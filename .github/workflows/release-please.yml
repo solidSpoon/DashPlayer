@@ -56,7 +56,7 @@ jobs:
           | **Linux** | `.AppImage`（推荐） | 免安装直接运行（需 `chmod +x`），适合全发行版 |
           | **Linux** | `.deb` / `.rpm` | Debian/Ubuntu 系选 `.deb`；Fedora/RHEL/openSUSE 系选 `.rpm` |
           | **Android** | `*-android.apk` | Android 移动端伴侣应用 |
-          | **iOS / iPadOS** | 网页版，无需下载安装包 | |
+          | **iOS / iPadOS** | 网页版 | 无需下载安装包，支持添加到主屏幕 |
 
           > 详细安装说明与常见问题（如未签名提示处理）见 [README 安装指南](https://github.com/solidSpoon/DashPlayer#安装指南)。
           EOF
