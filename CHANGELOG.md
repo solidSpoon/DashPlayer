@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.3.0](https://github.com/solidSpoon/DashPlayer/compare/v7.2.2...v7.3.0) (2026-12-19)
+
+
+### Features
+
+* **player:** 为播客加入错峰字幕与悬浮控制条并共用当前句操作 ([0a9a6fd](https://github.com/solidSpoon/DashPlayer/commit/0a9a6fd23c7304637f25df7662a3c60317f4abd7))
+* **player:** 改进播客字幕滚动和控制条，修复播客与全屏翻译漏触发 ([e0c39e0](https://github.com/solidSpoon/DashPlayer/commit/e0c39e018e26c6760d0cfdd51dee46121045a91e))
+
+
+### Bug Fixes
+
+* **player:** 播客仅对当前句启用查词并弱化前后句 ([004d575](https://github.com/solidSpoon/DashPlayer/commit/004d57555502c5f77dc8d1e74413310d53f5d076))
+* **player:** 让播客和全屏模式随当前句请求字幕翻译 ([11c810d](https://github.com/solidSpoon/DashPlayer/commit/11c810d454a45d04734a10f788b4ec7360a3cf40))
+
 ## [7.2.2](https://github.com/solidSpoon/DashPlayer/compare/v7.2.1...v7.2.2) (2026-12-19)
 
 
