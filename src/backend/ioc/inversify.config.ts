@@ -78,13 +78,10 @@ import type PlaybackCapabilityService from '@/backend/services/PlaybackCapabilit
 import { PlaybackCapabilityServiceImpl } from '@/backend/services/PlaybackCapabilityService';
 import type MediaService from '@/backend/services/MediaService';
 import { MediaServiceImpl } from '@/backend/services/MediaService';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
-import TencentProvider from '@/backend/infrastructure/translate/providers/TencentProvider';
 import type TranslateService from '@/backend/services/TranslateService';
 import { TranslateServiceImpl } from '@/backend/services/TranslateService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { SubtitleTranslationServiceImpl } from '@/backend/services/subtitle-translation/SubtitleTranslationService';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import type OpenAiSubtitleBatchTranslator from '@/backend/services/gateways/translate/OpenAiSubtitleBatchTranslator';
 import type LocalSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalSubtitleBatchTranslator';
 import OpenAiSubtitleBatchTranslatorImpl from '@/backend/infrastructure/translate/OpenAiSubtitleBatchTranslatorImpl';
@@ -164,7 +161,6 @@ const container = new Container();
 // 数据库单例：仓储层统一从这里注入，测试可用内存库替换。
 container.bind<Db>(TYPES.Database).toConstantValue(db);
 // Clients
-container.bind<ClientProviderService<TencentTranslateClient>>(TYPES.TencentClientProvider).to(TencentProvider).inSingletonScope();
 container.bind<SettingsStore>(TYPES.SettingsStore).to(SettingsStoreImpl).inSingletonScope();
 container.bind<ModelRoutingService>(TYPES.ModelRoutingService).to(ModelRoutingServiceImpl).inSingletonScope();
 container.bind<AiProviderService>(TYPES.AiProviderService).to(AiProviderServiceImpl).inSingletonScope();

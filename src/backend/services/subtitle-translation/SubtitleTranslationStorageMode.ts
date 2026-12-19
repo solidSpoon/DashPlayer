@@ -4,12 +4,12 @@ import { LOCAL_SUBTITLE_STRATEGY_VERSION } from '@/backend/infrastructure/transl
 /**
  * 字幕翻译缓存的持久化模式。
  *
- * 除 'tencent' 外统一用 '#' 分段：`openai#模型#模式#风格签名`、
+ * 统一用 '#' 分段：`openai#模型#模式#风格签名`、
  * `local#策略版本#模型#模式#风格签名` 与 `local-mt#模型#模式#风格签名`。
  * 不用 '_' 分段是因为模型 ID 自带下划线（如 qwen3-0.6b-q4_k_m-v1），
  * 混在一起无法辨认分段边界。
  */
-export type SubtitleTranslationStorageMode = 'tencent' | `openai#${string}` | `local#${string}` | `local-mt#${string}`;
+export type SubtitleTranslationStorageMode = `openai#${string}` | `local#${string}` | `local-mt#${string}`;
 
 /**
  * 将云端/本地引擎、路由到的模型 ID、翻译模式与风格签名映射为持久化模式。

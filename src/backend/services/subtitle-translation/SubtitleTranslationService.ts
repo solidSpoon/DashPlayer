@@ -2,7 +2,6 @@ import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import type CacheService from '@/backend/services/CacheService';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
 import type ModelRoutingService from '@/backend/services/ModelRoutingService';
 import type SettingService from '@/backend/services/SettingService';
 import type ResourceFallbackService from '@/backend/services/ResourceFallbackService';
@@ -16,7 +15,6 @@ import type {
     SubtitleTranslationTarget,
 } from '@/backend/services/gateways/translate/SubtitleBatchTranslationInput';
 import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import type SentenceTranslatesRepository from '@/backend/services/repositories/SentenceTranslatesRepository';
 import SubtitleTranslationScheduler, {
     type SubtitleTranslationBatchRequest,
@@ -33,7 +31,7 @@ import {
     type SubtitleTranslationStorageMode,
 } from '@/backend/services/subtitle-translation/SubtitleTranslationStorageMode';
 import { LOCAL_MT_MODEL_ID } from '@/common/contracts/local-mt';
-import { concurrency, ConcurrencyCancelledError } from '@/backend/utils/concurrency';
+import { ConcurrencyCancelledError } from '@/backend/utils/concurrency';
 import {
     resolveSubtitleStyleWithSignature,
 } from '@/common/constants/openaiSubtitlePrompts';
@@ -45,6 +43,15 @@ import type {
 } from '@/common/types/TranslationResult';
 import TimeUtil from '@/common/utils/TimeUtil';
 
+/** 轻量引擎不使用上下文和翻译风格，主动选择和故障回退共用此分区。 */
+const LIGHTWEIGHT_MODE = buildSubtitleStorageMode('local-mt', LOCAL_MT_MODEL_ID, 'zh', '');
+
+/** 已校验的批次结果。根据实际引擎隔离缓存，渲染时仍使用请求的播放会话。 */
+interface TranslatedBatch {
+    source: TranslationProvider;
+    translations: Map<string, string>;
+}
+
 /**
  * 单个字幕翻译会话使用的稳定配置。
  */
@@ -55,8 +62,8 @@ interface SubtitleTranslationExecutionContext {
     storageMode: SubtitleTranslationStorageMode;
     /** 前端用于过滤过期结果的翻译模式。 */
     mode: TranslationMode;
-    /** 本地引擎使用中的模型 ID；云端引擎为 null。网关请求从这里取模型，不再二次读设置。 */
-    localModelId: string | null;
+    /** 创建批次时选定的模型，网关调用与缓存分区共用。 */
+    modelId: string;
     /**
      * 当前字幕文件按稳定坐标（sentence.index）索引的句子映射。
      * 增量转录会话的坐标为「分片序号 × 100000 + 片内序号」，与数组下标不同，
@@ -65,7 +72,7 @@ interface SubtitleTranslationExecutionContext {
     sentencesByIndex: Map<number, Sentence>;
     /** 当前字幕文件哈希。 */
     fileHash: string;
-    /** OpenAI 批量提示词使用的风格约束。 */
+    /** 大模型批量翻译使用的风格约束。 */
     style?: string;
 }
 
@@ -85,7 +92,7 @@ interface SubtitleBatchTarget {
     publishKey: string;
     /**
      * 数据库 sentence 列的存储键，由本次请求的实际输入形态派生：
-     * OpenAI 带上下文批量为三句键，腾讯批量与无上下文直翻为单句键。
+     * 大模型翻译使用三句键，轻量翻译与独立直翻使用单句键。
      */
     storageKey: string;
     /** 字幕原文，保留大小写，用于送翻译与跳过判定。 */
@@ -226,7 +233,7 @@ const isCancellationError = (error: unknown, signal?: AbortSignal): boolean => {
 };
 
 /** 批次失败提示里的引擎展示名；新引擎接入时在此补一行。 */
-const PROVIDER_LABELS: Partial<Record<TranslationProvider, string>> = {
+const PROVIDER_LABELS: Record<TranslationProvider, string> = {
     'local-mt': '轻量翻译',
     local: '本地模型',
     openai: 'OpenAI',
@@ -239,38 +246,20 @@ const PROVIDER_LABELS: Partial<Record<TranslationProvider, string>> = {
 export class SubtitleTranslationServiceImpl implements SubtitleTranslationService {
     private readonly logger = getMainLogger('SubtitleTranslationServiceImpl');
 
-    @inject(TYPES.SettingService)
-    private settingService!: SettingService;
-
-    @inject(TYPES.LocalAiService)
-    private localAiService!: LocalAiService;
-
-    @inject(TYPES.CacheService)
-    private cacheService!: CacheService;
-
-    @inject(TYPES.ModelRoutingService)
-    private modelRoutingService!: ModelRoutingService;
-
-    @inject(TYPES.SentenceTranslatesRepository)
-    private sentenceTranslatesRepository!: SentenceTranslatesRepository;
-
-    @inject(TYPES.RendererGateway)
-    private rendererGateway!: RendererGateway;
-
-    @inject(TYPES.TencentClientProvider)
-    private tencentProvider!: ClientProviderService<TencentTranslateClient>;
-
-    @inject(TYPES.OpenAiSubtitleBatchTranslator)
-    private openAiSubtitleTranslator!: OpenAiSubtitleBatchTranslator;
-
-    @inject(TYPES.LocalSubtitleBatchTranslator)
-    private localSubtitleTranslator!: LocalSubtitleBatchTranslator;
-
-    @inject(TYPES.LocalMtSubtitleBatchTranslator)
-    private localMtSubtitleTranslator!: LocalMtSubtitleBatchTranslator;
-
-    @inject(TYPES.ResourceFallbackService)
-    private resourceFallback!: ResourceFallbackService;
+    /** 注入配置、字幕缓存、翻译引擎和通知通道，播放与独立翻译共用同一套依赖。 */
+    constructor(
+        @inject(TYPES.SettingService) private readonly settingService: Pick<SettingService,
+            'getCurrentTranslationProvider' | 'getOpenAiSubtitleTranslationMode' | 'getOpenAiSubtitleCustomStyle'>,
+        @inject(TYPES.LocalAiService) private readonly localAiService: Pick<LocalAiService, 'getActiveModelId'>,
+        @inject(TYPES.CacheService) private readonly cacheService: CacheService,
+        @inject(TYPES.ModelRoutingService) private readonly modelRoutingService: ModelRoutingService,
+        @inject(TYPES.SentenceTranslatesRepository) private readonly sentenceTranslatesRepository: SentenceTranslatesRepository,
+        @inject(TYPES.RendererGateway) private readonly rendererGateway: Pick<RendererGateway, 'fireAndForget'>,
+        @inject(TYPES.OpenAiSubtitleBatchTranslator) private readonly openAiSubtitleTranslator: OpenAiSubtitleBatchTranslator,
+        @inject(TYPES.LocalSubtitleBatchTranslator) private readonly localSubtitleTranslator: LocalSubtitleBatchTranslator,
+        @inject(TYPES.LocalMtSubtitleBatchTranslator) private readonly localMtSubtitleTranslator: LocalMtSubtitleBatchTranslator,
+        @inject(TYPES.ResourceFallbackService) private readonly resourceFallback: ResourceFallbackService,
+    ) {}
 
     /** 按字幕文件维护事件驱动的优先级翻译窗口。 */
     private readonly scheduler =
@@ -337,7 +326,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
      * 使用当前 provider 对独立文本批次执行一次结构化翻译。
      *
      * 该入口供收藏片段等非播放窗口场景使用，与播放调度共用缓存、Provider
-     * 网关、批量 Prompt 和结果校验，但不会创建播放位置会话。
+     * 网关、批量 Prompt 和结果校验，但不会创建播放位置会话。回退时与主动选择轻量翻译共用单句缓存。
      *
      * @param texts 待翻译文本；空白项会被忽略，重复项按归一化文本键合并。
      * @returns 归一化原文到翻译结果的映射。
@@ -360,15 +349,13 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             throw new Error('未启用字幕翻译服务');
         }
 
-        const { mode, storageMode, style, localModelId } = await this.resolveCurrentStorageContext(provider);
+        const { mode, storageMode, style, modelId } = await this.resolveCurrentStorageContext(provider);
 
         const targets = Array.from(targetsByKey.values());
-        const cached = await this.getTranslations(
-            targets.map((target) => target.key),
-            storageMode
-        );
+        // 轻量翻译在统一入口按单句查询和写入，避免直翻、播放和回退分别实现。
+        const cached = provider === 'local-mt' ? new Map<string, string>()
+            : await this.getTranslations(targets.map(target => target.key), storageMode);
         const result = new Map(cached);
-        const freshResults = new Map<string, string>();
         const pending = targets.filter((target) => !cached.has(target.key));
         const skipped = pending.filter((target) => !shouldTranslateSubtitleText(target.text));
         skipped.forEach((target) => {
@@ -381,16 +368,13 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         if (onlineTargets.length > 0) {
             const batchId = `direct-${Date.now()}`;
             const startedAt = Date.now();
-            const onlineResults = provider === 'tencent'
-                ? await this.translateDirectWithTencent(onlineTargets, batchId)
-                : await this.translateDirectWithGateway(onlineTargets, mode, style, localModelId, provider);
-            onlineResults.forEach((translation, key) => {
-                result.set(key, translation);
-                freshResults.set(key, translation);
-            });
+            const batch = await this.translateDirectWithGateway(onlineTargets, mode, style, modelId, provider);
+            if (batch.source !== 'local-mt') await this.saveTranslations(batch.translations, storageMode);
+            batch.translations.forEach((translation, key) => result.set(key, translation));
             this.logger.info('独立字幕批次翻译完成', {
                 batchId,
                 provider,
+                source: batch.source,
                 mode,
                 cacheHitCount: cached.size,
                 targetCount: onlineTargets.length,
@@ -398,7 +382,6 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             });
         }
 
-        await this.saveTranslations(freshResults, storageMode);
         return result;
     }
 
@@ -420,42 +403,38 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
      * 避免同一配置在多处重复拼装后产生不一致。
      *
      * @param provider 当前字幕翻译 provider。
-     * @returns 翻译模式、缓存模式、风格、调度 profileKey 与本地模型 ID（云端为 null）；
+     * @returns 翻译模式、缓存模式、风格、调度 profileKey 与模型标识；
      *          OpenAI 引擎未配置模型时抛出显式错误。
      */
     private async resolveCurrentStorageContext(
-        provider: NonNullable<Awaited<ReturnType<SettingService['getCurrentTranslationProvider']>>>
+        provider: TranslationProvider
     ): Promise<{
         mode: TranslationMode,
         storageMode: SubtitleTranslationStorageMode,
         style?: string,
         profileKey: string,
-        localModelId: string | null,
+        modelId: string,
     }> {
-        if (provider === 'tencent') {
-            return { mode: 'zh', storageMode: 'tencent', profileKey: 'tencent', localModelId: null };
-        }
         if (provider === 'local-mt') {
             // 专用翻译模型只支持中文模式，固定 mode 与存储模式；无风格概念。
-            const storageMode = buildSubtitleStorageMode('local-mt', LOCAL_MT_MODEL_ID, 'zh', '');
-            return { mode: 'zh', storageMode, style: undefined, profileKey: storageMode, localModelId: null };
+            return { mode: 'zh', storageMode: LIGHTWEIGHT_MODE, profileKey: LIGHTWEIGHT_MODE, modelId: LOCAL_MT_MODEL_ID };
         }
         const mode = await this.settingService.getOpenAiSubtitleTranslationMode();
         const customStyle = mode === 'custom'
             ? await this.settingService.getOpenAiSubtitleCustomStyle()
             : undefined;
         const resolved = resolveSubtitleStyleWithSignature(mode, customStyle);
-        const localModelId = provider === 'local' ? await this.localAiService.getActiveModelId() : null;
         if (provider === 'local') {
+            const modelId = await this.localAiService.getActiveModelId();
             // 本地引擎缺少模型标识时显式失败，不滑入云端路由掩盖配置问题。
-            if (!localModelId) throw new Error('本地字幕翻译模型未配置');
-            const storageMode = buildSubtitleStorageMode('local', localModelId, mode, resolved.signature);
-            return { mode, storageMode, style: resolved.style, profileKey: `${storageMode}:${localModelId}`, localModelId };
+            if (!modelId) throw new Error('本地字幕翻译模型未配置');
+            const storageMode = buildSubtitleStorageMode('local', modelId, mode, resolved.signature);
+            return { mode, storageMode, style: resolved.style, profileKey: `${storageMode}:${modelId}`, modelId };
         }
         const routed = this.modelRoutingService.resolveOpenAiModel('subtitleTranslation');
         if (!routed) throw new Error('OpenAI 字幕翻译模型未配置');
         const storageMode = buildSubtitleStorageMode('openai', routed.modelId, mode, resolved.signature);
-        return { mode, storageMode, style: resolved.style, profileKey: `${storageMode}:${routed.fullModelId}`, localModelId: null };
+        return { mode, storageMode, style: resolved.style, profileKey: `${storageMode}:${routed.fullModelId}`, modelId: routed.modelId };
     }
 
     /**
@@ -494,26 +473,6 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             throw new Error('未启用字幕翻译服务');
         }
 
-        if (provider === 'tencent') {
-            this.scheduler.updateDemand({
-                fileHash,
-                currentIndex: input.currentIndex,
-                demandId: input.demandId,
-                rendererSessionId: input.rendererSessionId,
-                sentenceIndices,
-                profileKey: 'tencent',
-                context: {
-                    provider,
-                    storageMode: 'tencent',
-                    mode: 'zh',
-                    localModelId: null,
-                    sentencesByIndex: this.buildSentencesByIndex(srtData.sentences),
-                    fileHash,
-                },
-            });
-            return;
-        }
-
         let resolvedContext;
         try {
             resolvedContext = await this.resolveCurrentStorageContext(provider);
@@ -521,7 +480,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             this.scheduler.release(fileHash, input.rendererSessionId);
             throw error;
         }
-        const { mode, storageMode, style, profileKey, localModelId } = resolvedContext;
+        const { mode, storageMode, style, profileKey, modelId } = resolvedContext;
         this.scheduler.updateDemand({
             fileHash,
             currentIndex: input.currentIndex,
@@ -533,7 +492,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 provider,
                 storageMode,
                 mode,
-                localModelId,
+                modelId,
                 sentencesByIndex: this.buildSentencesByIndex(srtData.sentences),
                 fileHash,
                 style,
@@ -573,7 +532,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     }
 
     /**
-     * 执行调度器选出的固定大小批次。
+     * 执行调度器选出的固定大小批次，回退译文由轻量翻译单独缓存，仍推送到当前播放会话。
      *
      * @param request 当前批次参数。
      * @returns 已完成、最终失败与取消的字幕索引。
@@ -591,7 +550,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             batchId: request.batchId,
             demandId: request.demandId,
             provider: request.context.provider,
-            localModelId: request.context.localModelId,
+            modelId: request.context.modelId,
             mode: request.context.mode,
             priority: request.priority,
             requeueCount: request.requeueCount,
@@ -626,7 +585,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                     batchId: request.batchId,
                     demandId: request.demandId,
                     provider: request.context.provider,
-                    localModelId: request.context.localModelId,
+                    modelId: request.context.modelId,
                     mode: request.context.mode,
                     priority: request.priority,
                     requeueCount: request.requeueCount,
@@ -645,14 +604,14 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 };
             }
 
-            const onlineResults = request.context.provider === 'tencent'
-                ? await this.translateWithTencent(request, onlineTargets)
-                : await this.translateWithGateway(request, onlineTargets);
+            const { source, translations: onlineResults } = await this.translateWithGateway(request, onlineTargets);
             this.throwIfAborted(request.signal);
-            await this.saveTranslations(
-                this.toStorageKeyedTranslations(onlineResults, onlineTargets),
-                request.context.storageMode
-            );
+            if (source !== 'local-mt') {
+                await this.saveTranslations(
+                    this.toStorageKeyedTranslations(onlineResults, onlineTargets),
+                    request.context.storageMode
+                );
+            }
             this.pushTranslations(onlineResults, request.context);
 
             const translatedKeys = new Set(onlineResults.keys());
@@ -669,7 +628,8 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 batchId: request.batchId,
                 demandId: request.demandId,
                 provider: request.context.provider,
-                localModelId: request.context.localModelId,
+                source,
+                modelId: request.context.modelId,
                 mode: request.context.mode,
                 priority: request.priority,
                 requeueCount: request.requeueCount,
@@ -684,11 +644,9 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             });
 
             if (failedIndices.size > 0 && request.requeueCount > 0) {
-                const engineLabel = PROVIDER_LABELS[request.context.provider] ?? '翻译';
+                const engineLabel = PROVIDER_LABELS[request.context.provider];
                 this.showFailureToast(
-                    request.context.provider !== 'tencent'
-                        ? `${engineLabel}字幕翻译未返回完整结果，失败 ${failedIndices.size} 条`
-                        : `腾讯字幕翻译未返回完整结果，失败 ${failedIndices.size} 条`,
+                    `${engineLabel}字幕翻译未返回完整结果，失败 ${failedIndices.size} 条`,
                     `subtitle-translation:${request.context.provider}-incomplete:${request.context.mode}`,
                 );
             }
@@ -722,7 +680,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 priority: request.priority,
                 requeueCount: request.requeueCount,
                 provider: request.context.provider,
-                localModelId: request.context.localModelId,
+                modelId: request.context.modelId,
                 mode: request.context.mode,
                 indexStart: request.indices[0],
                 indexEnd: request.indices[request.indices.length - 1],
@@ -731,11 +689,9 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 error,
             });
             if (request.requeueCount > 0) {
-                const engineLabel = PROVIDER_LABELS[request.context.provider] ?? '翻译';
+                const engineLabel = PROVIDER_LABELS[request.context.provider];
                 this.showFailureToast(
-                    request.context.provider !== 'tencent'
-                        ? `${engineLabel}字幕翻译请求失败`
-                        : '腾讯字幕翻译请求失败',
+                    `${engineLabel}字幕翻译请求失败`,
                     `subtitle-translation:${request.context.provider}-batch-failed:${request.context.mode}`,
                     error,
                 );
@@ -753,7 +709,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
      *
      * 存储键的前后文邻居取句子自身坐标的上下句而非批首尾，保证键只绑句子的语义邻域、
      * 与批次如何划分无关；播放窗口移动导致批次重组时，同一句的键保持稳定。
-     * OpenAI 批量带上下文因此使用三句键，腾讯批量只吃单句原文因此使用单句键。
+     * 大模型使用三句键，轻量翻译只使用单句原文。
      *
      * @param request 当前批次参数。
      * @returns 批次内可取到句子的描述符列表。
@@ -768,7 +724,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             .map((sentence) => ({
                 index: sentence.index,
                 publishKey: sentence.translationKey,
-                // 依赖上下文的引擎（OpenAI/本地 LLM）用三句键，独立句翻译引擎（腾讯/轻量 MT）用单句键。
+                // 依赖上下文的引擎（OpenAI/本地 LLM）用三句键，独立句翻译引擎（轻量翻译）用单句键。
                 storageKey: provider === 'openai' || provider === 'local'
                     ? buildContextStorageKeyForSentence(sentence, sentencesByIndex)
                     : buildSentenceStorageKey(sentence.text),
@@ -801,138 +757,45 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     }
 
     /**
-     * 解析无需在线翻译的句子，并返回需要发给模型的整组在线翻译目标。
-     *
-     * 缓存命中的句子不再从批次中剔除：命中过的也随整组重发，
-     * 保证提示词内的字幕永远连续。仅两类例外：
-     * - 整组全部命中缓存时直接复用缓存，不发起模型调用（没有 prompt 发出，不存在连续性问题）；
-     * - 无可翻译文字的句子（如 ♪）按原文回传，不进入提示词。
-     *
-     * @param request 当前批次参数。
-     * @param targets 当前批次有效字幕描述符。
-     * @param completedIndices 已完成索引集合，命中与跳过句就地追加。
-     * @returns 需要在线翻译的目标；全部命中或全部跳过时为空。
+     * 先回传无需翻译的行，避免符号行阻止其余字幕命中缓存。
+     * 轻量引擎独立处理逐句缓存。大模型保留上下文连续性，只有可翻译行全部命中才跳过整批。
+     * @param request 当前播放批次。
+     * @param targets 按原序排列的字幕。
+     * @param completedIndices 记录已经回传的字幕坐标。
+     * @returns 仍需交给翻译管线的行。
      */
     private async resolveBatchTargets(
         request: SubtitleTranslationBatchRequest<SubtitleTranslationExecutionContext>,
         targets: SubtitleBatchTarget[],
         completedIndices: Set<number>
     ): Promise<SubtitleBatchTarget[]> {
-        const uniqueStorageKeys = Array.from(
-            new Set(targets.map((target) => target.storageKey))
-        );
-        const cachedByStorageKey = await this.getTranslations(
-            uniqueStorageKeys,
-            request.context.storageMode
-        );
-        const isCached = (target: SubtitleBatchTarget): boolean =>
-            Boolean(cachedByStorageKey.get(target.storageKey));
-
-        // 整组全部命中缓存时直接复用，不发起模型调用；部分命中不剔除，整组重发。
-        if (targets.length > 0 && targets.every(isCached)) {
-            const cached = new Map<string, string>();
-            targets.forEach((target) => {
-                const translation = cachedByStorageKey.get(target.storageKey);
-                if (translation) {
-                    cached.set(target.publishKey, translation);
-                }
-                completedIndices.add(target.index);
-            });
-            this.pushTranslations(cached, request.context);
-            return [];
-        }
-
-        const skipped = targets.filter(
-            (target) => !shouldTranslateSubtitleText(target.text)
-        );
-        if (skipped.length > 0) {
-            const unchanged = new Map<string, string>();
-            skipped.forEach((target) => {
+        const pending: SubtitleBatchTarget[] = [];
+        const unchanged = new Map<string, string>();
+        for (const target of targets) {
+            if (shouldTranslateSubtitleText(target.text)) {
+                pending.push(target);
+            } else {
                 unchanged.set(target.publishKey, target.text);
                 completedIndices.add(target.index);
-            });
-            this.pushTranslations(unchanged, request.context);
+            }
         }
+        this.pushTranslations(unchanged, request.context);
+        if (!pending.length || request.context.provider === 'local-mt') return pending;
 
-        return targets.filter((target) => shouldTranslateSubtitleText(target.text));
-    }
-
-    /**
-     * 使用腾讯批量接口翻译当前目标。
-     *
-     * 腾讯接口只吃单句原文，因此结果按原文取回后以 renderer 定位键返回，
-     * 存储键转换由调用方在落库前统一完成。
-     *
-     * @param request 当前批次参数。
-     * @param targets 当前未命中缓存的字幕描述符。
-     * @returns 以 renderer 定位键索引的翻译结果。
-     */
-    private async translateWithTencent(
-        request: SubtitleTranslationBatchRequest<SubtitleTranslationExecutionContext>,
-        targets: SubtitleBatchTarget[],
-    ): Promise<Map<string, string>> {
-        const client = this.tencentProvider.getClient();
-        if (!client) {
-            throw new Error('腾讯翻译客户端未初始化，请检查密钥配置');
-        }
-
+        const keys = [...new Set(pending.map(target => target.storageKey))];
+        const cached = await this.getTranslations(keys, request.context.storageMode);
         this.throwIfAborted(request.signal);
-        const queueWaitSignal = AbortSignal.any([request.signal, request.queueSignal]);
-        const holder = await concurrency.withRateLimit(
-            'tencent',
-            () => client.batchTrans(
-                targets.map((target) => target.text),
-                {
-                    batchId: request.batchId,
-                    fileHash: request.fileHash,
-                }
-            ),
-            { signal: queueWaitSignal }
-        );
-        this.throwIfAborted(request.signal);
+        if (cached.size !== keys.length) return pending;
 
-        const translations = new Map<string, string>();
-        targets.forEach((target) => {
-            const translation = holder.get(target.text)?.trim();
-            if (translation) {
-                translations.set(target.publishKey, translation);
-            }
-        });
-        return translations;
-    }
-
-    /**
-     * 使用腾讯接口翻译不属于播放窗口的独立文本批次。
-     *
-     * 与主路径 {@link translateWithTencent} 一致走 `tencent` 限流，避免直翻批次绕过配额触发上游限流。
-     * @param targets 使用归一化原文作为 key 的目标条目。
-     * @param batchId 日志关联批次编号。
-     * @returns 归一化原文到翻译结果的映射。
-     */
-    private async translateDirectWithTencent(
-        targets: DirectTranslationTarget[],
-        batchId: string
-    ): Promise<Map<string, string>> {
-        const client = this.tencentProvider.getClient();
-        if (!client) {
-            throw new Error('腾讯翻译客户端未初始化，请检查密钥配置');
+        const results = new Map<string, string>();
+        for (const target of pending) {
+            const translation = cached.get(target.storageKey);
+            if (!translation) throw new Error('字幕缓存与查询键不一致');
+            results.set(target.publishKey, translation);
+            completedIndices.add(target.index);
         }
-
-        const holder = await concurrency.withRateLimit('tencent', () => client.batchTrans(
-            targets.map((target) => target.text),
-            {
-                batchId,
-                fileHash: 'direct',
-            }
-        ));
-        const translations = new Map<string, string>();
-        targets.forEach((target) => {
-            const translation = holder.get(target.text)?.trim();
-            if (translation) {
-                translations.set(target.key, translation);
-            }
-        });
-        return translations;
+        this.pushTranslations(results, request.context);
+        return [];
     }
 
     /**
@@ -944,15 +807,15 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
      *
      * @param request 当前批次参数。
      * @param targets 当前未命中缓存的字幕描述符。
-     * @returns 以 renderer 定位键索引的完整翻译结果。
+     * @returns 实际引擎及按播放定位键索引的译文。
      */
     private async translateWithGateway(
         request: SubtitleTranslationBatchRequest<SubtitleTranslationExecutionContext>,
         targets: SubtitleBatchTarget[]
-    ): Promise<Map<string, string>> {
+    ): Promise<TranslatedBatch> {
         const style = request.context.style;
         if (!style && request.context.provider !== 'local-mt') {
-            throw new Error('OpenAI 字幕翻译风格配置缺失');
+            throw new Error('字幕翻译风格配置缺失');
         }
 
         const targetItems: SubtitleTranslationTarget[] = targets.map((target) => ({
@@ -982,62 +845,49 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         return this.translateWithFallback(
             input,
             request.context.provider,
-            request.context.localModelId,
-            targetItems
+            request.context.modelId
         );
     }
 
     /**
      * 调用对应引擎翻译一批目标，失败时对这一批回退到基础资源（轻量翻译）。
      *
-     * 云端与本地增强都建立在基础资源之上，它们失败时字幕不应直接空掉。
+     * 任意风格失败时均尝试轻量英译中，结果仅写入轻量翻译缓存。
      * 回退只作用于失败的那一批：不设冷却窗口，每一批都会重新尝试当前引擎，
      * 原引擎恢复后立即生效。回退状态仅用于设置页展示，不短路后续批次。
      *
      * @param input 本批次的翻译输入。
      * @param provider 当前配置的引擎。
-     * @param localModelId 本地增强模型标识；云端与轻量翻译为 null。
-     * @param targets 本次要校验的目标条目。
-     * @returns 校验后的翻译结果。
+     * @param modelId 本批请求绑定的模型。
+     * @returns 实际使用的引擎与校验后的译文。
      */
     private async translateWithFallback(
         input: SubtitleBatchTranslationInput,
-        provider: 'openai' | 'local' | 'local-mt' | 'tencent',
-        localModelId: string | null,
-        targets: SubtitleTranslationTarget[]
-    ): Promise<Map<string, string>> {
-        const translateWithLocalMt = async () => this.validateGatewayItems(
-            targets,
-            await this.localMtSubtitleTranslator.translate(input)
-        );
+        provider: TranslationProvider,
+        modelId: string
+    ): Promise<TranslatedBatch> {
         if (provider === 'local-mt') {
-            return translateWithLocalMt();
+            return { source: provider, translations: await this.translateLightweight(input) };
         }
-        if (provider === 'local' && !localModelId) {
-            throw new Error('本地字幕翻译缺少模型标识');
-        }
-        const from = provider === 'local' ? (localModelId as string) : provider;
+        const from = provider === 'local' ? modelId : provider;
         try {
-            const items = provider === 'local'
-                ? await this.localSubtitleTranslator.translate({ ...input, modelId: localModelId as string })
-                : await this.openAiSubtitleTranslator.translate(input);
+            const translator = provider === 'local' ? this.localSubtitleTranslator : this.openAiSubtitleTranslator;
+            const items = await translator.translate({ ...input, modelId });
+            const translations = this.validateGatewayItems(input.targets, items);
             this.resourceFallback.clear('subtitleTranslation');
-            return this.validateGatewayItems(targets, items);
+            return { source: provider, translations };
         } catch (error) {
-            if (
-                isCancellationError(error, input.signal)
-                || (input.queueSignal?.aborted && isCancellationError(error, input.queueSignal))
-            ) {
-                throw error;
-            }
+            if (isCancellationError(error, input.signal)) throw error;
+            if (input.queueSignal) this.throwIfAborted(input.queueSignal);
             const reason = error instanceof Error ? error.message : String(error);
             this.logger.warn('字幕翻译引擎失败，回退到轻量翻译', { provider, from, reason });
             try {
-                const result = await translateWithLocalMt();
+                const result = await this.translateLightweight(input);
                 // 仅登记展示状态（设置页可见），不依据它短路后续批次。
                 this.resourceFallback.markFallback('subtitleTranslation', from, 'local-mt', reason);
-                return result;
+                return { source: 'local-mt', translations: result };
             } catch (fallbackError) {
+                if (isCancellationError(fallbackError, input.signal)) throw fallbackError;
                 this.logger.error('回退到轻量翻译同样失败', {
                     reason: fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
                 });
@@ -1047,23 +897,55 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     }
 
     /**
+     * 轻量翻译的统一入口，按单句键读写独立缓存，只翻译缺失的原文。
+     * 同一句在播放窗口可出现多次，返回时恢复每个播放定位键。
+     */
+    private async translateLightweight(input: SubtitleBatchTranslationInput): Promise<Map<string, string>> {
+        const unique = new Map<string, string>();
+        for (const { text } of input.targets) {
+            const key = buildSentenceStorageKey(text);
+            if (!unique.has(key)) unique.set(key, text);
+        }
+        const cached = await this.getTranslations([...unique.keys()], LIGHTWEIGHT_MODE);
+        const missing = Array.from(unique, ([key, text]) => ({ key, text })).filter(({ key }) => !cached.has(key));
+        this.throwIfAborted(input.signal);
+        if (input.queueSignal) this.throwIfAborted(input.queueSignal);
+        if (missing.length) {
+            const items = await this.localMtSubtitleTranslator.translate({
+                ...input, targets: missing, mode: 'zh', style: '', contextBefore: [], contextAfter: [],
+            });
+            this.throwIfAborted(input.signal);
+            const fresh = this.validateGatewayItems(missing, items);
+            await this.saveTranslations(fresh, LIGHTWEIGHT_MODE);
+            for (const [key, translation] of fresh) cached.set(key, translation);
+        }
+        const result = new Map<string, string>();
+        for (const { key, text } of input.targets) {
+            const translation = cached.get(buildSentenceStorageKey(text));
+            if (!translation) throw new Error('轻量翻译缺少对应的单句译文');
+            result.set(key, translation);
+        }
+        return result;
+    }
+
+    /**
      * 使用当前批量 Prompt 翻译不属于播放窗口的独立文本批次。
      *
      * @param targets 使用归一化原文作为 key 的目标条目。
      * @param mode 当前字幕翻译模式。
      * @param style 已解析的风格约束。
-     * @param localModelId 本地引擎使用中的模型 ID；云端引擎为 null。
-     * @returns 归一化原文到翻译结果的映射。
+     * @param modelId 与缓存分区一致的模型标识。
+     * @returns 实际引擎及按归一化原文索引的译文。
      */
     private async translateDirectWithGateway(
         targets: DirectTranslationTarget[],
         mode: TranslationMode,
         style: string | undefined,
-        localModelId: string | null,
-        provider: 'openai' | 'local' | 'local-mt'
-    ): Promise<Map<string, string>> {
+        modelId: string,
+        provider: TranslationProvider
+    ): Promise<TranslatedBatch> {
         if (!style && provider !== 'local-mt') {
-            throw new Error('OpenAI 字幕翻译风格配置缺失');
+            throw new Error('字幕翻译风格配置缺失');
         }
         // 独立直翻场景没有播放窗口，不携带上下文。
         const input: SubtitleBatchTranslationInput = {
@@ -1074,7 +956,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             style: style ?? '',
             signal: new AbortController().signal,
         };
-        return this.translateWithFallback(input, provider, localModelId, input.targets);
+        return this.translateWithFallback(input, provider, modelId);
     }
 
     /**

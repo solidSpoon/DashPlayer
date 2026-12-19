@@ -61,7 +61,6 @@ const TYPES = {
     SysConfRepository: Symbol('SysConfRepository'),
     SubtitleTimestampAdjustmentsRepository: Symbol('SubtitleTimestampAdjustmentsRepository'),
     // Clients
-    TencentClientProvider: Symbol('TencentClientProvider'),
     AiProviderService: Symbol('AiProviderService'),
     OpenAiSubtitleBatchTranslator: Symbol('OpenAiSubtitleBatchTranslator'),
     LocalSubtitleBatchTranslator: Symbol('LocalSubtitleBatchTranslator'),

@@ -35,7 +35,6 @@ const buildDefaultValues = (
         models: [],
         ...openai,
     },
-    tencent: { secretId: '', secretKey: '' },
 });
 
 const renderCard = (defaultValues: ServiceCredentialSettingDetailVO) => {

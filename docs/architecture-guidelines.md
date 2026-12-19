@@ -349,7 +349,7 @@ Repository。
 遇到以下问题时，先阅读 `docs/concurrency-kernel-usage.md`：
 
 - ffmpeg、ffprobe、whisper 并发；
-- 翻译、TTS、腾讯 API 限流；
+- 翻译、TTS 限流；
 - 视频分析队列；
 - 锁、重入、取消和让步调度。
 

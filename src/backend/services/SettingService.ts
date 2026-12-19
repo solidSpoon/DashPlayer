@@ -5,8 +5,6 @@ import TYPES from '@/backend/ioc/types';
 import { generateText } from 'ai';
 import type AiProviderService from '@/backend/services/AiProviderService';
 import StrUtil from '@/common/utils/str-util';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import type RendererEvents from '@/backend/services/gateways/renderer/RendererEvents';
 import type { SettingsStore } from '@/backend/services/gateways/SettingsStore';
@@ -44,9 +42,8 @@ import {
     type RuntimeSettingSaveRequest,
     type RuntimeSettingsSnapshot,
 } from '@/common/contracts/runtime-settings';
+import { SUBTITLE_TRANSLATION_ENGINES, type TranslationProvider } from '@/common/types/TranslationResult';
 
-/** 字幕翻译引擎的合法取值；设置校验与运行时查询共用，避免各处字面量漂移。 */
-const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local', 'local-mt', 'tencent', 'none'] as const;
 /** 词典引擎的合法取值。 */
 const DICTIONARY_ENGINES = ['openai', 'local', 'none'] as const;
 
@@ -67,7 +64,7 @@ type FeatureEngine =
  * 判断某个功能的引擎是否由云端承担。
  *
  * 说明：'invalid' 是存储值非法的占位，此时无从判断，返回 null 让调用方保留用户原值；
- * 只有 openai 会落到云端模型槽位，本地、腾讯与关闭都不需要槽位。
+ * 只有 openai 会落到云端模型槽位，本地与关闭都不需要槽位。
  *
  * @param engine 设置里记着的引擎值。
  * @returns 是否走云端；`null` 表示存储值非法。
@@ -97,7 +94,7 @@ export default interface SettingService {
     savePlaybackModeConfig(config: PlaybackModeConfigSnapshot): Promise<void>;
     saveProxySettings(settings: ProxySettingSaveVO): Promise<void>;
     getCurrentSentenceLearningProvider(): Promise<'openai' | null>;
-    getCurrentTranslationProvider(): Promise<'openai' | 'local' | 'local-mt' | 'tencent' | null>;
+    getCurrentTranslationProvider(): Promise<TranslationProvider | null>;
     getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'>;
     getOpenAiSubtitleCustomStyle(): Promise<string>;
     getCurrentDictionaryProvider(): Promise<'openai' | 'local' | null>;
@@ -108,7 +105,6 @@ export default interface SettingService {
      */
     getTranscriptionSegmentationMode(): Promise<TranscriptionSegmentationMode>;
     testOpenAi(modelId: string): Promise<{ success: boolean, message: string }>;
-    testTencent(): Promise<{ success: boolean, message: string }>;
 }
 
 
@@ -119,7 +115,6 @@ export default interface SettingService {
 export class SettingServiceImpl implements SettingService {
     @inject(TYPES.RendererEvents) private rendererEvents!: RendererEvents;
     @inject(TYPES.AiProviderService) private aiProviderService!: AiProviderService;
-    @inject(TYPES.TencentClientProvider) private tencentProvider!: ClientProviderService<TencentTranslateClient>;
     @inject(TYPES.SettingsStore) private settingsStore!: SettingsStore;
     @inject(TYPES.StorageDirectoryProvider) private storageDirectoryProvider!: StorageDirectoryProvider;
     @inject(TYPES.LocalAiService) private localAi!: LocalAiService;
@@ -402,10 +397,6 @@ export class SettingServiceImpl implements SettingService {
                 ),
                 models: availableModels,
             },
-            tencent: {
-                secretId: this.getValue('apiKeys.tencent.secretId'),
-                secretKey: this.getValue('apiKeys.tencent.secretKey'),
-            },
         };
     }
 
@@ -443,11 +434,6 @@ export class SettingServiceImpl implements SettingService {
         await this.setValue('apiKeys.openAi.endpoint', settings.openai.endpoint);
         await this.setValue('apiKeys.openAi.apiFormat', apiFormat);
         await this.setValue('models.openai.available', dedupedModels.join('\n'));
-
-        await this.setValue('apiKeys.tencent.secretId', settings.tencent.secretId);
-        await this.setValue('apiKeys.tencent.secretKey', settings.tencent.secretKey);
-
-
     }
 
     /**
@@ -803,16 +789,14 @@ export class SettingServiceImpl implements SettingService {
         return openaiEnabled ? 'openai' : null;
     }
 
-    public async getCurrentTranslationProvider(): Promise<'openai' | 'local' | 'local-mt' | 'tencent' | null> {
+    /** 读取已校验的字幕翻译引擎，关闭时返回空值。 */
+    public async getCurrentTranslationProvider(): Promise<TranslationProvider | null> {
         const engine = this.requireEnumValue(
             this.getValue('providers.subtitleTranslation'),
             SUBTITLE_TRANSLATION_ENGINES,
             'providers.subtitleTranslation',
         );
-        if (engine === 'local' || engine === 'openai' || engine === 'tencent' || engine === 'local-mt') {
-            return engine;
-        }
-        return null;
+        return engine === 'none' ? null : engine;
     }
 
     public async getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'> {
@@ -892,29 +876,6 @@ export class SettingServiceImpl implements SettingService {
             const message = error instanceof Error ? error.message : String(error);
             this.logger.error('openai test failed', { model: modelId, error: message });
             return { success: false, message: `测试失败: ${message}` };
-        }
-    }
-
-    public async testTencent(): Promise<{ success: boolean, message: string }> {
-        try {
-            this.logger.info('testing tencent connection');
-            const client = this.tencentProvider.getClient();
-            if (!client) {
-                this.logger.warn('tencent client not configured');
-                return { success: false, message: '腾讯云配置不完整' };
-            }
-
-            const result = await client.batchTrans(['Hello']);
-            if (result && !result.isEmpty()) {
-                this.logger.info('tencent test successful');
-                return { success: true, message: '腾讯云配置测试成功' };
-            }
-            this.logger.warn('tencent returned empty response');
-            return { success: false, message: '腾讯云返回了空响应' };
-        } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : String(error);
-            this.logger.error('tencent test failed', { error: message });
-            return { success: false, message: `腾讯云测试失败: ${message}` };
         }
     }
 

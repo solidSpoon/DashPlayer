@@ -213,10 +213,6 @@ interface AiTransDef {
     'ai-trans/clear-subtitle-translation-cache': { params: void, return: { deleted: number } };
     /** 清除当前词典配置的查询缓存。 */
     'ai-trans/clear-dictionary-cache': { params: void, return: { deleted: number } };
-    // 测试腾讯翻译API
-    'ai-trans/test-tencent': { params: void, return: void };
-    // 测试新的翻译流程
-    'ai-trans/test-new-flow': { params: void, return: void };
 }
 
 interface WatchHistoryDef {
@@ -288,7 +284,6 @@ interface SettingsDef {
     'settings/service-credentials/detail': { params: void, return: ServiceCredentialSettingDetailVO };
     'settings/service-credentials/save': { params: ServiceCredentialSettingSaveVO, return: void };
     'settings/service-credentials/test-openai': { params: { model: string }, return: { success: boolean, message: string } };
-    'settings/service-credentials/test-tencent': { params: void, return: { success: boolean, message: string } };
     'settings/engine-selection/detail': { params: void, return: EngineSelectionSettingVO };
     'settings/resource-fallback/detail': { params: void, return: ResourceFallbackSnapshot };
     'settings/resource-status/detail': { params: void, return: ResourceStatusSnapshot };

@@ -1,5 +1,5 @@
 import type {
-    SubtitleBatchTranslationInput,
+    ModelSubtitleBatchTranslationInput,
     SubtitleTranslationResultItem,
 } from '@/backend/services/gateways/translate/SubtitleBatchTranslationInput';
 
@@ -12,10 +12,10 @@ export default interface OpenAiSubtitleBatchTranslator {
     /**
      * 执行一次非流式结构化批量翻译。
      *
-     * @param input 当前组、组前后句、模式、风格与取消信号。
+     * @param input 本批选定的模型、字幕、上下文、风格和取消信号。
      * @returns 模型返回的结构化字幕条目。
      */
     translate(
-        input: SubtitleBatchTranslationInput
+        input: ModelSubtitleBatchTranslationInput
     ): Promise<SubtitleTranslationResultItem[]>;
 }

@@ -10,9 +10,7 @@ import type {
     RuntimeSettingKey,
     RuntimeSettingsSnapshot,
 } from '@/common/contracts/runtime-settings';
-
-/** 字幕翻译引擎的合法取值，需与后端 `providers.subtitleTranslation` 枚举保持一致。 */
-const SUBTITLE_ENGINE_VALUES = ['openai', 'local', 'local-mt', 'tencent', 'none'] as const;
+import { SUBTITLE_TRANSLATION_ENGINES as SUBTITLE_ENGINE_VALUES } from '@/common/types/TranslationResult';
 type SubtitleEngine = (typeof SUBTITLE_ENGINE_VALUES)[number];
 
 /**

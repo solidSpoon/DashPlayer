@@ -425,7 +425,7 @@ const ServiceResourceSetting: React.FC = () => {
         modelField: 'openai.featureModels.subtitleTranslation' | 'openai.featureModels.dictionary',
     ) => {
         const { engine, model } = parseEngineValue(value);
-        setValue(engineKey, engine as 'openai' | 'local' | 'local-mt' | 'tencent' | 'none', { shouldDirty: true });
+        setValue(engineKey, engine as 'openai' | 'local' | 'local-mt' | 'none', { shouldDirty: true });
         setValue(modelField, model ?? '', { shouldDirty: true });
     };
 
@@ -495,14 +495,14 @@ const ServiceResourceSetting: React.FC = () => {
         });
     }, [hardware, t]);
 
-    /** 显示最近一次字幕翻译回退状态。 */
-    const cloudFallback = Boolean(fallbackState?.subtitleTranslation);
+    /** 仅在实际发生回退的资源上提示。 */
+    const fallbackFrom = fallbackState?.subtitleTranslation?.from;
 
     /**
      * 标明每种资源能支持的功能。
      *
      * @param items 该资源支持的功能，悬停可查看说明。
-     * @param showFallback 是否附带回退警告（仅云端卡片传 true）。
+     * @param showFallback 当前资源是否发生了字幕翻译回退。
      */
     const renderCapabilityIcons = (
         items: CapabilityIcon[],
@@ -531,7 +531,7 @@ const ServiceResourceSetting: React.FC = () => {
                         </Tooltip>
                     );
                 })}
-                {showFallback && cloudFallback && (
+                {showFallback && (
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <span className="inline-flex cursor-default items-center p-0.5">
@@ -601,7 +601,7 @@ const ServiceResourceSetting: React.FC = () => {
                             capabilities={renderCapabilityIcons([
                                 CAPABILITY_TRANSLATION,
                                 CAPABILITY_DICTIONARY,
-                            ])}
+                            ], subtitleEngine === 'local' && !!fallbackFrom && fallbackFrom === localAiStatus?.activeModelId)}
                             status={localAiStatus}
                             busy={localAiBusy}
                             testingModelId={testingModelId}
@@ -654,7 +654,7 @@ const ServiceResourceSetting: React.FC = () => {
                         CAPABILITY_TRANSLATION,
                         CAPABILITY_DICTIONARY,
                         CAPABILITY_SENTENCE,
-                    ], true)}
+                    ], subtitleEngine === 'openai' && fallbackFrom === 'openai')}
                 >
                     <OpenAiCredentialCard
                         form={credentialForm}

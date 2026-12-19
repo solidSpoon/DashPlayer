@@ -577,7 +577,7 @@
             "transcription": "Subtitle recognition",
             "tts": "Pronunciation",
             "configurableHint": "{{name}} — change it in “{{card}}” below",
-            "fallbackHint": "Cloud is unavailable right now; fell back to base resources"
+            "fallbackHint": "Some subtitles used local lightweight translation. New batches will still try the selected model first."
         }
     },
     "runtime": {

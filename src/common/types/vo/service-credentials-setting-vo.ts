@@ -18,12 +18,6 @@ export type ServiceCredentialSettingDetailVO = {
         /** OpenAI 可用模型标识列表。 */
         models: string[];
     };
-    tencent: {
-        /** 腾讯云 SecretId。 */
-        secretId: string;
-        /** 腾讯云 SecretKey。 */
-        secretKey: string;
-    };
 };
 
 /**
@@ -39,11 +33,5 @@ export type ServiceCredentialSettingSaveVO = {
         apiFormat: AiApiFormat;
         /** OpenAI 可用模型标识列表。 */
         models: string[];
-    };
-    tencent: {
-        /** 腾讯云 SecretId。 */
-        secretId: string;
-        /** 腾讯云 SecretKey。 */
-        secretKey: string;
     };
 };

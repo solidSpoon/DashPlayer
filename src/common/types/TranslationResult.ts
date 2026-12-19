@@ -1,5 +1,8 @@
 /** 字幕结果来源，本地推理与云端分别缓存。 */
-export type TranslationProvider = 'tencent' | 'openai' | 'local' | 'local-mt';
+export const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local', 'local-mt', 'none'] as const;
+
+/** 实际可执行翻译的引擎。 */
+export type TranslationProvider = Exclude<typeof SUBTITLE_TRANSLATION_ENGINES[number], 'none'>;
 
 export type TranslationMode = 'zh' | 'simple_en' | 'custom';
 
@@ -15,8 +18,8 @@ export type RendererTranslationItem = {
     fileHash: string;
     /** 翻译文本。 */
     translation: string;
-    /** 结果来源 provider。 */
+    /** 发起本批请求时选中的引擎，用于过滤过期结果。临时回退不改变播放会话。 */
     provider: TranslationProvider;
-    /** OpenAI 场景下的模式；腾讯固定视为 `zh`。 */
+    /** 用户请求的翻译模式，供播放器过滤过期结果。 */
     mode?: TranslationMode;
 };
