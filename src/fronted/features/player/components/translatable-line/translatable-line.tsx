@@ -7,9 +7,12 @@ import type { Sentence } from '@/common/types/SentenceC';
 import hash from 'object-hash';
 import { useTransLineTheme } from './translatable-theme';
 
-interface TranslatableSubtitleLineCoreParam {
+/** 字幕正文的可见性、单词交互和排版配置。 */
+export interface TranslatableSubtitleLineCoreParam {
     sentence: Sentence;
     show: boolean;
+    /** 关闭时不挂载词典、发音和生词高亮组件。 */
+    wordLookup?: 'enter' | 'move' | 'disabled';
     hoverDark?: boolean;
     className?: string; // 新增：root class
     wordClassNames?: {
@@ -20,12 +23,13 @@ interface TranslatableSubtitleLineCoreParam {
 }
 
 /**
- * 按整句解析结果渲染字幕，保留原文间隔。
+ * 按解析结果渲染字幕，纯文本和可查词状态共用分词边界与间距。
  * @param props 字幕句子和显示交互配置。
  */
 const TranslatableLine = ({
     sentence,
     show,
+    wordLookup = 'enter',
     hoverDark,
     className,
     wordClassNames,
@@ -65,7 +69,7 @@ const TranslatableLine = ({
         <div
             className={cn(
                 theme.core.root,
-                'select-text',
+                wordLookup === 'disabled' ? 'select-none' : 'select-text',
                 FONT_SIZE['ms1-large'],
                 fontSize === 'fontSizeSmall' && FONT_SIZE['ms1-small'],
                 fontSize === 'fontSizeMedium' && FONT_SIZE['ms1-medium'],
@@ -76,10 +80,17 @@ const TranslatableLine = ({
         >
             {sentence.struct.map((part, index) => {
                 const partId = `${textHash}:${index}`;
-                if (part.kind === 'word') {
+                if (part.kind === 'word' && wordLookup !== 'disabled') {
                     return <Word key={partId} sentence={sentence} token={part}
                         pop={popELe === partId} requestPop={() => handleRequestPop(partId)} show={show}
-                        alwaysDark={hoverDark} classNames={wordClassNames} />;
+                        hoverOnMove={wordLookup === 'move'} alwaysDark={hoverDark} classNames={wordClassNames} />;
+                }
+                if (part.kind === 'word') {
+                    return (
+                        <span key={partId} className={cn(wordClassNames?.word, !show && 'text-transparent')}>
+                            {part.text}
+                        </span>
+                    );
                 }
                 return <span className={cn('whitespace-pre-wrap', !show && 'text-transparent')} key={partId}>{part.text}</span>;
             })}

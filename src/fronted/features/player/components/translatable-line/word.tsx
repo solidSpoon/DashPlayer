@@ -62,6 +62,8 @@ export interface WordParam {
     pop: boolean;
     requestPop: () => void;
     show: boolean;
+    /** 滚动字幕仅在指针主动移动时查词，避免文字经过静止指针时暂停。 */
+    hoverOnMove?: boolean;
     alwaysDark?: boolean;
     classNames?: {
         word?: string;    // 单词文本容器（非弹层）
@@ -171,7 +173,7 @@ const isPointInConvexPolygon = (point: Point2D, hull: readonly Point2D[]): boole
  * 展示与朗读使用原文，查词、高亮和收藏共用句中原形。
  * @param props 字幕词原文、原形及交互状态。
  */
-const Word = ({sentence, token, pop, requestPop, show, alwaysDark, classNames}: WordParam) => {
+const Word = ({sentence, token, pop, requestPop, show, hoverOnMove, alwaysDark, classNames}: WordParam) => {
     const word = token.text;
     const pause = usePlayer((s) => s.pause);
     const vocabularyStore = useVocabulary();
@@ -250,10 +252,17 @@ const Word = ({sentence, token, pop, requestPop, show, alwaysDark, classNames}: 
         return selection.containsNode(target, true);
     };
 
-    /** 进入单词即打开预览，计费等待从弹窗挂载开始。 */
+    /** 打开单词预览，计费等待从弹窗挂载开始。 */
     const openCard = () => {
         setHovered(true);
         requestPop();
+    };
+
+    /** 同一单词内继续移动时不重复暂停；切到另一词时更新预览。 */
+    const handleWordHover = () => {
+        if (hoverOnMove && hovered && pop) return;
+        openCard();
+        pause();
     };
 
     useEffect(() => {
@@ -329,10 +338,8 @@ const Word = ({sentence, token, pop, requestPop, show, alwaysDark, classNames}: 
                 role="button"
                 tabIndex={0}
                 onFocus={openCard}
-                onMouseEnter={() => {
-                    openCard();
-                    pause();
-                }}
+                onMouseEnter={hoverOnMove ? undefined : handleWordHover}
+                onMouseMove={hoverOnMove ? handleWordHover : undefined}
                 onKeyDown={(e) => {
                     if (e.key === 'Escape') setHovered(false);
                     if (e.key === 'Enter') {

@@ -5,20 +5,26 @@ import { FONT_SIZE } from '@/fronted/styles/style';
 import type { Sentence } from '@/common/types/SentenceC';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 import useSetting from '@/fronted/features/settings/settingsStore';
-import TranslatableLine from '@/fronted/features/player/components/translatable-line/translatable-line';
+import TranslatableLine, { type TranslatableSubtitleLineCoreParam } from '@/fronted/features/player/components/translatable-line/translatable-line';
 
 
+/** 可查词的字幕行，外层与正文分别接收布局样式。 */
 interface TranslatableLineWrapperProps {
   sentence: Sentence;
-  adjusted: boolean;
-  clearAdjust: () => void;
+  /** 关闭后只显示文本，鼠标和键盘操作交给整句。 */
+  wordLookup?: TranslatableSubtitleLineCoreParam['wordLookup'];
+  /** 统一可查词与纯文本两种状态下的单词间距。 */
+  wordClassName?: string;
   className?: string;     // 可选：容器附加 class
   coreClassName?: string; // 可选：如需给 Core 容器加类，可结合 atoms 改动一起使用
   variant?: 'default' | 'plain';
 }
 
+/** 根据英文轨道开关和悬停状态展示正文，时间调整统一由当前句操作栏负责。 */
 const TranslatableLineWrapper: React.FC<TranslatableLineWrapperProps> = ({
   sentence,
+  wordLookup,
+  wordClassName,
   className,
   coreClassName,
   variant = 'default'
@@ -71,6 +77,8 @@ const TranslatableLineWrapper: React.FC<TranslatableLineWrapperProps> = ({
         <TranslatableLine
           sentence={sentence}
           show={show || hovered}
+          wordLookup={wordLookup}
+          wordClassNames={{ word: wordClassName }}
           className={coreClassName}
         />
       </div>

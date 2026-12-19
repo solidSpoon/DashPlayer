@@ -1,130 +1,96 @@
-import React from 'react';
+import SentenceActions from '../srt-layout/SentenceActions';
 import VolumeSlider from '../VolumeSlider';
 import { usePlayer } from '@/fronted/features/player/playerStore';
-import {cn} from "@/fronted/lib/utils";
 import SpeedSlider from '../SpeedSlider';
 import AudioEnhanceControl from '../AudioEnhanceControl';
-import { CONTROL_POPOVER_OFFSET_STACKED_BAR } from '@/fronted/features/player/components/ControlPopover';
+import { CONTROL_POPOVER_OFFSET_STACKED_BAR as offset } from '../ControlPopover';
 import { Slider } from '@/fronted/components/ui/slider';
-import {Pause, Play} from "lucide-react";
-import {Button} from "@/fronted/components/ui/button";
-import TimeUtil from "@/common/utils/TimeUtil";
-import { usePlaybackProgress } from '@/fronted/features/player/components/usePlaybackProgress';
+import TimeUtil from '@/common/utils/TimeUtil';
+import { usePlaybackProgress } from '../usePlaybackProgress';
+import { PlaybackModeControls, PlaybackNavControls } from '../PlaybackGlobalControls';
+import { cn } from '@/fronted/lib/utils';
+import { playbackProgress, podcastBarSurface } from '../playbackBarStyles';
 
+/** 拖动期间按秒预览字幕，松开或取消时清除预览。 */
 export interface PodcastControlBarProps {
-    className?: string;
-
+    onPreview: (time: number | null) => void;
 }
 
-const PodcastControlBar = ({
-                                 className
-                             }: PodcastControlBarProps) => {
+/** 独立订阅高频进度，拖动只改变预览，提交时才跳转并退出单句训练。 */
+function PodcastProgress({ onPreview }: PodcastControlBarProps) {
     const duration = usePlayer((s) => s.duration);
+    const { displayValue, sliderProps } = usePlaybackProgress({
+        onScrubChange: onPreview,
+        onCommit: (time) => {
+            const player = usePlayer.getState();
+            player.seekTo({ time });
+            player.setAutoPause(false);
+            player.setSingleRepeat(false);
+            onPreview(null);
+        },
+    });
+
+    return (
+        <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-zinc-500 dark:text-zinc-400"
+            onPointerUp={() => onPreview(null)}
+            onPointerCancel={() => onPreview(null)}
+            onLostPointerCapture={() => onPreview(null)}
+        >
+            <span>{TimeUtil.secondToTimeStrCompact(displayValue)}</span>
+            <Slider
+                {...playbackProgress}
+                trackClassName="h-[3px] bg-zinc-200 dark:bg-white/20 group-hover:h-[5px] motion-reduce:transition-none"
+                max={Math.max(duration, 0.1)}
+                min={0}
+                step={0.1}
+                disabled={duration <= 0}
+                value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
+                {...sliderProps}
+            />
+            <span>{TimeUtil.secondToTimeStrCompact(duration)}</span>
+        </div>
+    );
+}
+
+/** 播客控制台按舞台实际宽度分栏，空间不足时将导航独立放在上排。 */
+export default function PodcastControlBar({ onPreview }: PodcastControlBarProps) {
     const volume = usePlayer((s) => s.volume);
     const setVolume = usePlayer((s) => s.setVolume);
     const playbackRate = usePlayer((s) => s.playbackRate);
     const setPlaybackRate = usePlayer((s) => s.setPlaybackRate);
     const muted = usePlayer((s) => s.muted);
     const setMuted = usePlayer((s) => s.setMuted);
-    const onPlay = usePlayer((s) => s.play);
-    const onPause = usePlayer((s) => s.pause);
-    const playing = usePlayer((s) => s.playing);
-    const seekTo = usePlayer((s) => s.seekTo);
-    const setAutoPause = usePlayer((s) => s.setAutoPause);
-    const setSingleRepeat = usePlayer((s) => s.setSingleRepeat);
-    const { displayValue, sliderProps } = usePlaybackProgress({
-        onCommit: (next) => {
-            seekTo({ time: next });
-            setAutoPause(false);
-            setSingleRepeat(false);
-        },
-    });
-
 
     return (
-        <div className={cn('w-full pointer-events-auto transition-colors duration-300 pb-5 pt-2 px-8', className)}>
-            <div className="w-full flex flex-col gap-3">
-                {/* 细致平滑的进度条 */}
-                <div className="w-full flex items-center">
-                    <Slider
-                        className="cursor-pointer py-1"
-                        trackClassName="bg-zinc-200/70 dark:bg-zinc-800/80"
-                        rangeClassName="bg-zinc-400 dark:bg-zinc-500"
-                        thumbClassName="border-zinc-400 dark:border-zinc-500 bg-white dark:bg-zinc-900 shadow-sm"
-                        max={Math.max(duration, 0.1)}
-                        min={0}
-                        step={0.1}
-                        disabled={duration <= 0}
-                        value={[Math.min(Math.max(0, displayValue), Math.max(duration, 0.1))]}
-                        {...sliderProps}
-                    />
-                </div>
-
-                {/* 底部控制项与时间展示 */}
-                <div className="w-full flex justify-between items-center text-zinc-500 dark:text-zinc-400">
-                    <div className="flex gap-3.5 items-center">
-                        <Button
-                            onClick={() => {
-                                if (playing) {
-                                    onPause?.();
-                                } else {
-                                    onPlay?.();
-                                }
-                            }}
-                            size={'icon'}
-                            variant={'ghost'}
-                            className="w-9 h-9 rounded-full text-zinc-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                        >
-                            {playing ? (
-                                <Pause className="w-4 h-4" />
-                            ) : (
-                                <Play className="w-4 h-4 ml-0.5" />
-                            )}
-                        </Button>
-                        <div className="flex items-center font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                            <span className="text-zinc-800 dark:text-zinc-200 font-medium">{TimeUtil.secondToTimeStr(displayValue)}</span>
-                            <span className="mx-1.5 opacity-40">/</span>
-                            <span>{TimeUtil.secondToTimeStr(duration)}</span>
-                        </div>
+        <div className="w-full max-w-[960px] mx-auto px-3 pb-5 @min-[560px]/stage:px-6">
+            <SentenceActions surface="podcast" className="ml-auto mb-2" />
+            <div className={cn(podcastBarSurface, '@container/bar rounded-[22px] px-4 pt-2 pb-3')}>
+                <PodcastProgress onPreview={onPreview} />
+                <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-y-1 @max-[260px]/bar:flex @max-[260px]/bar:flex-wrap @max-[260px]/bar:justify-center @max-[560px]/bar:grid-cols-[auto_1fr]">
+                    <div className="justify-self-start">
+                        <PlaybackModeControls podcast popoverOffset={offset} />
                     </div>
-
-                    <div className="flex justify-center items-center gap-4 text-zinc-600 dark:text-zinc-400">
-                        <SpeedSlider
-                            speed={playbackRate}
-                            popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
-                            onSpeedChange={setPlaybackRate}
-                        />
+                    <div className="justify-self-center @max-[260px]/bar:w-full @max-[260px]/bar:flex @max-[260px]/bar:justify-center @max-[260px]/bar:order-first @max-[560px]/bar:col-span-2 @max-[560px]/bar:row-start-1">
+                        <PlaybackNavControls podcast />
+                    </div>
+                    <div className="flex items-center justify-self-end gap-0.5 @min-[640px]/bar:gap-2">
+                        <SpeedSlider speed={playbackRate} popoverOffset={offset} onSpeedChange={setPlaybackRate} />
                         <VolumeSlider
+                            compactInBar
+                            railClassName="flex w-12 @max-[300px]/bar:w-8 @min-[680px]/bar:w-20"
+                            triggerClassName="px-1"
                             muted={muted}
                             onMutedChange={setMuted}
                             volume={volume}
                             onVolumeChange={setVolume}
-                            sliderTrackClassName="bg-zinc-200/70 dark:bg-zinc-800/80"
-                            sliderRangeClassName="bg-zinc-400 dark:bg-zinc-500"
-                            sliderThumbClassName="border-zinc-400 dark:border-zinc-500 bg-white dark:bg-zinc-900 shadow-sm"
+                            sliderTrackClassName="bg-zinc-200 dark:bg-zinc-600"
+                            sliderRangeClassName="bg-zinc-500 dark:bg-zinc-300"
+                            sliderThumbClassName="border-zinc-400 bg-white"
                         />
-                        <AudioEnhanceControl
-                            popoverOffset={CONTROL_POPOVER_OFFSET_STACKED_BAR}
-                            tone="adaptive"
-                        />
+                        <AudioEnhanceControl popoverOffset={offset} tone="adaptive" />
                     </div>
                 </div>
             </div>
         </div>
     );
-};
-PodcastControlBar.defaultProps = {
-    className: '',
-    onTimeChange: () => {
-        //
-    },
-    onPause: () => {
-        //
-    },
-    onPlay: () => {
-        //
-    },
-    playing: false
-};
-
-export default PodcastControlBar;
+}

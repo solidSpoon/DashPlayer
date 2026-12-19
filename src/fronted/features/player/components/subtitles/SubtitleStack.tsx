@@ -1,6 +1,5 @@
-import React, { type ReactElement, useMemo } from 'react';
+import type { ReactElement } from 'react';
 
-import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import FullscreenTranslatableLine from './FullscreenTranslatableLine';
 import SubtitleLine from './SubtitleLine';
@@ -8,11 +7,9 @@ import StrUtil from '@/common/utils/str-util';
 import useTranslation from '@/fronted/features/player/translationStore';
 import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
 
+/** 按轨道显隐组合全屏字幕，当前句操作由控制条承载。 */
 const SubtitleStack = () => {
     const sentence = usePlayerState((state) => state.currentSentence);
-    const srtTender = usePlayerState((state) => state.srtTender);
-    const adjusted = useMemo(() => (sentence && srtTender ? (srtTender.adjusted(sentence) ?? false) : false), [sentence, srtTender]);
-
     const translationKey = sentence?.translationKey || '';
     const newTranslation = useTranslation((state) => state.translations.get(translationKey)) || '';
 
@@ -30,10 +27,6 @@ const SubtitleStack = () => {
         if (StrUtil.isNotBlank(sentence.text)) {
             lines.push(
                 <FullscreenTranslatableLine
-                    adjusted={adjusted}
-                    clearAdjust={() => {
-                        void playerActions.clearAdjust();
-                    }}
                     key={`first-${sentence.key}`}
                     sentence={sentence}
                 />

@@ -1,160 +1,189 @@
-import React, { useRef, useLayoutEffect } from 'react';
-import { motion, useSpring } from 'framer-motion';
-import { cn } from '@/fronted/lib/utils';
-import { usePlayer } from '@/fronted/features/player/playerStore';
-import { playerActions } from '@/fronted/features/player/components/PlayerActions';
-import { usePlayerUi } from '@/fronted/features/player/playerUiStore';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Sentence } from '@/common/types/SentenceC';
-import TranslatableLinePodcast from './TranslatableLinePodcast';
+import { useReducedMotion } from 'framer-motion';
+import { cn } from '@/fronted/lib/utils';
+import { usePlayer } from '../../playerStore';
+import { playerActions } from '../PlayerActions';
+import { usePlayerUi } from '../../playerUiStore';
+import TranslatableLineWrapper from './TranslatableLineWrapper';
 import PodcastControlBar from './PodcastControlBar';
 import StrUtil from '@/common/utils/str-util';
-import FuncUtil from '@/common/utils/func-util';
-import useTranslation from '@/fronted/features/player/translationStore';
+import useTranslation from '../../translationStore';
 
-const PodcastViewer = ({ className }: { className?: string }) => {
-    const current: Sentence | null = usePlayer((s) => s.currentSentence);
+const radius = 8;
+// 位移与可见高度共用单调曲线，避免长句切换时越过相邻字幕。
+const spring = 'linear(0, .13, .38, .62, .79, .9, .965, .995, .998, .999, 1)';
+
+/** 记录上次定位，区分连续播放、主动切句和拖动预览。 */
+interface FocusPosition {
+    index: number;
+    file: string | undefined;
+    seek: ReturnType<typeof usePlayer.getState>['seekTime'];
+    preview: boolean;
+}
+
+/** 以原文中心为锚点排布可见句子。译文增高只向下推后续句，整句超高时允许内部滚动。 */
+function usePodcastMotion({ index, file, seek, preview }: FocusPosition, sentences: Sentence[]) {
+    const stage = useRef<HTMLDivElement>(null);
+    const previous = useRef<FocusPosition | null>(null);
+    const reduced = useReducedMotion();
+
+    useLayoutEffect(() => {
+        const viewport = stage.current;
+        const last = previous.current;
+        previous.current = { index, file, seek, preview };
+        if (!viewport || index < 0) return;
+
+        const rows = Array.from(viewport.children) as HTMLElement[];
+        const focus = Math.min(index, radius);
+        const active = rows[focus];
+        const originals = rows.map((row) => row.firstElementChild as HTMLElement);
+        const translation = active.children[1] as HTMLElement;
+        const english = originals[focus];
+        const distance = last && last.index >= 0 && last.file === file ? Math.abs(index - last.index) : 0;
+        const animate = !reduced && !preview && !last?.preview;
+        const step = animate && distance === 1 && last && last.index < sentences.length;
+        const direction = last && index < last.index ? -1 : 1;
+        const manual = last?.seek !== seek;
+        const duration = manual ? 250 : 440;
+
+        /** 只在切句时错峰。译文迟到或窗口变化时同步调整所有行，避免二次错峰。 */
+        const position = (switching: boolean) => {
+            const height = viewport.clientHeight;
+            const heights = originals.map((line, i) => Math.min(
+                height, line.offsetHeight + (i === focus ? translation.offsetHeight : 0)
+            ));
+            const gap = Math.min(32, height * 0.05);
+            // 长句移动距离大，缩短错峰间隔，避免句间空隙被过度拉开。
+            let stagger = 0;
+            if (switching && step && height > 0) {
+                const stride = (heights[focus] + heights[focus - direction]) / 2 + gap;
+                stagger = Math.round(duration * Math.min(0.085, 0.48 * gap / stride));
+            }
+            const anchor = height * 0.46 - english.offsetHeight / 2;
+            viewport.style.maskImage = heights[focus] > height * 0.7
+                ? 'none'
+                : 'linear-gradient(transparent, black 14%, black 86%, transparent)';
+            const top = Math.max(0, Math.min(anchor, height - heights[focus] - gap));
+            let y = top - heights.slice(0, focus).reduce((sum, h) => sum + h + gap, 0);
+            rows.forEach((row, i) => {
+                row.inert = y + heights[i] <= 0 || y >= height;
+                // 新挂载的行还没有起点，首次定位若启用过渡，会从舞台顶部穿过画面。
+                const hasPosition = row.style.translate !== '';
+                // 沿滚动方向让前方的句子先腾出空间，回切时反转顺序。行高与位移必须同步。
+                const phase = Math.max(0, Math.min(4, 1 + (i - focus) * direction));
+                const timing = `${duration}ms ${spring} ${phase * stagger}ms`;
+                row.style.transition = step && hasPosition
+                    ? `translate ${timing}, height ${timing}`
+                    : 'none';
+                row.style.height = `${heights[i]}px`;
+                row.style.translate = `0 ${Math.round(y)}px`;
+                y += heights[i] + gap;
+            });
+        };
+
+        position(true);
+        const fade = animate && distance > 1
+            ? viewport.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: 'ease-out' })
+            : null;
+        const observer = new ResizeObserver(() => position(false));
+        observer.observe(viewport);
+        observer.observe(translation);
+        originals.forEach((line) => observer.observe(line));
+        return () => {
+            observer.disconnect();
+            fade?.cancel();
+        };
+    }, [index, file, seek, preview, reduced, sentences]);
+
+    return stage;
+}
+
+/** 播客舞台只对正在播放的焦点句开放查词，前后句保留整句跳转，拖动预览不触发查词。 */
+export default function PodcastViewer({ className }: { className?: string }) {
+    const playing = usePlayer((s) => s.playing);
+    const current = usePlayer((s) => s.currentSentence);
     const sentences = usePlayer((s) => s.sentences);
-
-    const translationKey = current?.translationKey || '';
-    const newTranslation = useTranslation((state) => state.translations.get(translationKey)) || '';
-
+    const seek = usePlayer((s) => s.seekTime);
+    const tender = usePlayer((s) => s.srtTender);
     const showCn = usePlayerUi((s) => s.showCn);
     const showSourceZh = usePlayerUi((s) => s.showSourceZh);
-    const srtTender = usePlayer((s) => s.srtTender);
-    const clearAdjust = () => { void playerActions.clearAdjust(); };
+    const [previewSentence, setPreviewSentence] = useState<Sentence | null>(null);
+    const preview = previewSentence !== null;
+    const target = previewSentence ?? current;
 
-    const viewerContainerRef = useRef<HTMLDivElement>(null);
-    const activeItemRef = useRef<HTMLDivElement>(null);
-
-    // 针对 120Hz / 高刷屏精心调校的工业级物理弹簧（极致跟手、无多余振荡）
-    const springY = useSpring(0, {
-        stiffness: 340,
-        damping: 32,
-        mass: 0.6,
-        restDelta: 0.2
-    });
-
-    const currentIndex = current
-        ? sentences.findIndex((x) => x.index === current.index && x.fileHash === current.fileHash)
-        : -1;
-
-    // 是否有聚焦句：单独取一个布尔值，让下面的 effect 不必把整个 current 对象挂进依赖
-    // （store 每次更新都可能换 current 的引用，挂进去会导致同一句被反复重新定位）。
-    const hasCurrent = current !== null;
-
-    // 零延迟测量：将当前焦点句（中英双语完整块）的几何中心精确锁定在有效可用视口的正中心
-    useLayoutEffect(() => {
-        if (!hasCurrent || !viewerContainerRef.current || !activeItemRef.current) return;
-        const container = viewerContainerRef.current;
-        const activeElem = activeItemRef.current;
-
-        // 扣除底部约 70px 控制栏，计算更沉稳舒适的可用视口重心（约 0.53）
-        const availableHeight = container.clientHeight - 70;
-        const viewportCenter = availableHeight * 0.53;
-
-        const targetY = -(activeElem.offsetTop + activeElem.offsetHeight / 2 - viewportCenter);
-        springY.set(targetY);
-        // springY 是 framer-motion 的 MotionValue，实例稳定，挂进依赖不会造成额外执行
-    }, [current?.key, hasCurrent, newTranslation, showCn, showSourceZh, springY]);
-
-    if (!current || !srtTender) {
-        return (
-            <div
-                className={cn(
-                    'relative flex h-full w-full items-center justify-center overflow-hidden',
-                    'bg-[#f8f9fa] dark:bg-[#121316] transition-colors duration-300',
-                    className
-                )}
-            />
-        );
-    }
+    /** 仅在拖动事件中查询时间轴，同一句内拖动无需反复渲染舞台。 */
+    const previewAt = (time: number | null) => {
+        setPreviewSentence(time !== null && tender ? tender.getByTime(time) : null);
+    };
+    const translation = useTranslation((s) => target && s.translations.get(target.translationKey));
+    const index = target && tender ? sentences.findIndex((s) => s.key === target.key) : -1;
+    const stage = usePodcastMotion({ index, file: target?.fileHash, seek, preview }, sentences);
+    const start = Math.max(0, index - radius);
+    const visible = index < 0 ? [] : sentences.slice(start, index + radius + 1);
 
     return (
-        <div
-            ref={viewerContainerRef}
-            className={cn(
-                'relative h-full w-full overflow-hidden select-none',
-                'bg-[#f8f9fa] dark:bg-[#121316] transition-colors duration-300',
-                className
-            )}
-        >
-            {/* 上下方渐变柔化遮罩 */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-[#f8f9fa] via-[#f8f9fa]/85 to-transparent dark:from-[#121316] dark:via-[#121316]/85 z-20" />
-            <div className="pointer-events-none absolute inset-x-0 bottom-16 h-36 bg-gradient-to-t from-[#f8f9fa] via-[#f8f9fa]/85 to-transparent dark:from-[#121316] dark:via-[#121316]/85 z-20" />
-
-            {/* 纯净流动的沉浸式字幕流（GPU 硬件合成层 + 0 重排） */}
-            <motion.div
-                style={{ y: springY }}
-                className="absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-6 px-6 md:px-8 pt-[44vh] pb-[60vh] will-change-transform pointer-events-none"
-            >
-                {sentences.map((sentence, idx) => {
-                    const isCurrent = sentence.key === current.key;
-                    const dist = Math.abs(idx - currentIndex);
-
-                    // 视口外超远距离的占位优化
-                    if (dist > 12) {
-                        return <div key={sentence.key} className="w-full h-10" />;
-                    }
-
-                    // 电影级景深计算（动态衰减透明度、微量缩放与轻度焦外模糊）
-                    const opacity = isCurrent ? 1 : dist === 1 ? 0.55 : dist === 2 ? 0.28 : 0.12;
-                    const scale = isCurrent ? 1 : dist === 1 ? 0.88 : dist === 2 ? 0.8 : 0.74;
-                    const blur = isCurrent ? 0 : dist === 1 ? 0.4 : dist === 2 ? 1.2 : 2.2;
-
+        <div className={cn(
+            '@container/stage flex h-full w-full flex-col overflow-hidden select-none bg-[#f8f9fa] dark:bg-[#121316]',
+            className
+        )}>
+            <div ref={stage} className="relative min-h-0 flex-1 overflow-hidden">
+                {visible.map((sentence, i) => {
+                    const distance = Math.abs(start + i - index);
+                    const active = distance === 0;
                     return (
                         <div
                             key={sentence.key}
-                            ref={isCurrent ? activeItemRef : undefined}
-                            onClick={() => {
-                                playerActions.gotoSentence(sentence);
-                            }}
-                            style={{
-                                transform: `scale(${scale})`,
-                                opacity,
-                                filter: blur > 0 ? `blur(${blur}px)` : 'none'
-                            }}
                             className={cn(
-                                'w-full max-w-3xl px-6 md:px-8 py-2 text-center pointer-events-auto cursor-pointer rounded-2xl origin-center',
-                                'transition-[transform,opacity,filter] duration-300 ease-out will-change-transform will-change-[filter]',
-                                isCurrent ? 'cursor-default' : 'hover:opacity-80'
+                                'absolute inset-x-0 top-0 mx-auto w-[94cqw] max-w-[1220px] text-center',
+                                active ? 'z-10 max-h-full overflow-y-auto scrollbar-none' : 'overflow-hidden'
                             )}
                         >
-                            {/* 统一使用原生大字号基准，温润护眼的柔白/柔灰配色 */}
-                            <TranslatableLinePodcast
+                            <div
+                                role={active ? undefined : 'button'}
+                                tabIndex={active ? undefined : 0}
+                                onKeyDown={(event) => {
+                                    if (!active && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+                                        event.preventDefault();
+                                        void playerActions.gotoSentence(sentence);
+                                    }
+                                }}
+                                onClick={() => { if (!active) void playerActions.gotoSentence(sentence); }}
                                 className={cn(
-                                    'text-3xl md:text-[2.2rem] leading-relaxed tracking-tight transition-colors duration-300',
-                                    isCurrent
-                                        ? 'font-bold text-zinc-800 dark:text-zinc-200'
-                                        : 'font-normal text-zinc-500 dark:text-zinc-400'
+                                    'motion-safe:transition-[scale,opacity,filter] duration-300 ease-out',
+                                    !active && 'cursor-pointer hover:opacity-55 hover:blur-none focus-visible:opacity-55',
+                                    distance === 1 && (playing ? 'scale-[.82] opacity-35' : 'scale-[.82] opacity-45'),
+                                    distance > 1 && (playing ? 'scale-[.76] opacity-15 blur-[1px]' : 'scale-[.76] opacity-25')
                                 )}
-                                adjusted={isCurrent ? (srtTender.adjusted(current) ?? false) : false}
-                                clearAdjust={isCurrent ? clearAdjust : FuncUtil.blank}
-                                sentence={sentence}
-                            />
-
-                            {/* 仅焦点句展示中文与源译文（柔和灰阶） */}
-                            {isCurrent && showCn && !StrUtil.isBlank(newTranslation) && (
-                                <div className="mt-4 text-xl md:text-2xl font-normal text-zinc-600 dark:text-zinc-400 leading-relaxed transition-all">
-                                    {newTranslation}
-                                </div>
-                            )}
-                            {isCurrent && showSourceZh && !StrUtil.isBlank(current?.textZH) && (
-                                <div className="mt-2 text-lg md:text-xl font-normal text-zinc-500 dark:text-zinc-500 leading-relaxed transition-all">
-                                    {current?.textZH}
+                            >
+                                <TranslatableLineWrapper
+                                    sentence={sentence}
+                                    variant="plain"
+                                    wordLookup={active && !preview ? 'move' : 'disabled'}
+                                    wordClassName="px-0.5"
+                                    className="w-full px-8 tracking-tight font-medium"
+                                    coreClassName="px-0 py-1 text-[clamp(min(1em,1.25rem),3.6cqw,calc(1em+2px))] leading-[1.45] text-balance [overflow-wrap:anywhere]"
+                                />
+                            </div>
+                            {active && (
+                                <div className="flow-root mx-auto w-[90%] max-w-[960px] text-balance leading-relaxed">
+                                    {showCn && translation && !StrUtil.isBlank(translation) && (
+                                        <div className="mt-3 motion-safe:animate-in motion-safe:fade-in duration-300 text-[clamp(1rem,3cqw,1.4rem)] text-zinc-600 dark:text-zinc-400">
+                                            {translation}
+                                        </div>
+                                    )}
+                                    {showSourceZh && !StrUtil.isBlank(sentence.textZH) && (
+                                        <div className="mt-2 motion-safe:animate-in motion-safe:fade-in duration-300 text-[clamp(.94rem,2.6cqw,1.2rem)] text-zinc-500">
+                                            {sentence.textZH}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
                     );
                 })}
-            </motion.div>
-
-            <PodcastControlBar className="absolute left-0 bottom-0 z-30" />
+            </div>
+            <PodcastControlBar onPreview={previewAt} />
         </div>
     );
-};
-
-export default PodcastViewer;
-
-PodcastViewer.defaultProps = {
-    className: ''
-};
+}
