@@ -12,15 +12,15 @@ export type FontSizeType =
 export const FONT_SIZE: {
     [key in FontSizeType]: string;
 } = {
-    'ms1-small': 'text-xl',
-    'ms1-medium': 'text-2xl',
-    'ms1-large': 'text-3xl',
-    'ms2-small': 'text-lg',
-    'ms2-medium': 'text-xl',
-    'ms2-large': 'text-2xl',
-    'ms3-small': 'text-base',
-    'ms3-medium': 'text-lg',
-    'ms3-large': 'text-xl',
+    'ms1-small': 'font-reading text-xl',
+    'ms1-medium': 'font-reading text-2xl',
+    'ms1-large': 'font-reading text-3xl',
+    'ms2-small': 'font-reading text-lg',
+    'ms2-medium': 'font-reading text-xl',
+    'ms2-large': 'font-reading text-2xl',
+    'ms3-small': 'font-reading text-base',
+    'ms3-medium': 'font-reading text-lg',
+    'ms3-large': 'font-reading text-xl',
 };
 export type ColorType =
     | 'bg-background'

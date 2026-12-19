@@ -276,7 +276,7 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 {/* 文本内容区：水平居中对齐 */}
                 <motion.div
                     className={cn(
-                        'relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center text-center transition-opacity duration-300',
+                        'font-reading relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center text-center transition-opacity duration-300',
                         hover || show ? 'opacity-100' : 'opacity-0'
                     )}
                     initial={{ opacity: 0 }}
