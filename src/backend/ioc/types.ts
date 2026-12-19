@@ -71,7 +71,6 @@ const TYPES = {
     ModelRoutingService: Symbol('ModelRoutingService'),
     SettingsStore: Symbol('SettingsStore'),
     BuiltinDictionaryStore: Symbol('BuiltinDictionaryStore'),
-    BuiltinDictionaryPath: Symbol('BuiltinDictionaryPath'),
     PiRuntimeService: Symbol('PiRuntimeService'),
     PiDownloadService: Symbol('PiDownloadService'),
     PiLearningService: Symbol('PiLearningService'),

@@ -158,7 +158,6 @@ import db from '@/backend/infrastructure/db';
 import type { Db } from '@/backend/infrastructure/db/createDb';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
 import { BuiltinDictionaryStoreImpl } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 
 
 const container = new Container();
@@ -175,10 +174,8 @@ container.bind<OpenAiSubtitleBatchTranslator>(TYPES.OpenAiSubtitleBatchTranslato
 container.bind<LocalSubtitleBatchTranslator>(TYPES.LocalSubtitleBatchTranslator)
     .to(LocalSubtitleBatchTranslatorImpl)
     .inSingletonScope();
-// 预置词典：随应用打包的只读 SQLite，不依赖任何密钥配置。
+// 预置词典：启动时按资源版本同步到本机数据库，不依赖任何密钥配置。
 container.bind<BuiltinDictionaryStore>(TYPES.BuiltinDictionaryStore).to(BuiltinDictionaryStoreImpl).inSingletonScope();
-container.bind<string>(TYPES.BuiltinDictionaryPath)
-    .toConstantValue(getRuntimeResourcePath('resources', 'dictionary.sqlite'));
 container.bind<LocalMtSubtitleBatchTranslator>(TYPES.LocalMtSubtitleBatchTranslator)
     .to(LocalMtSubtitleBatchTranslatorImpl)
     .inSingletonScope();

@@ -1,186 +1,131 @@
 import fs from 'node:fs';
-
-import Database from 'better-sqlite3';
+import path from 'node:path';
+import { and, eq, sql } from 'drizzle-orm';
+import type { Db } from '@/backend/infrastructure/db/createDb';
+import { systemConfigs } from '@/backend/infrastructure/db/tables/sysConf';
+import { type InsertWordTranslate, wordTranslates } from '@/backend/infrastructure/db/tables/wordTranslates';
 import { inject, injectable } from 'inversify';
-
+import { z } from 'zod';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
-import { lemmatizeWord } from '@/backend/utils/language/VocabularyMatcher';
-import { getMainLogger } from '@/backend/infrastructure/logger';
+import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
 import TYPES from '@/backend/ioc/types';
 import type { OpenAIDictionaryDefinition, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
-import {
-    type BuiltinDictionaryMeta,
-    BUILTIN_DICTIONARY_SCHEMA_VERSION,
-} from '@/backend/infrastructure/translate/builtinDictionarySchema';
 
-/**
- * entries 表查询行的原始形状（与 builtinDictionarySchema.ts 的建表语句对应）。
- */
-interface BuiltinDictionaryRow {
-    word: string;
-    phonetic: string;
-    translation: string;
-    collins: number;
-    oxford: number;
-    bnc: number;
-    frq: number;
-    tags: string;
-    exchange: string;
+const sampleSchema = z.object({
+    word: z.string().trim().min(1),
+    phonetic: z.string(),
+    definitions: z.array(z.object({ partOfSpeech: z.string(), meaning: z.string() })),
+    collins: z.number().optional(),
+    oxford: z.number().optional(),
+    bnc: z.number().optional(),
+    frq: z.number().optional(),
+    tags: z.string().optional(),
+});
+
+/** 转换样例词条的结构化义项，空释义不作为命中结果。 */
+export function parseBuiltinTranslation(items: z.infer<typeof sampleSchema>['definitions']): OpenAIDictionaryDefinition[] {
+    return items.flatMap(({ partOfSpeech, meaning }) =>
+        meaning.trim() ? [{ partOfSpeech, meaning: meaning.trim(), examples: [] }] : []);
 }
 
-/**
- * 将 ECDICT 的多行中文释义拆成单词卡释义列表。
- *
- * 行为说明：
- * - 每行形如 "n. 取消" / "vt. 删去"，识别行首小写词性前缀（如 n./vt./adj.）后拆分为词性与释义；
- * - 识别不到词性前缀的行（如 "[计] 作废"）词性留空，释义整行保留；
- * - 空行直接丢弃。
- *
- * @param translation 多行中文释义原文。
- * @returns 单词卡释义列表；输入为空时返回空数组。
- */
-export const parseBuiltinTranslation = (translation: string): OpenAIDictionaryDefinition[] => {
-    const definitions: OpenAIDictionaryDefinition[] = [];
-    for (const rawLine of translation.split(/\r?\n/u)) {
-        const line = rawLine.trim();
-        if (!line) continue;
+const versionKey = 'syssetup.dictionarySeedVersion';
 
-        const match = line.match(/^([a-z]{1,8}\.)\s*(.+)$/u);
-        if (match) {
-            definitions.push({ partOfSpeech: match[1], meaning: match[2].trim(), examples: [] });
-        } else {
-            definitions.push({ partOfSpeech: '', meaning: line, examples: [] });
+/** 按块解码并逐行读取，保留跨块的字符和未结束的行，兼容末行无换行符的文件。 */
+function* readDictionaryLines(file: string): Generator<string> {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const buffer = Buffer.alloc(64 * 1024);
+    const fd = fs.openSync(file, 'r');
+    try {
+        let pending = '';
+        for (;;) {
+            const size = fs.readSync(fd, buffer);
+            if (!size) break;
+            const lines = (pending + decoder.decode(buffer.subarray(0, size), { stream: true })).split(/\r?\n/u);
+            pending = lines.pop()!;
+            yield* lines;
         }
+        pending += decoder.decode();
+        if (pending) yield pending;
+    } finally {
+        fs.closeSync(fd);
     }
-    return definitions;
-};
+}
 
-/**
- * 预置词典只读存储实现。
- *
- * 行为说明：
- * - SQLite 连接在首次查询时懒加载（同步、微秒级），避免拖慢启动；
- * - 打开时校验 meta 表的 schema_version，缺失或不匹配立即抛错；
- *   预置数据随应用打包，缺失意味着打包问题，必须显式暴露而不是回退到在线查询；
- * - 依赖通过构造函数注入（dbPath 由 IOC 绑定为运行时资源路径）。
- */
+/** 仅从资源目录中的唯一词典文件名读取版本，同版不打开文件，换版时原子替换预制词条。 */
+export function syncBuiltinDictionary(db: Db, directory: string): void {
+    const files = fs.readdirSync(directory, { withFileTypes: true })
+        .filter(file => file.isFile() && /^dictionary\.v.*\.jsonl$/u.test(file.name));
+    if (!files.length) throw new Error('预制词典文件缺失');
+    if (files.length > 1) throw new Error('存在多个预制词典文件，请仅保留一个版本');
+    const file = files[0].name;
+    const version = /^dictionary\.v([1-9]\d*)\.jsonl$/u.exec(file)?.[1];
+    if (!version) throw new Error(`预制词典版本号无效：${file}`);
+    const current = db.select({ value: systemConfigs.value }).from(systemConfigs)
+        .where(eq(systemConfigs.key, versionKey)).get();
+    if (current?.value === version) return;
+
+    db.transaction(tx => {
+        tx.delete(wordTranslates).where(eq(wordTranslates.provider, 'builtin')).run();
+        const seen = new Set<string>();
+        const batch: InsertWordTranslate[] = [];
+        let lineNumber = 0;
+        for (const line of readDictionaryLines(path.join(directory, file))) {
+            lineNumber++;
+            try {
+                const { definitions: items, tags, ...entry } = sampleSchema.parse(JSON.parse(line));
+                const word = entry.word.toLowerCase();
+                const definitions = parseBuiltinTranslation(items);
+                if (!definitions.length) continue;
+                if (seen.has(word)) throw new Error(`预制词典重复词条：${word}`);
+                seen.add(word);
+                const translate = JSON.stringify({ ...entry, definitions, ...(tags ? { tags: tags.split(/\s+/u) } : {}) });
+                batch.push({ word, provider: 'builtin', translate });
+            } catch (error) {
+                throw new Error(`${file} 第 ${lineNumber} 行：${error instanceof Error ? error.message : String(error)}`);
+            }
+            if (batch.length === 200) {
+                tx.insert(wordTranslates).values(batch).run();
+                batch.length = 0;
+            }
+        }
+        if (batch.length) tx.insert(wordTranslates).values(batch).run();
+        tx.insert(systemConfigs).values({ key: versionKey, value: version }).onConflictDoUpdate({
+            target: systemConfigs.key,
+            set: { value: version, updated_at: sql`CURRENT_TIMESTAMP` },
+        }).run();
+    });
+}
+
+const storedEntry = sampleSchema.extend({
+    definitions: z.array(z.object({ partOfSpeech: z.string(), meaning: z.string().min(1), examples: z.tuple([]) })).min(1),
+    tags: z.array(z.string()).optional(),
+});
+
+/** 运行时只查询本机数据库中的预制词条。 */
 @injectable()
 export class BuiltinDictionaryStoreImpl implements BuiltinDictionaryStore {
-    private readonly logger = getMainLogger('BuiltinDictionaryStoreImpl');
-    private readonly dbPath: string;
-    private db: Database.Database | null = null;
-    private selectStmt: Database.Statement | null = null;
+    /** 注入用户数据库与独立查词使用的英文分析器。 */
+    constructor(
+        @inject(TYPES.Database) private readonly db: Db,
+        @inject(TYPES.EnglishTextAnalyzer) private readonly analyzer: EnglishTextAnalyzer,
+    ) {}
 
-    constructor(@inject(TYPES.BuiltinDictionaryPath) dbPath: string) {
-        this.dbPath = dbPath;
+    /** 只读取预制来源的记录，避免混用不同模型的缓存。 */
+    private find(word: string): OpenAIDictionaryResult | null {
+        const row = this.db.select({ translate: wordTranslates.translate }).from(wordTranslates)
+            .where(and(eq(wordTranslates.word, word), eq(wordTranslates.provider, 'builtin'))).get();
+        if (!row) return null;
+        if (!row.translate) throw new Error('预制词条为空');
+        return storedEntry.parse(JSON.parse(row.translate));
     }
 
-    public lookup(word: string): OpenAIDictionaryResult | null {
-        const normalized = (word ?? '').toLowerCase().trim();
-        if (!normalized) {
-            return null;
-        }
-
-        this.open();
-        const selectStmt = this.selectStmt!;
-        const row = this.select(selectStmt, normalized) ?? this.select(selectStmt, lemmatizeWord(normalized));
-        if (!row) {
-            return null;
-        }
-
-        const definitions = parseBuiltinTranslation(row.translation);
-        if (definitions.length === 0) {
-            // 无中文释义的词条对单词卡没有价值，视为未命中，走在线链路兜底
-            return null;
-        }
-
-        const result: OpenAIDictionaryResult = {
-            word: row.word,
-            phonetic: row.phonetic ?? '',
-            definitions,
-        };
-        if (row.collins > 0) result.collins = row.collins;
-        if (row.oxford > 0) result.oxford = row.oxford;
-        if (row.bnc > 0) result.bnc = row.bnc;
-        if (row.frq > 0) result.frq = row.frq;
-        const tags = (row.tags ?? '').split(/\s+/u).filter(Boolean);
-        if (tags.length > 0) result.tags = tags;
-        return result;
-    }
-
-    /**
-     * 懒加载数据库连接并校验数据版本。
-     *
-     * @returns 只读连接。
-     * @throws 数据文件缺失、meta 表缺失或 schema 版本不匹配时抛错。
-     */
-    private open(): Database.Database {
-        if (this.db) {
-            return this.db;
-        }
-
-        if (!fs.existsSync(this.dbPath)) {
-            throw new Error(`预置词典数据文件缺失: ${this.dbPath}`);
-        }
-
-        const db = new Database(this.dbPath, { readonly: true, fileMustExist: true });
-        const meta = this.readMeta(db);
-        if (meta.schemaVersion !== BUILTIN_DICTIONARY_SCHEMA_VERSION) {
-            db.close();
-            throw new Error(
-                `预置词典数据版本不匹配: 期望 ${BUILTIN_DICTIONARY_SCHEMA_VERSION}, 实际 ${meta.schemaVersion}，请重新构建 dictionary.sqlite`
-            );
-        }
-
-        this.db = db;
-        this.selectStmt = db.prepare(
-            'SELECT word, phonetic, translation, collins, oxford, bnc, frq, tags, exchange FROM entries WHERE word_key = ?'
-        );
-        this.logger.debug('预置词典已加载', { dbPath: this.dbPath, wordCount: meta.wordCount });
-        return db;
-    }
-
-    /**
-     * 读取并校验 meta 表。
-     *
-     * @param db 只读连接。
-     * @returns 预置词典元信息。
-     */
-    private readMeta(db: Database.Database): BuiltinDictionaryMeta {
-        let rows: Array<{ key: string; value: string }>;
-        try {
-            rows = db.prepare('SELECT key, value FROM meta').all() as Array<{ key: string; value: string }>;
-        } catch (error) {
-            throw new Error(`预置词典数据缺少 meta 表: ${this.dbPath}`, { cause: error });
-        }
-
-        const map = new Map(rows.map((row) => [row.key, row.value]));
-        const schemaVersion = Number(map.get('schema_version'));
-        if (!Number.isInteger(schemaVersion)) {
-            throw new Error(`预置词典数据缺少 schema_version: ${this.dbPath}`);
-        }
-
-        return {
-            schemaVersion,
-            source: map.get('source') ?? '',
-            sourceVersion: map.get('source_version') ?? '',
-            wordCount: Number(map.get('word_count') ?? 0),
-            generatedAt: map.get('generated_at') ?? '',
-        };
-    }
-
-    /**
-     * 按小写键查询单条词条；查询失败视为未命中而不是错误。
-     *
-     * @param selectStmt 预编译查询语句。
-     * @param key 小写化的查询键。
-     * @returns 命中的词条行；未命中返回 null。
-     */
-    private select(selectStmt: Database.Statement, key: string): BuiltinDictionaryRow | null {
-        if (!key) {
-            return null;
-        }
-        const rows = selectStmt.all(key) as BuiltinDictionaryRow[];
-        return rows.length > 0 ? rows[0] : null;
+    /** 字幕已给出原形时只精确匹配，独立查询未命中时才尝试词形还原。 */
+    lookup(word: string, exact = false): OpenAIDictionaryResult | null {
+        const key = word.trim().toLowerCase();
+        if (!key) return null;
+        const hit = this.find(key);
+        if (hit || exact) return hit;
+        const lemma = this.analyzer.analyze(key).flatMap(t => t.kind === 'word' ? [t.lemma] : []).join(' ');
+        return lemma && lemma !== key ? this.find(lemma) : null;
     }
 }

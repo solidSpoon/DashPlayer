@@ -7,7 +7,6 @@
   "desktopName": "dashplayer.desktop",
   "scripts": {
     "download": "zx ./scripts/download.mjs",
-    "build:dictionary": "node scripts/build-dictionary.mjs",
     "build:mobile": "vite build --config vite.mobile.config.ts",
     "dev:mobile": "vite build --config vite.mobile.config.ts --watch",
     "start": "yarn run build:mobile && yarn run download && electron-forge start",

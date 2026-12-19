@@ -3,7 +3,7 @@ import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 /**
  * 预置词典数据读取接口。
  *
- * 数据来源是随应用打包的只读 SQLite（resources/dictionary.sqlite，ECDICT 常用词子集），
+ * 启动时按资源版本同步预制词条到用户数据库，
  * 不依赖任何密钥配置，用于在用户未配置词典服务时提供开箱即用的查词能力。
  */
 export default interface BuiltinDictionaryStore {
@@ -12,10 +12,10 @@ export default interface BuiltinDictionaryStore {
      *
      * 行为说明：
      * - 大小写不敏感，首尾空白会被清理；
-     * - 原样查询未命中时，先还原为原始形态（lemma）再查一次，覆盖复数、时态等变体；
-     * - 数据文件缺失或版本不匹配时直接抛错（打包问题必须显式暴露，不做静默回退）。
+     * - 原样查询未命中时，先还原为原始形态（lemma）再查一次，覆盖复数、时态等变体。
      *
-     * @param word 用户点击的单词原文。
+     * @param word 查询词。
+     * @param exact 已确定句中原形时禁止二次还原。
      */
-    lookup(word: string): OpenAIDictionaryResult | null;
+    lookup(word: string, exact?: boolean): OpenAIDictionaryResult | null;
 }
