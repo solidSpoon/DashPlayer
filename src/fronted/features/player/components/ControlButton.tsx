@@ -19,16 +19,28 @@ const process = (values: string) => values
     // 方向键和空格留给播放操作。
     .filter((k) => k !== 'left' && k !== 'right' && k !== 'up' && k !== 'down' && k !== 'space');
 
-const floatingButton = cn(
+const buttonBase = cn(
     controlFocus,
     'pointer-events-auto grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border',
-    'border-black/[0.08] bg-white/95 text-stone-600 hover:bg-white hover:text-stone-950',
-    'dark:border-white/10 dark:bg-[#2e2f32]/95 dark:text-neutral-200 dark:hover:bg-[#3a3b3e] dark:hover:text-white',
     'shadow-[0_2px_6px_rgb(0_0_0/0.08)] hover:shadow-[0_3px_10px_rgb(0_0_0/0.13)]',
-    'transition-[color,background-color,box-shadow,scale] duration-150 motion-safe:active:scale-95',
+    'motion-safe:transition-[color,background-color,border-color,box-shadow,scale] duration-150 motion-safe:active:scale-95',
 );
 
-/** 右下角切换控制面板，浏览字幕时在原位上方显示回到当前句的入口。 */
+const floatingButton = cn(
+    buttonBase,
+    'border-black/[0.08] bg-white/95 text-stone-600 hover:bg-white hover:text-stone-950',
+    'dark:border-white/10 dark:bg-[#2e2f32]/95 dark:text-neutral-200 dark:hover:bg-[#3a3b3e] dark:hover:text-white',
+);
+
+const expandButton = cn(
+    buttonBase,
+    'border-black/10 bg-[#ffcf51] text-[#30230d] hover:bg-[#ffda75] active:bg-[#ffc333]',
+    'shadow-[0_3px_9px_rgb(62_40_0/0.16),inset_0_1px_0_rgb(255_255_255/0.4)]',
+);
+
+const panelIcon = 'col-start-1 row-start-1 motion-safe:transition-opacity duration-150';
+
+/** 两种布局共用同一圆钮，图标在同一网格内交叉淡入淡出，保持中心位置不变。 */
 export default function ControlButton() {
     const { t } = useTranslation('player');
     const changeSideBar = useLayout((s) => s.changeSideBar);
@@ -41,7 +53,6 @@ export default function ControlButton() {
     const openControlPanelShortcut = useSetting((s) => s.values.get('shortcut.openControlPanel') ?? '');
 
     const reduceMotion = useReducedMotion();
-    const PanelIcon = showSideBar ? Maximize2 : LayoutGrid;
     const panelLabel = showSideBar ? t('controlButton.closePanel') : t('controlButton.openPanel');
     const isBrowsing = !showSideBar && scrollState === 'USER_BROWSING';
 
@@ -88,11 +99,12 @@ export default function ControlButton() {
                                 pauseMeasurement();
                                 changeSideBar(!showSideBar);
                             }}
-                            className={floatingButton}
+                            className={showSideBar ? expandButton : floatingButton}
                             aria-label={panelLabel}
                             aria-expanded={showSideBar}
                         >
-                            <PanelIcon size={17} strokeWidth={1.75} />
+                            <Maximize2 size={18} className={cn(panelIcon, !showSideBar && 'opacity-0')} aria-hidden />
+                            <LayoutGrid size={18} strokeWidth={1.75} className={cn(panelIcon, showSideBar && 'opacity-0')} aria-hidden />
                         </button>
                     </TooltipTrigger>
                     <TooltipContent side="left">
