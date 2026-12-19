@@ -323,6 +323,26 @@ describe('单词查询的预置词典优先链路', () => {
         expect(await service.transWord('left')).toEqual(first.entry);
     });
 
+    it('带点的称谓按小写保留句点，空白原形不能覆盖已保存的词卡', async () => {
+        const { service, local } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
+        const request = {
+            requestId: 'title', word: 'mr.',
+            context: { sentence: 'Hello, Mr.', next: 'Smith.', surface: 'Mr.', start: 7 },
+        };
+        const entry = { phonetic: 'ˈmɪstər', definitions: [{ partOfSpeech: 'n.', meaning: '先生' }] };
+        const context = {
+            lemma: ' Mr. ', sentence: 'Hello, 【Mr.】 Smith.', translation: '你好，史密斯先生。',
+            expression: null, meaning: '先生', explanation: '放在姓氏前表示尊称。',
+        };
+        local.generate.mockResolvedValueOnce({ entry, context });
+        const card = await service.lookup({ ...request, mode: 'generate' });
+        expect(card).toMatchObject({ entry: { word: 'mr.' }, context: { ...context, lemma: 'mr.' } });
+
+        local.generate.mockResolvedValueOnce({ entry, context: { ...context, lemma: '   ' } });
+        expect((await service.lookup({ ...request, mode: 'refresh' })).failed).toBe(true);
+        expect(await service.lookup({ ...request, mode: 'preview' })).toEqual(card);
+    });
+
     it('一句话分散在多条字幕里时，保存包含所选单词的完整原句和译文', async () => {
         const { service, local, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
         const request = {
