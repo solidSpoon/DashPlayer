@@ -99,7 +99,7 @@ function usePodcastMotion({ index, file, seek, preview }: FocusPosition, sentenc
     return stage;
 }
 
-/** 播客舞台仅渲染焦点附近的字幕，控制台始终独立于字幕和遮罩。 */
+/** 播客舞台只对正在播放的焦点句开放查词，前后句保留整句跳转，拖动预览不触发查词。 */
 export default function PodcastViewer({ className }: { className?: string }) {
     const playing = usePlayer((s) => s.playing);
     const current = usePlayer((s) => s.currentSentence);
@@ -151,14 +151,16 @@ export default function PodcastViewer({ className }: { className?: string }) {
                                 onClick={() => { if (!active) void playerActions.gotoSentence(sentence); }}
                                 className={cn(
                                     'motion-safe:transition-[scale,opacity,filter] duration-300 ease-out',
-                                    !active && 'cursor-pointer hover:opacity-90 hover:blur-none',
-                                    distance === 1 && (playing ? 'scale-[.92] opacity-50' : 'scale-[.92] opacity-70'),
-                                    distance > 1 && (playing ? 'scale-[.84] opacity-20 blur-[1px]' : 'scale-[.84] opacity-40')
+                                    !active && 'cursor-pointer hover:opacity-55 hover:blur-none focus-visible:opacity-55',
+                                    distance === 1 && (playing ? 'scale-[.82] opacity-35' : 'scale-[.82] opacity-45'),
+                                    distance > 1 && (playing ? 'scale-[.76] opacity-15 blur-[1px]' : 'scale-[.76] opacity-25')
                                 )}
                             >
                                 <TranslatableLineWrapper
                                     sentence={sentence}
                                     variant="plain"
+                                    wordLookup={active && !preview ? 'move' : 'disabled'}
+                                    wordClassName="px-0.5"
                                     className="w-full px-8 tracking-tight font-medium"
                                     coreClassName="px-0 py-1 text-[clamp(min(1em,1.25rem),3.6cqw,calc(1em+2px))] leading-[1.45] text-balance [overflow-wrap:anywhere]"
                                 />
