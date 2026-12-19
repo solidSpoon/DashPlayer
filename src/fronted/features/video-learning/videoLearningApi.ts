@@ -60,9 +60,9 @@ export const videoLearningApi = {
     importVocabulary: (filePath: string) => backendClient.call('vocabulary/import', { filePath }),
 
     /**
-     * 收藏单词到词汇工坊；后端负责还原为原始形态并入库。
+     * 使用整句分析得到的原形收藏单词。
      *
-     * @param word 用户点击的单词原文（可能是变体）。
+     * @param word 单词在当前句子中的原形。
      * @param translate 弹窗词典已查到的释义；提供时后端不再另行调用词典 AI。
      * @returns 收藏结果，成功时携带入库单词与释义。
      */

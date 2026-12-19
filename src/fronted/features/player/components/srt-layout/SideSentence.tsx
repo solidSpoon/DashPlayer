@@ -12,7 +12,6 @@ import type { Sentence } from '@/common/types/SentenceC';
 import useTranslation from '@/fronted/features/player/translationStore';
 import useVocabulary from '@/fronted/features/player/vocabularyStore';
 import { shallow } from 'zustand/shallow';
-import { splitWords, isWordToken, cleanWord } from '@/common/utils/subtitle';
 import { Bookmark, CornerDownRight, Pause, Repeat1 } from 'lucide-react';
 import DubbingMark from '@/fronted/features/player/dubbing/components/DubbingMark';
 
@@ -30,13 +29,6 @@ interface SideSentenceNewParam {
         isGroupStart: boolean;
         isGroupEnd: boolean;
     };
-}
-
-interface Part {
-    content: string;
-    isWord: boolean;
-    id: string;
-    isVocab?: boolean | "";
 }
 
 const IconTip = ({ tip, children }: { tip: string; children: React.ReactNode }) => {
@@ -120,7 +112,6 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
                 showSideTranslation ? state.translations.get(translationKey) : undefined
             ) || '';
         
-        const primaryText = sentence.text || '';
         // 译文行受侧栏译文开关控制：原文行始终显示，关掉译文时整行不占位
         const secondaryText = showSideTranslation ? (sentence.textZH || newTranslation || '') : '';
 
@@ -130,7 +121,7 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
         const isFavourite = useFavouriteClip((s) => s.lineClip.get(mapClipKey(useFile.getState().srtHash, sentence.index)) ?? false);
         const [hover, setHover] = React.useState(false);
         const show = !syncSide ? true : showEn;
-        const vocabVersion = useVocabulary((s) => s.version);
+        const vocabulary = useVocabulary((s) => s.vocabularyWords);
 
         const renderStatusIcon = () => {
             if (!isCurrent) return null;
@@ -141,41 +132,23 @@ const SideSentenceBase = forwardRef<HTMLDivElement, SideSentenceNewParam>(
             return <PausedIcon />;
         };
 
-        // 缓存拆词与生词命中结果，仅在原文或词表版本变化时重新分词
-        const textParts = React.useMemo<Part[]>(() => {
-            if (vocabVersion < 0) {
-                return [];
-            }
-            const isVocabularyWord = useVocabulary.getState().isVocabularyWord;
-            return splitWords(primaryText).map((w, index) => {
-                const cleaned = cleanWord(w);
-                return {
-                    content: w,
-                    isWord: isWordToken(w),
-                    id: `${primaryText}:${index}`,
-                    isVocab: cleaned && isVocabularyWord(cleaned)
-                };
-            });
-        }, [primaryText, vocabVersion]);
-
+        /** 使用主字幕的分词和原形，保留原文空白及标点。 */
         const renderHighlightedText = () => {
-            return textParts.map((part) => {
-                if (part.isVocab) {
-                    return (
-                        <span
-                            key={part.id}
-                            className={cn(
-                                'underline decoration-dotted underline-offset-[0.2em] transition-colors',
-                                isCurrent
-                                    ? 'decoration-stone-900/60 dark:decoration-white/70'
-                                    : 'decoration-stone-400/50 dark:decoration-neutral-500/50'
-                            )}
-                        >
-                            {part.content}
-                        </span>
-                    );
-                }
-                return <span key={part.id}>{part.content}</span>;
+            return sentence.struct.map((part, index) => {
+                if (part.kind !== 'word' || !vocabulary.has(part.lemma)) return part.text;
+                return (
+                    <span
+                        key={index}
+                        className={cn(
+                            'underline decoration-dotted underline-offset-[0.2em] transition-colors',
+                            isCurrent
+                                ? 'decoration-stone-900/60 dark:decoration-white/70'
+                                : 'decoration-stone-400/50 dark:decoration-neutral-500/50'
+                        )}
+                    >
+                        {part.text}
+                    </span>
+                );
             });
         };
 

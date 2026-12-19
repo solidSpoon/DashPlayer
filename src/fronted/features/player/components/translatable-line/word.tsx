@@ -257,7 +257,7 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
     };
 
     /**
-     * 切换收藏：未收藏时加入词汇工坊，已收藏时从词表移除。
+     * 按句中原形切换收藏状态。
      *
      * 行为说明：
      * - 收藏：传递点击原文与弹窗已查到的释义，由后端还原为原始形态后入库；
@@ -275,7 +275,7 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
         setFavoriteState('saving');
         try {
             if (favorited) {
-                const result = await videoLearningApi.deleteWord(original);
+                const result = await videoLearningApi.deleteWord(cleanWord);
                 if (result.success) {
                     const localBase = vocabularyStore.getBaseWord(cleanWord);
                     vocabularyStore.removeVocabularyWords([
@@ -291,7 +291,7 @@ const Word = ({word, original, lemma, pop, requestPop, show, alwaysDark, classNa
                 return;
             }
 
-            const result = await videoLearningApi.favoriteWord(original, buildFavoriteTranslate(dictionaryResponse));
+            const result = await videoLearningApi.favoriteWord(cleanWord, buildFavoriteTranslate(dictionaryResponse));
             if (result.success && result.data) {
                 vocabularyStore.addVocabularyWords([result.data.word]);
                 setFavoriteState('saved');

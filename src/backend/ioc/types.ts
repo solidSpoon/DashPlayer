@@ -8,6 +8,7 @@ const TYPES = {
     Database: Symbol('Database'),
     WatchProject: Symbol('WatchProject'),
     TagService: Symbol('TagService'),
+    EnglishTextAnalyzer: Symbol('EnglishTextAnalyzer'),
     SubtitleService: Symbol('SubtitleService'),
     SubtitleVocabularyAnalysisService: Symbol('SubtitleVocabularyAnalysisService'),
     SrtTimeAdjustService: Symbol('SubtitleTimestampAdjustmentService'),

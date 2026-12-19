@@ -8,7 +8,6 @@ import type { VideoLearningClipStatusVO } from '@/common/types/vo/VideoLearningC
  */
 export type CacheType = {
     'cache:srt': SrtSentence;
-    'cache:srt-vocabulary-texts': string[];
     'cache:clip-status': VideoLearningClipStatusVO;
 };
 

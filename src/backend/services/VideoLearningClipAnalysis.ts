@@ -24,10 +24,10 @@ export default class VideoLearningClipAnalysis {
     /**
      * 创建裁切候选转换器。
      *
-     * @param getVocabularyAnalysisService 延迟获取共享字幕生词分析服务。
+     * @param vocabularyAnalysis 共享字幕生词分析服务。
      */
     public constructor(
-        private readonly getVocabularyAnalysisService: () => SubtitleVocabularyAnalysisService,
+        private readonly vocabularyAnalysis: SubtitleVocabularyAnalysisService,
     ) {}
 
     /**
@@ -47,7 +47,7 @@ export default class VideoLearningClipAnalysis {
      * @returns 存在运行中的共享分析任务时返回 true。
      */
     public isRunning(srtKey: string): boolean {
-        return this.getVocabularyAnalysisService().getStatus(srtKey).status === 'analyzing';
+        return this.vocabularyAnalysis.getStatus(srtKey).status === 'analyzing';
     }
 
     /**
@@ -57,7 +57,7 @@ export default class VideoLearningClipAnalysis {
      * @returns 当前进度；未开始时返回 undefined。
      */
     public getProgress(srtKey: string): number | undefined {
-        const status = this.getVocabularyAnalysisService().getStatus(srtKey);
+        const status = this.vocabularyAnalysis.getStatus(srtKey);
         return status.status === 'analyzing' ? status.progress : undefined;
     }
 
@@ -68,7 +68,7 @@ export default class VideoLearningClipAnalysis {
      * @returns 当前已有的分析进度；没有缓存时返回 undefined。
      */
     public getCachedProgress(srtKey: string): number | undefined {
-        const status = this.getVocabularyAnalysisService().getStatus(srtKey);
+        const status = this.vocabularyAnalysis.getStatus(srtKey);
         return status.status === 'idle' ? undefined : status.progress;
     }
 
@@ -92,26 +92,14 @@ export default class VideoLearningClipAnalysis {
             return cachedCandidates;
         }
 
-        const texts = srt.sentences.map((sentence) => sentence.text.toLowerCase());
-        const analysis = await this.getVocabularyAnalysisService().analyze(
+        const analysis = await this.vocabularyAnalysis.analyze(
             srt.fileHash,
-            texts,
+            srt.sentences.map(sentence => sentence.struct),
             onProgress,
         );
 
         const result: ClipCandidate[] = srt.sentences.flatMap((sentence, indexInSrt) => {
-            const matchedWords = Array.from(
-                new Set(
-                    (analysis.lineMatches[indexInSrt] ?? [])
-                        .map((match) => (
-                            match.databaseWord?.word
-                            || match.normalized
-                            || match.original
-                            || ''
-                        ).toLowerCase())
-                        .filter(Boolean),
-                ),
-            );
+            const matchedWords = [...new Set(analysis.lineMatches[indexInSrt].map(match => match.lemma))];
             if (matchedWords.length === 0) {
                 return [];
             }
@@ -128,10 +116,9 @@ export default class VideoLearningClipAnalysis {
     }
 
     /**
-     * 清除裁切候选缓存和共享字幕分析缓存。
+     * 清除当前词表版本对应的裁切候选缓存。
      */
     public clear(): void {
         this.candidates.clear();
-        this.getVocabularyAnalysisService().invalidate();
     }
 }

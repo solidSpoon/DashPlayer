@@ -1,12 +1,9 @@
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
 import type WordsRepository from '@/backend/services/repositories/WordsRepository';
-import { type WordRecord } from '@/backend/services/repositories/WordsRepository';
-import {
-    WinkVocabularyMatcher,
-    type VocabularyEntry,
-    type VocabularyMatcher,
-} from '@/backend/utils/language/VocabularyMatcher';
+import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
+import { VocabularyMatcher } from '@/backend/services/language/VocabularyMatcher';
+import type { SentenceStruct } from '@/common/types/SentenceStruct';
 
 /**
  * 词表匹配选项。
@@ -19,134 +16,63 @@ export interface WordMatchOptions {
     includeMastered?: boolean;
 }
 
+/** 按词表版本匹配纯文本或已解析字幕。 */
 export interface WordMatchService {
+    /** 返回单段英文命中的词条，默认只匹配学习中的单词。 */
     matchWordsInText(text: string, options?: WordMatchOptions): Promise<MatchedWord[]>;
-    matchWordsInTexts(texts: string[], options?: WordMatchOptions): Promise<MatchedWord[][]>;
-    getVocabularyWords(options?: WordMatchOptions): Promise<WordRecord[]>;
+    /** 按输入顺序逐行匹配，结构化句子不会重复分词。 */
+    matchWordsInTexts(texts: (string | SentenceStruct)[], options?: WordMatchOptions): Promise<MatchedWord[][]>;
     /**
      * 获取当前词表版本，用于区分不同词表快照生成的分析结果。
      */
     getVocabularyRevision(): number;
+    /** 词表变更后清空索引，并递增共享版本。 */
     invalidateVocabularyCache(): void;
 }
 
+/** 句中原始词形和命中的词表原形。 */
 export interface MatchedWord {
-    original: string;      // 原始形态（如复数、时态等）
-    normalized: string;    // canonical lemma
-    lemma: string;         // canonical lemma，供调用方明确区分原文
-    databaseWord?: WordRecord;   // 数据库中匹配的单词
+    original: string;
+    lemma: string;
 }
 
-
+/** 管理词表索引，复用句中原形执行匹配。 */
 @injectable()
 export class WordMatchServiceImpl implements WordMatchService {
 
-    /** 学习中单词（未掌握）缓存与匹配器。 */
-    private activeWordsCache: WordRecord[] | null = null;
-    private activeMatcherCache: VocabularyMatcher<WordRecord> | null = null;
-    /** 全部单词（含已掌握）缓存与匹配器。 */
-    private allWordsCache: WordRecord[] | null = null;
-    private allMatcherCache: VocabularyMatcher<WordRecord> | null = null;
-    /** 词表缓存版本，每次词表失效时递增。 */
+    /** 按是否包含已掌握单词分别缓存词表索引。 */
+    private readonly matchers = new Map<boolean, VocabularyMatcher>();
     private vocabularyRevision = 0;
 
+    /** 注入词表仓储和纯文本入口使用的英文解析器。 */
     public constructor(
-        @inject(TYPES.WordsRepository)
-        private readonly wordsRepository: WordsRepository,
+        @inject(TYPES.WordsRepository) private readonly wordsRepository: WordsRepository,
+        @inject(TYPES.EnglishTextAnalyzer) private readonly analyzer: EnglishTextAnalyzer,
     ) {}
 
+    /** 匹配单段纯文本，保留原始词形。 */
     async matchWordsInText(text: string, options?: WordMatchOptions): Promise<MatchedWord[]> {
-        const results = await this.matchWordsInTexts([text], options);
-        return results[0] || [];
+        const [matches] = await this.matchWordsInTexts([text], options);
+        return matches;
     }
 
-    async matchWordsInTexts(texts: string[], options?: WordMatchOptions): Promise<MatchedWord[][]> {
-        if (!Array.isArray(texts) || texts.length === 0) {
-            return [];
-        }
-
-        const includeMastered = Boolean(options?.includeMastered);
-        const vocabularyWords = await this.getVocabularyWords({ includeMastered });
-        if (!vocabularyWords || vocabularyWords.length === 0) {
-            return texts.map(() => []);
-        }
-
-        const vocabularyMatcher = this.getVocabularyMatcher(vocabularyWords, includeMastered);
-
-        return texts.map(text => this.matchSingleText(text, vocabularyMatcher));
+    /** 按行匹配，已有字幕结构直接使用句中原形，仅分析未解析的纯文本。 */
+    async matchWordsInTexts(texts: (string | SentenceStruct)[], options?: WordMatchOptions): Promise<MatchedWord[][]> {
+        if (!texts.length) return [];
+        const matcher = await this.getMatcher(Boolean(options?.includeMastered));
+        return texts.map(text => matcher.match(typeof text === 'string' ? this.analyzer.analyze(text) : text));
     }
 
-    /**
-     * 获取词表匹配器缓存。
-     *
-     * @param vocabularyWords 当前词表快照。
-     * @param includeMastered 是否为包含已掌握词的全量匹配器。
-     * @returns 已编译的词表匹配器。
-     */
-    private getVocabularyMatcher(vocabularyWords: WordRecord[], includeMastered: boolean): VocabularyMatcher<WordRecord> {
-        const cached = includeMastered ? this.allMatcherCache : this.activeMatcherCache;
-        if (cached) {
-            return cached;
-        }
-
-        const entries: VocabularyEntry<WordRecord>[] = vocabularyWords.map((word) => ({
-            text: word.word,
-            payload: word,
-        }));
-        const matcher = new WinkVocabularyMatcher(entries);
-        if (includeMastered) {
-            this.allMatcherCache = matcher;
-        } else {
-            this.activeMatcherCache = matcher;
-        }
+    /** 只缓存当前词表的索引，读取期间发生词表变更时重新加载。 */
+    private async getMatcher(includeMastered: boolean): Promise<VocabularyMatcher> {
+        const cached = this.matchers.get(includeMastered);
+        if (cached) return cached;
+        const revision = this.vocabularyRevision;
+        const words = await this.wordsRepository.getAll(includeMastered ? undefined : { mastered: false });
+        if (revision !== this.vocabularyRevision) return this.getMatcher(includeMastered);
+        const matcher = new VocabularyMatcher(words.map(word => word.word));
+        this.matchers.set(includeMastered, matcher);
         return matcher;
-    }
-
-    /**
-     * 匹配单段文本中的词表词条。
-     *
-     * 行为说明：
-     * - 统一交给词表匹配器处理。
-     * - 单词词条与词组词条会自动走各自的匹配策略。
-     *
-     * @param text 待匹配文本。
-     * @param vocabularyMatcher 已编译的词表匹配器。
-     * @returns 命中的词条列表。
-     */
-    private matchSingleText(text: string, vocabularyMatcher: VocabularyMatcher<WordRecord>): MatchedWord[] {
-        if (!text || typeof text !== 'string' || text.trim().length === 0) {
-            return [];
-        }
-
-        return vocabularyMatcher.match(text).map((match) => ({
-            original: match.original,
-            normalized: match.normalized,
-            lemma: match.normalized,
-            databaseWord: match.payload,
-        }));
-    }
-
-    /**
-     * 获取生词词表；默认仅返回仍在学习中的单词，传入 includeMastered 时返回全部词条。
-     *
-     * @param options 词表查询选项。
-     * @returns 单词记录列表。
-     */
-    async getVocabularyWords(options?: WordMatchOptions): Promise<WordRecord[]> {
-        if (options?.includeMastered) {
-            if (this.allWordsCache) {
-                return this.allWordsCache;
-            }
-            this.allWordsCache = await this.wordsRepository.getAll();
-            return this.allWordsCache;
-        }
-
-        if (this.activeWordsCache) {
-            return this.activeWordsCache;
-        }
-
-        this.activeWordsCache = await this.wordsRepository.getAll({ mastered: false });
-        return this.activeWordsCache;
     }
 
     /**
@@ -162,10 +88,7 @@ export class WordMatchServiceImpl implements WordMatchService {
      * 清除词表缓存并使基于旧词表的分析结果失效。
      */
     invalidateVocabularyCache(): void {
-        this.activeWordsCache = null;
-        this.activeMatcherCache = null;
-        this.allWordsCache = null;
-        this.allMatcherCache = null;
+        this.matchers.clear();
         this.vocabularyRevision += 1;
     }
 }
