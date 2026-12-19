@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.2.1](https://github.com/solidSpoon/DashPlayer/compare/v7.2.0...v7.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **player:** 修复切句反复贴顶，在生成按钮展示字幕进度并避免重复提示 ([7b12035](https://github.com/solidSpoon/DashPlayer/commit/7b1203579da31d19c8eb969964ffb69cc1bf9ecc))
+* **player:** 切句时实时测量字幕边界，避免退出小窗后反复贴顶 ([ac0fa96](https://github.com/solidSpoon/DashPlayer/commit/ac0fa9602a6f09cfb96f82b8c29d928b111c6908))
+* **player:** 在生成按钮显示当前视频转录进度并避免重复提示 ([1a47475](https://github.com/solidSpoon/DashPlayer/commit/1a47475cc3ff08ebf3b160da5898b8c7f1fdef99))
+* **player:** 简化生词片段分析提示并突出提取数量和取消范围 ([0998645](https://github.com/solidSpoon/DashPlayer/commit/09986451bced3c9f0e2085b9c92cc9a3f0853bc6))
+* **player:** 简化裁切按钮的分析提示，突出片段数量和取消范围 ([790b254](https://github.com/solidSpoon/DashPlayer/commit/790b254d0fd7a0af0f146fb7e8f6e70a18b0dc99))
+
 ## [7.2.0](https://github.com/solidSpoon/DashPlayer/compare/v7.1.1...v7.2.0) (2026-12-19)
 
 
