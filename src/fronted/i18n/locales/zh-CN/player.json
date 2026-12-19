@@ -232,9 +232,12 @@
         }
     },
     "autoClip": {
+        "extract": "提取片段",
+        "cancelAll": "取消全部",
+        "empty": "暂无片段",
         "button": "提取生词片段",
         "detecting": "检测中...",
-        "analyzing": "分析中 {{progress}}%",
+        "analyzing": "分析中",
         "inProgress": "正在提取 ({{count}})",
         "cancelInProgress": "取消提取（剩余 {{count}} 项）",
         "pendingCount": "提取 {{count}} 个生词片段",

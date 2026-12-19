@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import toast from 'react-hot-toast';
 import { codeBlock } from 'common-tags';
-import { Scissors } from 'lucide-react';
+import { CircleStop, Scissors } from 'lucide-react';
 import TooltippedButton from '@/fronted/components/shared/common/TooltippedButton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import useFile from '@/fronted/features/file-browser/fileStore';
@@ -110,14 +110,13 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
 
   const pendingCount = clipStatus?.pendingCount ?? 0;
   const inProgressCount = clipStatus?.inProgressCount ?? 0;
-  const analyzingProgress = clipStatus?.analyzingProgress ?? 0;
   const globalQueuedCount = globalQueueStatus?.queuedCount ?? 0;
   const isGlobalClipping = globalQueuedCount > 0;
 
   const canClip = !isGlobalClipping && clipStatus?.status === 'pending' && pendingCount > 0;
 
   /**
-   * 根据当前优先级规则生成按钮文案。
+   * 返回当前操作的完整说明，供读屏和悬停提示使用。全局队列只报告剩余数量。
    */
   const getButtonText = () => {
     if (isGlobalClipping) {
@@ -126,18 +125,21 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
     if (!clipStatus?.status) return canQuery ? t('autoClip.detecting') : t('autoClip.button');
     switch (clipStatus.status) {
       case 'analyzing':
-        return t('autoClip.analyzing', { progress: analyzingProgress });
+        return t('autoClip.analyzing');
       case 'in_progress':
         return t('autoClip.inProgress', { count: inProgressCount });
       case 'pending':
-        return pendingCount > 0 ? t('autoClip.pendingCount', { count: pendingCount }) : t('autoClip.noneAvailable');
+        return pendingCount > 0 ? t('autoClip.pendingCount', { count: pendingCount }) : t('autoClip.empty');
       case 'completed':
       default:
-        return t('autoClip.noneAvailable');
+        return t('autoClip.empty');
     }
   };
 
   const isDisabled = !isGlobalClipping && !canClip;
+  const statusText = getButtonText();
+  const actionText = isGlobalClipping ? t('autoClip.cancelAll') : t('autoClip.extract');
+  const count = isGlobalClipping ? globalQueuedCount : pendingCount;
 
   const disabledReason = (() => {
     if (isGlobalClipping) return t('autoClip.clickToCancel');
@@ -209,7 +211,7 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
 
   const tooltipStatus = isGlobalClipping
     ? t('autoClip.globalQueueStatus', { count: globalQueuedCount })
-    : (clipStatus?.message || t('autoClip.statusWaiting'));
+    : (clipStatus ? statusText : t('autoClip.statusWaiting'));
 
   const tooltipMd = codeBlock`
   #### ${t('autoClip.tooltipTitle')}
@@ -229,6 +231,7 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
   - ${t('autoClip.suitable2')}
   `;
 
+  /** 独立切换自动提取偏好，不中断已入队的片段。 */
   const handleToggleAutoClipOnWatch = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.blur();
     const next = !autoClipOnWatch;
@@ -248,14 +251,27 @@ export default function AutoClipButton({ className }: AutoClipButtonProps) {
       )}
     >
       <TooltippedButton
-        icon={Scissors}
+        icon={isGlobalClipping ? CircleStop : Scissors}
         iconClassName="h-4 w-4 shrink-0"
-        text={<span className="truncate">{getButtonText()}</span>}
+        aria-label={statusText}
+        text={isDisabled ? (
+          <span className="truncate">{statusText}</span>
+        ) : (
+          <>
+            <span className="truncate">{actionText}</span>
+            <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 text-[11px] leading-5 tabular-nums">
+              {count}
+            </span>
+          </>
+        )}
         disabled={isDisabled}
         onClick={!isDisabled ? handleClick : undefined}
         tooltipMd={tooltipMd}
         variant="ghost"
-        className="flex-1 min-w-0 h-full rounded-l-[11px] rounded-r-none border-0 bg-transparent hover:bg-muted/50 gap-1.5 pl-2.5 pr-1 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors shadow-none"
+        className={cn(
+          'flex-1 min-w-0 h-full rounded-l-[11px] rounded-r-none border-0 bg-transparent hover:bg-muted/50 gap-1.5 pl-2.5 pr-1 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors shadow-none',
+          isGlobalClipping && 'text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300',
+        )}
       />
 
       <span

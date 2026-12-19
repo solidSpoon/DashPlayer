@@ -232,9 +232,12 @@
         }
     },
     "autoClip": {
+        "extract": "Extract",
+        "cancelAll": "Cancel all",
+        "empty": "No clips",
         "button": "Extract vocabulary clips",
         "detecting": "Detecting...",
-        "analyzing": "Analyzing {{progress}}%",
+        "analyzing": "Analyzing",
         "inProgress": "Extracting ({{count}})",
         "cancelInProgress": "Cancel extraction ({{count}} remaining)",
         "pendingCount": "Extract {{count}} vocabulary clips",
