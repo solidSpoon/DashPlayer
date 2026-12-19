@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.2.0](https://github.com/solidSpoon/DashPlayer/compare/v7.1.1...v7.2.0) (2026-12-19)
+
+
+### Features
+
+* 内置两万条离线词条，支持字幕语境释义和词形纠正 ([3328592](https://github.com/solidSpoon/DashPlayer/commit/33285922d7088b92b75d0a8664a612e3f347d58a))
+* 在字幕词卡中流式展示语境释义并按原形和位置缓存 ([e6e81ba](https://github.com/solidSpoon/DashPlayer/commit/e6e81ba0db73a8f50f69d52623c721a7ee81df10))
+* 将翻译和词典偏好分组并固定禁用子项的位置 ([2c98670](https://github.com/solidSpoon/DashPlayer/commit/2c98670668e02d502d385a5bcb1fe92786455c34))
+* 按字幕词频和默认生词表批量生成离线词典 ([bbb89d2](https://github.com/solidSpoon/DashPlayer/commit/bbb89d277333ce080c66a6c1d4c463ea8c338a20))
+* 按文件版本将预制 JSONL 词典同步到本机数据库 ([7f8eadf](https://github.com/solidSpoon/DashPlayer/commit/7f8eadf46ae038cd959b97877cbae86584d766f7))
+* 本地推理优先处理查词并支持流式预览和进程健康检查 ([98ff25f](https://github.com/solidSpoon/DashPlayer/commit/98ff25f12145b58cd4aa4a7f9c88143dfb291523))
+* 用 20634 条预制释义替换示例词典 ([119be19](https://github.com/solidSpoon/DashPlayer/commit/119be199a99e0bbebc8303cf815b6564e8a492b9))
+* 统一字幕翻译的轻量本地回退和缓存分区并移除腾讯翻译 ([7c4b9e0](https://github.com/solidSpoon/DashPlayer/commit/7c4b9e0be514bb652592474321028b707d22e41b))
+* 补识别字幕漏句，优化本地查词和字幕翻译回退 ([ffa96eb](https://github.com/solidSpoon/DashPlayer/commit/ffa96ebfb5232ecfc653b0407d343cefa9857dee))
+
+
+### Bug Fixes
+
+* 取消单次查词失败后的全局冷却并保留格式校验诊断 ([2d5dfae](https://github.com/solidSpoon/DashPlayer/commit/2d5dfae33cc94466acb6c887a8c8579276f9908c))
+* 对字幕转录中有持续声音的长空档分批补识别 ([ba11678](https://github.com/solidSpoon/DashPlayer/commit/ba11678ce654d450ace07c1080ea8b073d04ea99))
+* 词卡分段显示加载骨架并在语境查询失败时提供重试 ([4144c73](https://github.com/solidSpoon/DashPlayer/commit/4144c730f06b6d5aca5b29ba29a374ac8a67a790))
+* 限制快捷键列表中隐藏控件的定位范围，避免设置页整体滚动 ([a42c73a](https://github.com/solidSpoon/DashPlayer/commit/a42c73a395aa7809b8b5332b6be3c5d28ba52cf5))
+
 ## [7.1.1](https://github.com/solidSpoon/DashPlayer/compare/v7.1.0...v7.1.1) (2026-12-19)
 
 
