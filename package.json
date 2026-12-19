@@ -1,7 +1,7 @@
 {
   "name": "dash-player",
   "productName": "DashPlayer",
-  "version": "7.2.1",
+  "version": "7.2.2",
   "description": "A video player designed for English learning",
   "main": ".vite/build/main.cjs",
   "desktopName": "dashplayer.desktop",

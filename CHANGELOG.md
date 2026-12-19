@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.2.2](https://github.com/solidSpoon/DashPlayer/compare/v7.2.1...v7.2.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **dictionary:** 保留带点缩写的原形并拒绝空白原形 ([d2ebed8](https://github.com/solidSpoon/DashPlayer/commit/d2ebed87e3ee2dbf12946e42f72c79323899d16f))
+* **dictionary:** 支持带点缩写，补充 JSON 解析失败日志并升级 AI SDK ([3d595f0](https://github.com/solidSpoon/DashPlayer/commit/3d595f0af68e55111ac37fb2e28f9e278976596d))
+* **dictionary:** 记录云端词典 JSON 解析失败时的模型原文和结束原因 ([fd0c2c7](https://github.com/solidSpoon/DashPlayer/commit/fd0c2c7b1382d8a216fa0e3745594100515b89b8))
+* **player:** 按实测缩放比例统一小窗和大窗字幕跟随滚动 ([5aec420](https://github.com/solidSpoon/DashPlayer/commit/5aec4202929b9f30612477345d9f43b2fa6f06e3))
+* **player:** 统一小窗和大窗的字幕跟随滚动，修正缩放后的定位偏差 ([90f2415](https://github.com/solidSpoon/DashPlayer/commit/90f2415ee071ef78f8d6d38b80253f2dc62fde60))
+
 ## [7.2.1](https://github.com/solidSpoon/DashPlayer/compare/v7.2.0...v7.2.1) (2026-12-19)
 
 
