@@ -80,24 +80,3 @@
     border-color: var(--workspace-edge);
     box-shadow: 0 4px 20px rgb(30 24 12 / 3%);
 }
-
-/* 沿用控制区原有网格与按钮尺寸，只改变表面、描边和选中态。 */
-.playback-controls-grid > :is(button, div) {
-    background-color: var(--workspace-tile);
-    border-color: transparent;
-    box-shadow: none;
-}
-
-.playback-controls-grid > :is(button, div):hover {
-    background-color: var(--workspace-hover);
-}
-
-.playback-controls-grid > button[aria-checked="true"] {
-    background-color: color-mix(in srgb, #ffca3e 21%, var(--workspace-tile));
-}
-
-.playback-controls-grid button[aria-pressed="true"] {
-    background-color: #ffcf51;
-    color: #30230d;
-    box-shadow: none;
-}

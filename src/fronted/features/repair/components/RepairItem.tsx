@@ -424,7 +424,7 @@ const RepairItem = ({
                                         type="button"
                                         size="sm"
                                         variant="secondary"
-                                        className="px-2.5"
+                                        className="media-task-action px-2.5"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             onRemove();
@@ -433,7 +433,7 @@ const RepairItem = ({
                                         {t('playbackRepair.cancel')}
                                     </Button>
                                 ) : isProbing ? (
-                                    <Button type="button" size="sm" variant="secondary" disabled className="px-2.5">
+                                    <Button type="button" size="sm" variant="secondary" disabled className="media-task-action px-2.5">
                                         {t('playbackRepair.status.init')}
                                     </Button>
                                 ) : (
@@ -471,7 +471,7 @@ const RepairItem = ({
                                                         type="button"
                                                         size="sm"
                                                         variant="secondary"
-                                                        className="px-2.5 gap-1"
+                                                        className="media-task-action px-2.5 gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <RotateCcw className="h-3 w-3" />
@@ -490,7 +490,7 @@ const RepairItem = ({
                                                         type="button"
                                                         size="sm"
                                                         variant="secondary"
-                                                        className="px-2.5 gap-1"
+                                                        className="media-task-action px-2.5 gap-1"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <Wrench className="h-3 w-3" />
@@ -503,7 +503,7 @@ const RepairItem = ({
                                                 type="button"
                                                 size="sm"
                                                 variant="secondary"
-                                                className="px-2.5"
+                                                className="media-task-action px-2.5"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     onRepair();

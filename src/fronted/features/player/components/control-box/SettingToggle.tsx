@@ -37,10 +37,10 @@ export default function SettingToggle({
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         'group flex w-full items-center justify-start gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all duration-150 select-none cursor-pointer',
-        checked
-          ? 'border-border/70 bg-primary/15 text-foreground hover:bg-primary/20 hover:border-border'
-          : 'border-border/70 bg-muted/25 text-foreground/80 hover:bg-muted/50 hover:border-border hover:text-foreground',
         className,
+        checked
+          ? 'bg-[color-mix(in_srgb,#ffca3e_21%,var(--workspace-tile))] text-foreground hover:bg-[color-mix(in_srgb,#ffca3e_21%,var(--workspace-tile))]'
+          : 'text-foreground/80 hover:text-foreground',
       )}
     >
       {Icon && (

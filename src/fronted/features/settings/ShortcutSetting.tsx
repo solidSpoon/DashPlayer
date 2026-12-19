@@ -23,6 +23,8 @@ import { SettingKeyObj } from '@/common/types/store_schema';
 import { useForm, Controller, useWatch } from 'react-hook-form';
 import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/settings/settingsApi';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
+import { formatKeySymbol, parseShortcutList } from './shortcutFormat';
+import LearningInputSwitch from './components/LearningInputSwitch';
 import { Input } from '@/fronted/components/ui/input';
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import useSWR from 'swr';
@@ -36,68 +38,6 @@ type ShortcutFormValues = ShortcutSettingSaveVO;
 type ShortcutKey = keyof ShortcutFormValues;
 /** 默认绑定在设置仓库中的完整键名。 */
 type ShortcutStoreKey = `shortcut.${ShortcutKey}`;
-
-/**
- * 格式化单个按键为标准符号或名称。
- */
-const formatKeySymbol = (key: string): string => {
-    const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPod|iPad/i.test(navigator.platform);
-    const lower = key.toLowerCase();
-
-    switch (lower) {
-        case 'meta':
-        case 'cmd':
-        case 'command':
-            return isMac ? '⌘' : 'Win';
-        case 'alt':
-        case 'option':
-            return isMac ? '⌥' : 'Alt';
-        case 'shift':
-            return isMac ? '⇧' : 'Shift';
-        case 'ctrl':
-        case 'control':
-            return isMac ? '⌃' : 'Ctrl';
-        case 'space':
-        case ' ':
-            return 'Space';
-        case 'enter':
-        case 'return':
-            return isMac ? '↩' : 'Enter';
-        case 'backspace':
-            return isMac ? '⌫' : 'Backspace';
-        case 'escape':
-        case 'esc':
-            return 'Esc';
-        case 'arrowup':
-        case 'up':
-            return '↑';
-        case 'arrowdown':
-        case 'down':
-            return '↓';
-        case 'arrowleft':
-        case 'left':
-            return '←';
-        case 'arrowright':
-        case 'right':
-            return '→';
-        case 'slash':
-            return '/';
-        case 'tab':
-            return '⇥';
-        default:
-            return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
-    }
-};
-
-/**
- * 解析快捷键字符串，规范化并去重。
- */
-const parseShortcutList = (value: string): string[] => Array.from(new Set(
-    value
-        .split(',')
-        .map((item) => item.trim().replaceAll(' ', ''))
-        .filter((item) => item !== ''),
-));
 
 /**
  * 将快捷键数组转为配置存储的逗号分隔字符串。
@@ -133,7 +73,7 @@ function KeyBadge({ keys }: { keys: string }) {
     );
 }
 
-/** 录制弹窗在本地维护草稿，只有确认保存才替换当前操作的绑定。 */
+/** 录制弹窗始终保留操作行，录到按键后启用按钮，确认保存才替换当前绑定。 */
 const RecordDialog = ({
     title, description, value, defaultValue, onChange,
 }: {
@@ -241,22 +181,22 @@ const RecordDialog = ({
                             <Keyboard className="size-4" />
                             {isRecording ? t('shortcut.listeningPrompt') : t('shortcut.clickToListen')}
                         </span>
-                        {recordedShortcut ? (
-                            <KeyBadge keys={recordedShortcut} />
-                        ) : (
-                            <span className="text-xs text-muted-foreground">{t('shortcut.listeningPromptHint')}</span>
-                        )}
-                    </div>
-                    {recordedShortcut && (
-                        <div className="flex justify-end gap-2">
-                            <Button type="button" size="sm" variant="ghost" onClick={rerecord}>
-                                <RotateCcw />{t('shortcut.rerecord')}
-                            </Button>
-                            <Button type="button" size="sm" variant="secondary" onClick={appendRecordedShortcut}>
-                                <Plus />{t('shortcut.dialogAddRecorded')}
-                            </Button>
+                        <div className="flex h-10 w-full items-center overflow-auto">
+                            {recordedShortcut ? (
+                                <KeyBadge keys={recordedShortcut} />
+                            ) : (
+                                <span className="mx-auto text-xs text-muted-foreground">{t('shortcut.listeningPromptHint')}</span>
+                            )}
                         </div>
-                    )}
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" size="sm" variant="ghost" disabled={!recordedShortcut} onClick={rerecord}>
+                            <RotateCcw />{t('shortcut.rerecord')}
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary" disabled={!recordedShortcut} onClick={appendRecordedShortcut}>
+                            <Plus />{t('shortcut.dialogAddRecorded')}
+                        </Button>
+                    </div>
                 </div>
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-1">
@@ -316,7 +256,7 @@ interface ShortcutGroupConfig {
 }
 
 /**
- * 快捷键设置页面：展示全部动作并支持自动保存。
+ * 展示快捷键和学习页的输入框捕获选项，随表单自动保存。
  */
 const ShortcutSetting = () => {
     const { t } = useI18nTranslation('settings');
@@ -415,11 +355,12 @@ const ShortcutSetting = () => {
                     const keyMatch = keyValue && (keyValue.toLowerCase().includes(keyQuery)
                         || parseShortcutList(keyValue).some(combo => combo.split('+').map(formatKeySymbol)
                             .join('+').toLowerCase().includes(keyQuery)));
-                    return titleMatch || descMatch || keyMatch;
+                    const inputMatch = item.key === 'aiChat' && t('shortcut.items.aiChat.inInputs').toLowerCase().includes(query);
+                    return titleMatch || descMatch || keyMatch || inputMatch;
                 }),
             }))
             .filter((group) => group.items.length > 0);
-    }, [groups, searchQuery, bindings]);
+    }, [groups, searchQuery, bindings, t]);
 
     if (!ready) {
         return (
@@ -478,26 +419,29 @@ const ShortcutSetting = () => {
                                     render={({ field }) => {
                                         const defaultValue = SettingKeyObj[toShortcutStoreKey(item.key)];
                                         return (
-                                            <div className="shortcut-row">
-                                                <RecordDialog
-                                                    title={item.title}
-                                                    description={item.description}
-                                                    value={field.value}
-                                                    defaultValue={defaultValue}
-                                                    onChange={field.onChange}
-                                                />
-                                                {field.value !== defaultValue && (
-                                                    <button
-                                                        type="button"
-                                                        className="shortcut-reset"
-                                                        title={t('shortcut.resetDefault')}
-                                                        aria-label={`${t('shortcut.resetDefault')} · ${item.title}`}
-                                                        onClick={() => field.onChange(defaultValue)}
-                                                    >
-                                                        <RotateCcw className="size-4" />
-                                                    </button>
-                                                )}
-                                            </div>
+                                            <>
+                                                <div className="shortcut-row">
+                                                    <RecordDialog
+                                                        title={item.title}
+                                                        description={item.description}
+                                                        value={field.value}
+                                                        defaultValue={defaultValue}
+                                                        onChange={field.onChange}
+                                                    />
+                                                    {field.value !== defaultValue && (
+                                                        <button
+                                                            type="button"
+                                                            className="shortcut-reset"
+                                                            title={t('shortcut.resetDefault')}
+                                                            aria-label={`${t('shortcut.resetDefault')} · ${item.title}`}
+                                                            onClick={() => field.onChange(defaultValue)}
+                                                        >
+                                                            <RotateCcw className="size-4" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                {item.key === 'aiChat' && <LearningInputSwitch />}
+                                            </>
                                         );
                                     }}
                                 />

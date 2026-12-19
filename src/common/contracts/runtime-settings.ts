@@ -23,6 +23,7 @@ export const runtimeSettingKeys = [
     'shortcut.clearAdjust',
     'shortcut.nextPlaybackRate',
     'shortcut.aiChat',
+    'player.aiChatInInputs',
     'shortcut.addClip',
     'shortcut.dubbingRecord',
     'shortcut.openControlPanel',
@@ -49,6 +50,7 @@ export type RuntimeSettingKey = typeof runtimeSettingKeys[number];
  */
 export type RuntimeWritableSettingKey =
     | 'appearance.theme'
+    | 'player.aiChatInInputs'
     | 'player.autoPlayNext'
     | 'player.autoClipOnWatch'
     | 'transcription.segmentationMode'

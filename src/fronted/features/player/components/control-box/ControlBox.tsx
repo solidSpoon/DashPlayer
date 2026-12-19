@@ -38,7 +38,7 @@ import { useTranslation as useI18nTranslation } from 'react-i18next';
  */
 const TRACK_PILL_CLASS =
   'px-2.5 py-1 text-xs rounded-lg border transition-all duration-150 select-none font-medium shrink-0 whitespace-nowrap';
-const TRACK_PILL_ACTIVE_CLASS = 'bg-primary text-primary-foreground border-transparent shadow-xs';
+const TRACK_PILL_ACTIVE_CLASS = 'bg-[#ffcf51] text-[#30230d] border-transparent shadow-none';
 const TRACK_PILL_IDLE_CLASS =
   'bg-background/85 text-foreground/70 border-border/60 hover:bg-background hover:text-foreground';
 
@@ -91,6 +91,9 @@ function PanelPill({
 const getShortcut = (key: RuntimeSettingKey) => {
   return useSetting.getState().setting(key);
 };
+
+const TILE_CLASS = 'border-transparent bg-[var(--workspace-tile)] hover:bg-[var(--workspace-hover)] hover:border-transparent shadow-none';
+const ACTION_CLASS = cn(TILE_CLASS, 'col-span-1 @[620px]:col-span-2 w-full h-9');
 
 /** 展示播放控制项，按需在卡片内为窗口拖动区留出顶部空间。 */
 export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boolean }) {
@@ -167,11 +170,11 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
         'scrollbar-thin'
       )}
     >
-        <div className="playback-controls-grid grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
+        <div className="grid min-h-0 content-start auto-rows-min gap-2 grid-cols-1 @[440px]:grid-cols-2 @[620px]:grid-cols-6 @[920px]:grid-cols-10">
           {/* 字幕轨道：单一扁平网格内按公约数跨列（6 列占 3、10 列占 5，与侧栏 1:1 均分首行） */}
           <div
             data-testid="controlbar-track-group"
-            className="col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 pl-3 pr-1.5 py-1 min-h-9"
+            className={cn(TILE_CLASS, 'col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border pl-3 pr-1.5 py-1 min-h-9')}
           >
             <span className="text-xs font-medium text-foreground/80 select-none shrink-0 whitespace-nowrap">
               {t('controlBox.subtitleTracks')}
@@ -204,7 +207,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
           {/* 侧栏：译文与「随英文字幕隐藏」管的是同一块右侧字幕栏，收成一组，不再一处药丸一处开关。
               这里不再有「侧栏当前被隐藏」的说明行：它会随开关出现/消失而改变分组高度，
               整个面板网格跟着下移（主人明确不要这种跳动）；说明改由药丸 tooltip 与侧栏 chip 承担 */}
-          <div className="col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-col justify-center gap-0.5 rounded-xl border border-border/70 bg-muted/25 pl-3 pr-1.5 py-1 min-h-9">
+          <div className={cn(TILE_CLASS, 'col-span-1 @[440px]:col-span-2 @[620px]:col-span-3 @[920px]:col-span-5 flex flex-col justify-center gap-0.5 rounded-xl border pl-3 pr-1.5 py-1 min-h-9')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground/80 select-none shrink-0 whitespace-nowrap">
                 {t('controlBox.sideGroupLabel')}
@@ -241,7 +244,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
                   })
                 : t('controlBox.shortcutHint', { shortcut: repeatSingleShortcut })
             }
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="autoPause"
@@ -257,7 +260,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
                   })
                 : t('controlBox.autoPauseHint', { shortcut: autoPauseShortcut })
             }
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="autoPlayNext"
@@ -270,7 +273,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
               await setSetting('player.autoPlayNext', next ? 'true' : 'false');
             }}
             tooltipMd={t('controlBox.autoPlayNextHint')}
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="nightMode"
@@ -281,7 +284,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
               setSetting('appearance.theme', setting('appearance.theme') === 'dark' ? 'light' : 'dark');
             }}
             tooltipMd={t('controlBox.shortcutHint', { shortcut: getShortcut('shortcut.nextTheme') })}
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="fullScreen"
@@ -297,7 +300,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
               await swrMutate(SWR_KEY.WINDOW_SIZE);
             }}
             tooltipMd={t('controlBox.fullScreenHint')}
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           <SettingToggle
             id="podcstMode"
@@ -315,7 +318,7 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
                 }
             }}
             tooltipMd={t('controlBox.podcastModeHint')}
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
           {/* 挡字幕排在最后：它是画面上的一次性遮挡，与上面这些「放什么内容」的开关不同类 */}
           <SettingToggle
@@ -324,11 +327,11 @@ export default function ControlBox({ reserveTitleBar }: { reserveTitleBar: boole
             label={t('hardsubMask.label')}
             checked={hardsubMaskOn}
             onCheckedChange={() => toggleHardsubMask()}
-            className="col-span-1 @[620px]:col-span-2 h-9"
+            className={ACTION_CLASS}
           />
-          <TranscriptButton className="col-span-1 @[620px]:col-span-2 w-full" />
-          <AutoClipButton className="col-span-1 @[620px]:col-span-2 w-full" />
-          <ClearAdjustButton className="col-span-1 @[620px]:col-span-2 w-full h-9 rounded-xl border border-border/70 bg-muted/25 hover:bg-muted/50 hover:border-border px-3 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors shadow-none" />
+          <TranscriptButton className={ACTION_CLASS} />
+          <AutoClipButton className={ACTION_CLASS} />
+          <ClearAdjustButton className={cn(ACTION_CLASS, 'rounded-xl border px-3 text-xs font-medium text-foreground/80 hover:text-foreground transition-colors')} />
         </div>
     </div>
   );

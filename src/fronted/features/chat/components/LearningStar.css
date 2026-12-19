@@ -1,0 +1,61 @@
+@property --learning-star-frame {
+    syntax: "<integer>";
+    initial-value: 0;
+    inherits: false;
+}
+
+.learning-star {
+    display: block;
+    flex: none;
+    width: 96px;
+    aspect-ratio: 1;
+    background: url('../../../../../assets/brand/star/idle.png') center / contain no-repeat;
+}
+
+/* 首条消息完整露出，向上滚动时在玩偶身后逐渐淡出。 */
+.learning-messages {
+    padding-top: 114px;
+    scroll-padding-top: 114px;
+    mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 8%) 73px, black 114px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .learning-star:is([data-motion="hello"], [data-motion="read"], [data-motion="think"]) {
+        background-size: 800% 400%;
+        background-position:
+            calc(mod(var(--learning-star-frame), 8) * 100% / 7)
+            calc(round(down, var(--learning-star-frame) / 8, 1) * 100% / 3);
+        animation: study-gesture 1.28s steps(32, jump-none);
+    }
+    .learning-star[data-motion="idle"] {
+        background-image: url('../../../../../assets/brand/star/blink.webp');
+    }
+    .learning-star[data-motion="reply"] {
+        background-image: url('../../../../../assets/brand/star/smile.png');
+        animation: study-nod 2.8s ease-in-out infinite;
+    }
+    .learning-star[data-motion="hello"] { background-image: url('../../../../../assets/brand/star/hello-frames.webp'); }
+    .learning-star[data-motion="read"] {
+        background-image: url('../../../../../assets/brand/star/read-frames.webp');
+        animation-duration: 1.6s;
+    }
+    .learning-star[data-motion="think"] {
+        background-image: url('../../../../../assets/brand/star/think-frames.webp');
+        animation: study-ponder 3s steps(32, jump-none) infinite;
+    }
+}
+
+@keyframes study-gesture {
+    to { --learning-star-frame: 31; }
+}
+
+@keyframes study-ponder {
+    0% { --learning-star-frame: 0; }
+    70%, 100% { --learning-star-frame: 31; }
+}
+
+@keyframes study-nod {
+    0%, 36%, 100% { transform: none; }
+    13% { transform: translateY(2px) rotate(-4deg); }
+    24% { transform: translateY(-1px) rotate(2deg); }
+}

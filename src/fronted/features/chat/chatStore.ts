@@ -23,9 +23,6 @@ import { getRendererLogger } from '@/fronted/log/simple-logger';
 
 const logger = getRendererLogger('LearningStore');
 
-/** 左侧会话栏筛选模式。 */
-export type LearningSessionFilter = 'current' | 'all';
-
 /** 视频学习工作台状态。 */
 export type ChatPanelState = {
     /** 学习页是否处于可见状态（为 false 时保持播放器完整可见）。 */
@@ -42,12 +39,12 @@ export type ChatPanelState = {
     error: string | null;
     /** Pi 运行环境与云端模型就绪上下文。 */
     context: PiLearningContextVO | null;
-    /** 左侧会话栏过滤模式：仅看当前视频或查看全部视频。 */
-    sessionFilter: LearningSessionFilter;
     /** 附着在输入框上方的当前位置/台词上下文胶囊（可手动移除）。 */
     attachedAnchor: PiLearningAnchor | null;
     /** 受控输入框文本。 */
     input: string;
+    /** 暂离学习页时的草稿选区，起止位置相同时表示光标。 */
+    inputSelection: { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null;
     /** 是否正在刷新会话列表。 */
     loadingSessions: boolean;
     /** 是否正在加载某条会话详情。 */
@@ -76,8 +73,6 @@ export type ChatPanelActions = {
     startNewSession: () => void;
     /** 删除指定历史会话。 */
     deleteSession: (sessionId: string) => Promise<void>;
-    /** 切换左侧过滤模式（当前视频 / 全部）。 */
-    setSessionFilter: (filter: LearningSessionFilter) => void;
     /** 用单条字幕句构建或更新输入框上下文胶囊。 */
     setAnchorFromSentence: (sentence: Sentence) => void;
     /** 清空输入框上方的上下文胶囊。 */
@@ -135,9 +130,9 @@ const initialState = (): ChatPanelState => ({
     items: [],
     error: null,
     context: null,
-    sessionFilter: 'current',
     attachedAnchor: null,
     input: '',
+    inputSelection: null,
     loadingSessions: false,
     loadingDetail: false,
     sending: false,
@@ -181,6 +176,7 @@ const useChatPanel = create(
             set({ learningVisible: false });
         },
 
+        /** 换视频时同时清空草稿和选区。 */
         onVideoChanged: () => {
             set({
                 learningVisible: false,
@@ -190,7 +186,7 @@ const useChatPanel = create(
                 error: null,
                 attachedAnchor: null,
                 input: '',
-                sessionFilter: 'current',
+                inputSelection: null,
             });
         },
 
@@ -287,10 +283,6 @@ const useChatPanel = create(
             });
         },
 
-        setSessionFilter: (sessionFilter: LearningSessionFilter) => {
-            set({ sessionFilter });
-        },
-
         setAnchorFromSentence: (sentence: Sentence) => {
             set({ attachedAnchor: buildAnchorFromSentence(sentence) });
         },
@@ -306,10 +298,12 @@ const useChatPanel = create(
             }
         },
 
+        /** 草稿变化后，旧选区不再适用。 */
         setInput: (input: string) => {
-            set({ input });
+            set({ input, inputSelection: null });
         },
 
+        /** 提交问题时清空草稿和选区，选择题回复不影响未发送的草稿。 */
         sendMessage: async (text: string, choiceReply) => {
             const trimmed = text.trim();
             if (!trimmed || get().sending) {
@@ -326,7 +320,7 @@ const useChatPanel = create(
 
             set({ sending: true, error: null });
             if (!choiceReply) {
-                set({ input: '' });
+                get().setInput('');
             }
 
             try {

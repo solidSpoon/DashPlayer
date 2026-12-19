@@ -20,6 +20,7 @@ try {
     browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
     const page = await browser.newPage();
     await page.evaluate(bundle.outputFiles[0].text);
+    const studyModes = ['hello', 'read', 'think'];
     /** 按动作名、帧数和像素高度导出透明素材。安装动画按整周期采样，避免重复末帧。 */
     async function render(mode, count, size = 160) {
         const frames = [];
@@ -44,8 +45,8 @@ try {
             return gif;
         }
         const output = join(temp, mode + '.webp');
-        // 侧栏用八列四行的静态帧图，由页面控制重播，避免浏览器复用已播完的动图。
-        if (mode === 'duet' || mode === 'dock' || mode === 'gaze') {
+        // 侧栏和学习页用八列四行的静态帧图，由页面控制重播，避免浏览器复用已播完的动图。
+        if (mode === 'duet' || mode === 'dock' || mode === 'gaze' || studyModes.includes(mode)) {
             execFileSync('ffmpeg', [
                 '-v', 'error', '-i', join(temp, mode + '-%d.png'), '-vf', 'tile=8x4',
                 '-frames:v', '1', join(temp, mode + '-sheet.png'),
@@ -58,20 +59,26 @@ try {
         execFileSync('img2webp', ['-loop', blink ? '0' : '1', '-lossless', ...inputs, '-o', output]);
         return output;
     }
-    const files = {
-        'idle.png': await render('idle', 1, 512),
-        'smile.png': await render('smile', 1, 512),
-        'blink.webp': await render('blink', 7),
-        'refresh.webp': await render('refresh', 33, 448),
-        'mastered.webp': await render('mastered', 30),
-    };
-    files['gaze-frames.webp'] = await render('gaze', 32, 240);
-    files['dock-frames.webp'] = await render('dock', 32, 240);
-    files['duet-frames.webp'] = await render('duet', 32, 240);
-    files['duet.png'] = join(temp, 'duet-31.png');
-    const installer = await render('install', 56, 360);
-    copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
-    for (const [name, path] of Object.entries(files)) copyFileSync(path, join(destination, name));
+    for (const mode of studyModes) {
+        const sheet = await render(mode, 32, 192);
+        copyFileSync(sheet, join(destination, mode + '-frames.webp'));
+    }
+    if (!process.argv.includes('--study-only')) {
+        const files = {
+            'idle.png': await render('idle', 1, 512),
+            'smile.png': await render('smile', 1, 512),
+            'blink.webp': await render('blink', 7),
+            'refresh.webp': await render('refresh', 33, 448),
+            'mastered.webp': await render('mastered', 30),
+        };
+        files['gaze-frames.webp'] = await render('gaze', 32, 240);
+        files['dock-frames.webp'] = await render('dock', 32, 240);
+        files['duet-frames.webp'] = await render('duet', 32, 240);
+        files['duet.png'] = join(temp, 'duet-31.png');
+        const installer = await render('install', 56, 360);
+        copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
+        for (const [name, path] of Object.entries(files)) copyFileSync(path, join(destination, name));
+    }
 } finally {
     await browser?.close();
     rmSync(temp, { recursive: true });

@@ -218,8 +218,16 @@
                 "description": "在已勾选的播放模式预设之间循环切换"
             },
             "aiChat": {
-                "title": "打开 AI 对话",
-                "description": "唤起 AI 对话面板"
+                "title": "开关 AI 对话",
+                "description": "打开或关闭整句学习页。按 Esc 返回播放器。",
+                "toggleLearning": "打开或关闭学习页",
+                "returnToPlayer": "返回播放器",
+                "shortcutLabel": "学习页快捷键",
+                "editShortcut": "修改快捷键",
+                "inInputs": "打字时也能用快捷键",
+                "slashHint": "开启时，按 / 打开或关闭学习页。\n关闭时，按 / 输入斜杠。",
+                "inputHint": "开启时，按快捷键打开或关闭学习页。\n关闭时，按键保留原来的功能。",
+                "unboundHint": "请先设置学习页快捷键。"
             },
             "addClip": {
                 "title": "添加收藏片段",
