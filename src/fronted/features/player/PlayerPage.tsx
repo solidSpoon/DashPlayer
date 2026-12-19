@@ -48,7 +48,6 @@ const PlayerWithControlsPage = () => {
     const { data: windowState } = useSWR(SWR_KEY.WINDOW_SIZE, playerApi.getWindowState);
     const isMac = useSystem((s) => s.isMac);
     const showSideBar = useLayout((state) => state.showSideBar);
-    const titleBarHeight = useLayout((state) => state.titleBarHeight);
     const uiFullScreen = useLayout((s) => s.fullScreen);
     const videoLoaded = useFile((s) => s.videoLoaded);
     const w = cpW.bind(
@@ -389,7 +388,7 @@ const PlayerWithControlsPage = () => {
             window.removeEventListener('resize', updatePos);
             observer?.disconnect();
         };
-    }, [titleBarHeight, showPreview]);
+    }, [showPreview]);
 
     const gridTemplate = () => {
         if (showPlayer && w('xl')) {

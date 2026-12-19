@@ -3,14 +3,12 @@
  */
 import {create} from 'zustand';
 import {subscribeWithSelector} from 'zustand/middleware';
-import { backendClient } from '@/fronted/infrastructure/electron/backendClient';
 
-const api = backendClient;
 export type ScreenSize = 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 const SCREEN_SIZES: ScreenSize[] = ['sm', 'md', 'lg', 'xl', '2xl'];
+/** 记录当前窗口尺寸分级、布局和播放模式。 */
 export type UseLayoutState = {
     showSideBar: boolean;
-    titleBarHeight: number;
     width: ScreenSize;
     height: ScreenSize;
     fullScreen: boolean;
@@ -29,7 +27,6 @@ const useLayout = create<UseLayoutState & UseLayoutActions>()(
     subscribeWithSelector((set) => ({
         showSideBar: true,
         chatting: false,
-        titleBarHeight: 0,
         width: '2xl',
         height: '2xl',
         fullScreen: false,
@@ -48,13 +45,6 @@ const useLayout = create<UseLayoutState & UseLayoutActions>()(
         }
     }))
 );
-api.call('system/info').then((sysInfo) => {
-    if (sysInfo.isWindows) {
-        useLayout.setState({titleBarHeight: 28});
-    } else {
-        useLayout.setState({titleBarHeight: 0});
-    }
-});
 
 const updateSize = () => {
     const width = window.innerWidth;
