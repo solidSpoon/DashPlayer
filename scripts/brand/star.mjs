@@ -492,3 +492,29 @@ window.renderStar = function renderStar(mode, progress, size) {
     if (installer) drawInstallerFloor(ctx, size);
     return frame.toDataURL('image/png').split(',')[1];
 };
+
+/** 绘制安装页搭档，探头时向上看，步骤横幅中看向左下方。返回独立画布以保留当前姿势。 */
+export function renderInstallerPair(peek) {
+    pose('idle', 0);
+    group.rotation.set(peek ? -0.28 : 0.18, peek ? -0.15 : -0.25, peek ? -0.14 : 0.07);
+    for (const { pupil } of eyes) {
+        pupil.position.x += peek ? -0.042 : -0.069;
+        pupil.position.y += peek ? 0.045 : -0.052;
+    }
+    group.scale.setScalar(0.7);
+    group.position.set(0.695, -0.29, 0.09);
+    renderer.render(scene, camera);
+    const c = document.createElement('canvas');
+    c.width = c.height = 768;
+    const ctx = c.getContext('2d');
+    drawLetter(ctx, 768, 0.53, false, true);
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.shadowColor = 'rgba(53,32,12,.42)';
+    ctx.shadowOffsetY = 7;
+    ctx.shadowBlur = 15;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    ctx.drawImage(canvas, 0, 0);
+    return c;
+}

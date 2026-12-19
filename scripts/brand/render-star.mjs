@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,8 +7,12 @@ import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 
 const destination = fileURLToPath(new URL('../../assets/brand/star/', import.meta.url));
+const backgroundsOnly = process.argv.includes('--backgrounds-only');
+const installOnly = process.argv.includes('--install-only');
+const studyOnly = process.argv.includes('--study-only');
+if ([backgroundsOnly, installOnly, studyOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
 const bundle = await build({
-    entryPoints: [fileURLToPath(new URL('./star.mjs', import.meta.url))],
+    entryPoints: [fileURLToPath(new URL(backgroundsOnly ? './installers.mjs' : './star.mjs', import.meta.url))],
     bundle: true,
     loader: { '.svg': 'text' },
     write: false,
@@ -59,20 +63,23 @@ try {
         execFileSync('img2webp', ['-loop', blink ? '0' : '1', '-lossless', ...inputs, '-o', output]);
         return output;
     }
-    const installOnly = process.argv.includes('--install-only');
-    const studyOnly = process.argv.includes('--study-only');
-    if (installOnly && studyOnly) throw new Error('请只选择一组要导出的素材');
-    if (!installOnly) {
+    if (backgroundsOnly) {
+        const assets = new URL('../../assets/', import.meta.url);
+        const icon = readFileSync(new URL('icons/icon.png', assets)).toString('base64');
+        const images = await page.evaluate((url) => window.renderInstallers(url), 'data:image/png;base64,' + icon);
+        for (const [name, data] of Object.entries(images)) writeFileSync(new URL(name, assets), Buffer.from(data, 'base64'));
+    }
+    if (!backgroundsOnly && !installOnly) {
         for (const mode of studyModes) {
             const sheet = await render(mode, 32, 192);
             copyFileSync(sheet, join(destination, mode + '-frames.webp'));
         }
     }
-    if (!studyOnly) {
+    if (!backgroundsOnly && !studyOnly) {
         const installer = await render('install', 56, 480);
         copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
     }
-    if (!installOnly && !studyOnly) {
+    if (!backgroundsOnly && !installOnly && !studyOnly) {
         const files = {
             'idle.png': await render('idle', 1, 512),
             'smile.png': await render('smile', 1, 512),

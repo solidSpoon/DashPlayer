@@ -30,6 +30,18 @@
 
 [安装窗口](../../icons/install.gif)沿用侧栏搭档的造型，星星从字母旁起跳，碰肩落地后眨眼，循环衔接。以 1920 × 1920 像素渲染，缩采样为 480 × 480 像素，每帧 40 毫秒，56 帧共 2.24 秒。深灰色字母采用带白色包边和浅灰侧面的立体贴纸造型，哑光字面用柔和明暗表现厚度。星星沿用侧栏的哑光材质，不加描边，靠近时在贴纸上留下投影。两者站在同一片暖灰色地面上。星星起跳时脚下的接触阴影淡出，保留随高度散开的投影。此造型仅用于 Windows 安装窗口，可单独运行 `node scripts/brand/render-star.mjs --install-only` 重新导出。
 
+## 安装窗口背景
+
+[安装窗口绘图代码](../../../scripts/brand/installers.mjs) 与动画共用 [星星模型及字母路径绘制代码](../../../scripts/brand/star.mjs)。安装包直接引用导出的文件，修改造型后需分别导出动画和背景。
+
+| 场景 | 输出文件 | 构图 |
+| --- | --- | --- |
+| macOS 拖放安装 | [原图](../../dmg/background.png)、[双倍图](../../dmg/background@2x.png) | 640 × 500，箭头中心（320，194），图标由 Finder 绘制，坐标见 [打包配置](../../../forge.config.ts)。底部为路径栏预留空间。 |
+| Windows 安装向导欢迎及完成页 | [背景](../../wix/background.bmp) | 493 × 312，左侧使用[正式图标](../../icons/icon.png)和探头搭档，右侧留给系统文字。 |
+| Windows 安装步骤 | [顶部横幅](../../wix/banner.bmp) | 493 × 58，右侧星星看向左下方。 |
+
+在仓库根目录执行 `node scripts/brand/render-star.mjs --backgrounds-only` 可单独生成以上四个文件，不需要已有背景或预览图。欢迎页使用系统字体，在不同系统上重新导出时字形可能略有差别。
+
 ## 在界面中使用
 
 移动端和桌面端可以按需直接导入图片。同一组素材共用相同的构图，按正方形等比显示，保留动作留白。装饰图用空的替代文本，操作结果由界面文字说明。
@@ -43,6 +55,7 @@
 ```sh
 npm install --prefix scripts/brand --no-save --package-lock=false three@0.180.0 esbuild@0.25.12
 node scripts/brand/render-star.mjs
+node scripts/brand/render-star.mjs --backgrounds-only
 ```
 
-[导出脚本](../../../scripts/brand/render-star.mjs) 会覆盖本目录的十二份图片及安装动画。调整图标路径或动作后，检查浅色和深色背景上的边缘，并确认起跳和落地时没有裁切。
+[导出脚本](../../../scripts/brand/render-star.mjs) 不带参数时会覆盖本目录的十二份图片及安装动画。调整图标路径或动作后，检查浅色和深色背景上的边缘，并确认起跳和落地时没有裁切。
