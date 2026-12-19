@@ -3,11 +3,11 @@ import { type IndexLocationWithAlign, Virtuoso, type VirtuosoHandle } from 'reac
 import { Crosshair, Play, Search, Square, Volume2, X } from 'lucide-react';
 import { usePlayerState } from '@/fronted/features/player/playerState';
 import useTranslation from '@/fronted/features/player/translationStore';
-import useSystem from '@/fronted/hooks/useSystem';
 import { cn } from '@/fronted/lib/utils';
 import type { Sentence } from '@/common/types/SentenceC';
 import type { PiLearningAnchor } from '@/common/contracts/pi-learning';
 
+/** 右栏台词的引用、原声试听和跳转操作。 */
 interface TranscriptSidebarProps {
     /** 当前已附加到输入框的上下文锚点，用于在列表中温和标出。 */
     attachedAnchor: PiLearningAnchor | null;
@@ -25,7 +25,7 @@ interface TranscriptSidebarProps {
  * 视频学习工作台右侧「台词脚本」面板（支持自适应宽度与三档视觉焦点）。
  *
  * 设计特点：
- * - 无冗余标题、网格线与时间戳噪音，顶部直接提供搜索框与定位按钮（macOS 自动避开 40px 拖拽区）；
+ * - 无冗余标题、网格线与时间戳噪音，顶部直接提供搜索框与定位按钮，避开顶部窗口控件；
  * - 按观看进度区分三档对比度：当前句/引用句高对比突出、已看过的前文退后一档、未看过的后文再轻一档；
  * - 单击任意一句即可切换左下角输入上下文，悬停浮现原声试听与跳回播放按钮。
  */
@@ -36,7 +36,6 @@ export default function TranscriptSidebar({
     onPlaySentence,
     onJumpToSentence,
 }: TranscriptSidebarProps) {
-    const isMac = useSystem((state) => state.isMac);
     const sentences = usePlayerState((state) => state.sentences);
     const currentSentence = usePlayerState((state) => state.currentSentence);
     const translations = useTranslation((state) => state.translations);
@@ -99,10 +98,9 @@ export default function TranscriptSidebar({
     }, [currentFilteredPos]);
 
     return (
-        <aside className="flex h-full w-full flex-col bg-background">
-            {/* 顶部工具行：macOS 下预留 40px 窗口拖拽安全区，非 macOS 保留轻量上边距 */}
+        <aside className="flex h-full w-full flex-col bg-muted/20 pt-11">
             {sentences.length > 0 && (
-                <div className={cn('flex shrink-0 items-center gap-1.5 px-3 pb-2.5', isMac ? 'pt-11' : 'pt-3.5')}>
+                <div className="flex shrink-0 items-center gap-1.5 px-3 pb-2.5">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-muted/55 px-2.5 py-1.5 transition-colors focus-within:bg-muted/80 focus-within:ring-1 focus-within:ring-border/80 dark:bg-muted/40">
                         <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
                         <input
@@ -136,7 +134,7 @@ export default function TranscriptSidebar({
                 </div>
             )}
 
-            <div className={cn('min-h-0 flex-1', sentences.length === 0 && (isMac ? 'pt-11' : 'pt-3.5'))}>
+            <div className="min-h-0 flex-1">
                 {sentences.length === 0 ? (
                     <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-muted-foreground/80">
                         当前视频尚未挂载字幕

@@ -222,6 +222,28 @@ function pose(mode, u) {
     grin.visible = smile;
 }
 
+/** 学习页的招呼、阅读和思考动作均从常态起落，循环时首尾姿势一致。 */
+function studyPose(mode, u) {
+    const hello = mode === 'hello';
+    const read = mode === 'read';
+    const weight = Math.sin(Math.PI * u) ** 2;
+    const glance = weight * Math.sin(2 * Math.PI * u);
+    const hop = hello ? Math.max(0, 1 - ((u - 0.38) / 0.21) ** 2) : 0;
+    const squash = hello ? 0.12 * bump(u, 0.13, 0.06) + 0.1 * bump(u, 0.63, 0.05) : 0;
+    const blink = read ? 0.77 : 0.19;
+    pose(hello && u > 0.22 && u < 0.68 ? 'smile' : 'blink', 0.5 + (u - blink) * 5);
+    group.position.y += 0.23 * hop - 0.84 * squash;
+    group.scale.set(1 + 0.5 * squash, 1 - squash, 1);
+    group.rotation.x += (hello ? 0.06 : read ? 0.24 : -0.14) * weight;
+    group.rotation.y += 0.18 * weight + (hello ? 0.28 : -0.33) * glance;
+    group.rotation.z += hello ? 0.2 * hop - 0.1 * bump(u, 0.72, 0.1) : (read ? -0.09 : 0.14) * weight;
+    for (const { pupil, brow, sign } of eyes) {
+        pupil.position.x -= (read ? 0.075 : 0.045) * glance;
+        pupil.position.y += (hello ? 0 : read ? -0.045 : 0.044) * weight;
+        if (!hello && !read) brow.position.y += sign * 0.03 * weight;
+    }
+}
+
 // 字母直接读取主图标路径和填色，避免重新建模改变笔画和比例。
 const glyph = icon.getElementById('glyph');
 const outline = glyph?.getAttribute('d');
@@ -358,7 +380,8 @@ window.renderStar = function renderStar(mode, progress, size) {
         duet(u, installer);
     } else {
         group.position.x = group.position.z = 0;
-        pose(mode, progress);
+        if (['hello', 'read', 'think'].includes(mode)) studyPose(mode, progress);
+        else pose(mode, progress);
     }
     renderer.render(scene, camera);
     const frame = document.createElement('canvas');
