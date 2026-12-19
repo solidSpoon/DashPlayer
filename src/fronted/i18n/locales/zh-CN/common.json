@@ -104,6 +104,8 @@
     "wordConsentCloud": "停留 300 毫秒后，当前及前后各最多三条英文字幕将发往云端，可能产生费用。",
     "wordConsentLocal": "停留 300 毫秒后，在本机结合前后各最多三条英文字幕解释用法。",
     "wordEnable": "开启语境释义",
+    "wordContextError": "未能获取语境释义。",
+    "wordRetry": "重试",
     "wordError": "查询失败，请刷新重试或检查词典设置。",
     "quickDownloadPlaceholder": "粘贴视频链接，按回车下载",
     "quickDownloadAction": "开始下载",

@@ -104,6 +104,8 @@
     "wordConsentCloud": "After 300 ms, this line and up to three English subtitles on either side are sent to the cloud. Charges may apply.",
     "wordConsentLocal": "After 300 ms, this line and up to three subtitles on either side are interpreted on this device.",
     "wordEnable": "Enable contextual definitions",
+    "wordContextError": "Couldn’t load the explanation for this sentence.",
+    "wordRetry": "Retry",
     "wordError": "Lookup failed. Refresh or check your dictionary settings.",
     "quickDownloadPlaceholder": "Paste a video link and press Enter to download",
     "quickDownloadAction": "Download",
