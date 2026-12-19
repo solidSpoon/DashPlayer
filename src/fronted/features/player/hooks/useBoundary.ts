@@ -1,18 +1,15 @@
 /**
  * 负责计算字幕容器的可视边界（包含上下安全内边距），并同步给字幕滚动状态机使用。
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSubtitleScroll from './useSubtitleScroll';
 
-export interface Ele {
-    /**
-     * y 顶部安全边界（基于 viewport 绝对坐标）
-     */
-    yt: number;
-    /**
-     * y 底部安全边界（基于 viewport 绝对坐标）
-     */
-    yb: number;
+/** 字幕容器的安全边界，位置与字幕行使用同一视口坐标系。 */
+export interface SubtitleBoundary {
+    top: number;
+    bottom: number;
+    /** 垂直方向每个布局像素对应的视口像素数。 */
+    scale: number;
 }
 
 /**
@@ -27,11 +24,31 @@ interface UseBoundaryOptions {
     paddingBottom?: number;
 }
 
+/**
+ * 同时测量容器位置和纵向缩放比，将布局像素表示的安全间距换算到视口坐标。
+ * 容器隐藏或尚无布局高度时不参与跟随。
+ */
+export function measureSubtitleBoundary(
+    element: HTMLDivElement,
+    paddingTop = DEFAULT_SAFE_PADDING_TOP,
+    paddingBottom = DEFAULT_SAFE_PADDING_BOTTOM,
+): SubtitleBoundary | null {
+    const rect = element.getBoundingClientRect();
+    const layoutHeight = element.offsetHeight;
+    if (rect.height <= 0 || layoutHeight <= 0) {
+        return null;
+    }
+    const scale = rect.height / layoutHeight;
+    const top = rect.top + paddingTop * scale;
+    return { top, bottom: Math.max(top, rect.bottom - paddingBottom * scale), scale };
+}
+
 /** 注册字幕容器的实时测量函数，返回绑定容器的引用。安全间距以像素计。 */
 const useBoundary = (options?: UseBoundaryOptions) => {
     const boundaryRef = useRef<HTMLDivElement>(null);
-    const paddingTop = options?.paddingTop ?? DEFAULT_SAFE_PADDING_TOP;
-    const paddingBottom = options?.paddingBottom ?? DEFAULT_SAFE_PADDING_BOTTOM;
+    const [viewportShortfall, setViewportShortfall] = useState(0);
+    const paddingTop = options?.paddingTop;
+    const paddingBottom = options?.paddingBottom;
 
     useEffect(() => {
         const element = boundaryRef.current;
@@ -40,17 +57,14 @@ const useBoundary = (options?: UseBoundaryOptions) => {
         }
 
         /** 预览缩放和平移不会触发尺寸观察器，切句时必须与字幕行一起读取视口坐标。 */
-        const measureBoundary = (): Ele | null => {
-            const rect = element.getBoundingClientRect();
-            if (rect.height === 0) {
-                return null;
-            }
-            const yt = rect.top + paddingTop;
-            return { yt, yb: Math.max(yt, rect.bottom - paddingBottom) };
-        };
+        const measureBoundary = () => measureSubtitleBoundary(element, paddingTop, paddingBottom);
 
         /** 容器尺寸变化时，即使没有切句也要重新检查当前行。 */
-        const updateBoundary = () => useSubtitleScroll.getState().setBoundaryReader(measureBoundary);
+        const updateBoundary = () => {
+            // 虚拟列表在尺寸变化时记录的是缩放后的视口高度，补齐少渲染的布局范围。
+            setViewportShortfall(Math.max(0, element.offsetHeight - element.getBoundingClientRect().height));
+            useSubtitleScroll.getState().setBoundaryReader(measureBoundary);
+        };
         updateBoundary();
         const resizeObserver = new ResizeObserver(updateBoundary);
         resizeObserver.observe(element);
@@ -65,6 +79,7 @@ const useBoundary = (options?: UseBoundaryOptions) => {
 
     return {
         setBoundaryRef: boundaryRef,
+        viewportShortfall,
     };
 };
 

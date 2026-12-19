@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Virtuoso } from 'react-virtuoso';
+import { Virtuoso, type SizeFunction } from 'react-virtuoso';
 import { shallow } from 'zustand/shallow';
 import { twJoin } from 'tailwind-merge';
 import SideSentence from '../SideSentence';
@@ -25,6 +25,9 @@ const VIRTUOSO_COMPONENTS = {
     Footer: VirtuosoFooter,
 };
 
+/** 用未缩放的布局尺寸建立行高索引，避免小窗下按行定位时再次计入缩放比例。 */
+const measureItemSize: SizeFunction = (element, field) => element[field];
+
 /** 生成稳定的 Virtuoso 行键，避免增量追加/头插时复用错位节点。 */
 const computeVirtuosoItemKey = (_index: number, item: Sentence) => `${item.fileHash}-${item.index}`;
 
@@ -40,7 +43,7 @@ export default function Subtitle() {
         loopPassThrough: s.loopPassThrough,
         virtualGroup: s.virtualGroup,
     }), shallow);
-    const { setBoundaryRef } = useBoundary();
+    const { setBoundaryRef, viewportShortfall } = useBoundary();
 
     const scrollerRef = useRef<HTMLElement | Window | null>(null);
     /** 卸载当前滚动容器上用户输入监听的函数；容器（重）挂载时先卸载旧监听 */
@@ -423,9 +426,10 @@ export default function Subtitle() {
                 <Virtuoso
                     onScroll={onScrolling}
                     scrollerRef={handleScrollerRef}
-                    increaseViewportBy={200}
+                    increaseViewportBy={{ top: 200, bottom: 200 + viewportShortfall }}
                     minOverscanItemCount={{ top: 3, bottom: 6 }}
                     defaultItemHeight={55}
+                    itemSize={measureItemSize}
                     ref={setVirtuoso}
                     className={twJoin(
                         'h-full w-full overflow-y-auto text-stone-600 dark:text-neutral-200 py-2',
