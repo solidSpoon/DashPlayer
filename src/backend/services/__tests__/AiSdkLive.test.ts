@@ -1,4 +1,3 @@
-import { ResourceFallbackServiceImpl } from '@/backend/services/ResourceFallbackService';
 import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -183,7 +182,6 @@ describeLive('AI SDK 真实连接测试（门控）', () => {
                 wordRepo,
                 new BuiltinDictionaryStoreImpl(memoryDb.db, new WinkEnglishTextAnalyzer()),
                 { getActiveModelId: vi.fn(), generate: vi.fn() },
-                new ResourceFallbackServiceImpl(),
             );
 
             const result = await service.transWord('serendipity', true);

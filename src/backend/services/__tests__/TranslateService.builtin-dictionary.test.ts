@@ -1,4 +1,3 @@
-import { ResourceFallbackServiceImpl } from '@/backend/services/ResourceFallbackService';
 import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,7 +65,6 @@ describe('单词查询的预置词典优先链路', () => {
             wordTranslatesRepository,
             builtinDictionaryStore,
             local,
-            new ResourceFallbackServiceImpl(),
         );
         return { service, aiProviderService, wordTranslatesRepository, local, previews };
     };
@@ -114,6 +112,65 @@ describe('单词查询的预置词典优先链路', () => {
         expect(result).toMatchObject({ word: 'cancel', bnc: 3183 });
         expect(aiProviderService.getModel).not.toHaveBeenCalled();
         expect(await wordTranslatesRepository.findOne('cancel', 'openai')).toBeNull();
+    });
+
+    it('词典模型请求失败后，再次悬停同一个词可以立即获取语境释义', async () => {
+        const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
+        const { service, local } = buildService({
+            dictionaryProvider: Promise.resolve('local'), words: [{ word: 'idea', ...entry }],
+        });
+        const request = {
+            word: 'idea', mode: 'generate' as const,
+            context: { sentence: 'Good idea.', surface: 'idea', start: 5 },
+        };
+        const context = {
+            lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
+            meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
+        };
+        local.generate.mockRejectedValueOnce(new Error('连接超时')).mockResolvedValueOnce({ entry, context });
+        expect(await service.lookup({ ...request, requestId: 'first' })).toMatchObject({
+            failed: true, entry: { word: 'idea', ...entry }, context: null,
+        });
+        expect((await service.lookup({ ...request, requestId: 'second' })).context).toEqual(context);
+        expect((await service.lookup({ ...request, requestId: 'preview', mode: 'preview' })).context).toEqual(context);
+    });
+
+    it('一条语境回复格式错误时保留本地释义，下一次查词仍能正常生成', async () => {
+        const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
+        const context = {
+            lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
+            meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
+        };
+        const model = new MockLanguageModelV4({
+            doStream: [{ entry }, { entry, context }].map(result => ({
+                stream: new ReadableStream<LanguageModelV4StreamPart>({
+                    /** 第一次缺少语境，第二次返回符合约定的完整词卡。 */
+                    start(controller) {
+                        controller.enqueue({ type: 'text-start', id: '1' });
+                        controller.enqueue({ type: 'text-delta', id: '1', delta: JSON.stringify(result) });
+                        controller.enqueue({ type: 'text-end', id: '1' });
+                        controller.enqueue({
+                            type: 'finish', finishReason: { unified: 'stop', raw: 'stop' },
+                            usage: {
+                                inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                                outputTokens: { total: 20, text: 20, reasoning: 0 },
+                            },
+                        });
+                        controller.close();
+                    },
+                }),
+            })),
+        });
+        const { service, wordTranslatesRepository } = buildService({
+            dictionaryProvider: Promise.resolve('openai'), words: [{ word: 'idea', ...entry }], model,
+        });
+        const target = { sentence: 'Good idea.', surface: 'idea', start: 5 };
+        const request = { word: 'idea', context: target, mode: 'generate' as const };
+        expect(await service.lookup({ ...request, requestId: 'first' })).toMatchObject({
+            failed: true, entry: { word: 'idea', ...entry }, context: null,
+        });
+        expect(await wordTranslatesRepository.findOne(contextKey(target), 'openai')).toBeNull();
+        expect((await service.lookup({ ...request, requestId: 'second' })).context).toEqual(context);
     });
 
     it('讲解和翻译边生成边显示，再次悬停接上已有内容，完成前不保存片段', async () => {

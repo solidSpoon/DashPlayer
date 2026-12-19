@@ -480,8 +480,8 @@ const ServiceResourceSetting: React.FC = () => {
         });
     }, [hardware, t]);
 
-    /** 云端是否处于回退中（字幕翻译或词典已落到基础资源）。 */
-    const cloudFallback = Boolean(fallbackState?.subtitleTranslation || fallbackState?.dictionary);
+    /** 显示最近一次字幕翻译回退状态。 */
+    const cloudFallback = Boolean(fallbackState?.subtitleTranslation);
 
     /**
      * 标明每种资源能支持的功能。

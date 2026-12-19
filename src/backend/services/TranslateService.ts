@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
-import { Output, streamText } from 'ai';
+import { NoObjectGeneratedError, Output, streamText } from 'ai';
+import { getMainLogger } from '@/backend/infrastructure/logger';
 import TYPES from '@/backend/ioc/types';
 import type WordTranslatesRepository from '@/backend/services/repositories/WordTranslatesRepository';
 import type { DictionaryRequest, DictionaryCard, DictionaryProgress, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
@@ -10,7 +11,6 @@ import type AiProviderService from '@/backend/services/AiProviderService';
 import type SettingService from '@/backend/services/SettingService';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
 import type LocalAiService from '@/backend/services/LocalAiService';
-import type ResourceFallbackService from '@/backend/services/ResourceFallbackService';
 import { concurrency } from '@/backend/utils/concurrency';
 import { cachedContextSchema, contextKey, definitionPreview, definitionPrompt, definitionSchema, extractQuote } from './dictionary/definition';
 
@@ -43,12 +43,13 @@ interface DictionaryStream {
 /** 统一管理预制词条与模型补充内容，只有完整通过校验的结果才持久化。 */
 @injectable()
 export class TranslateServiceImpl implements TranslateService {
+    private readonly logger = getMainLogger('TranslateService');
     private readonly active = new Map<string, {
         task: Promise<DictionaryCard>;
         stream: DictionaryStream;
     }>();
 
-    /** 注入词条、引擎、缓存和流式通知依赖。 */
+    /** 注入流式通知、模型、设置和词典存储，查词不共享故障状态。 */
     constructor(
         @inject(TYPES.RendererGateway) private readonly renderer: RendererGateway,
         @inject(TYPES.AiProviderService) private readonly ai: AiProviderService,
@@ -56,7 +57,6 @@ export class TranslateServiceImpl implements TranslateService {
         @inject(TYPES.WordTranslatesRepository) private readonly cache: WordTranslatesRepository,
         @inject(TYPES.BuiltinDictionaryStore) private readonly builtin: BuiltinDictionaryStore,
         @inject(TYPES.LocalAiService) private readonly local: Pick<LocalAiService, 'getActiveModelId' | 'generate'>,
-        @inject(TYPES.ResourceFallbackService) private readonly resources: ResourceFallbackService,
     ) {}
 
     /** 独立查词保留原词优先和变形查询，同一引擎下的相同请求共享结果。 */
@@ -111,7 +111,7 @@ export class TranslateServiceImpl implements TranslateService {
         return cachedEntry.parse(JSON.parse(row.translate));
     }
 
-    /** 优先读取本句原形，再查通用词条。云端按字段增量发送预览，只有最终结果可以入库。 */
+    /** 先读本句原形和通用词条，流式预览不入库。本次失败只返回已读到的内容，后续查词仍按需请求。 */
     private async resolve(
         request: DictionaryRequest, provider: DictionaryCard['provider'], key: string | undefined, stream: DictionaryStream,
     ): Promise<DictionaryCard> {
@@ -130,7 +130,6 @@ export class TranslateServiceImpl implements TranslateService {
         if (mode !== 'refresh' || context) card.entry = await this.readEntry(word, provider, word !== request.word);
         const target = card.context ? undefined : context;
         if (mode === 'preview' || !provider || (card.entry && !target)) return card;
-        if (mode !== 'refresh' && this.resources.isFallbackActive('dictionary')) return { ...card, failed: true };
         const schema = definitionSchema(!!target);
         const prompt = definitionPrompt(target ?? word);
         let generated: z.infer<typeof schema>;
@@ -160,16 +159,25 @@ export class TranslateServiceImpl implements TranslateService {
                 }
                 generated = await result.output;
             }
-            // 单条摘录有误只拒绝本次结果，不触发整个词典服务的冷却。
             if (target && generated.context) {
                 const sentence = extractQuote(target, generated.context.sentence);
                 if (!sentence) return { ...card, failed: true };
                 generated.context.sentence = sentence;
             }
-            this.resources.clear('dictionary');
         } catch (error) {
-            this.resources.markFallback('dictionary', provider, 'builtinDictionary',
-                error instanceof Error ? error.name : '词典生成失败');
+            if (NoObjectGeneratedError.isInstance(error) || error instanceof z.ZodError) {
+                // 只记录校验路径和错误类型，不写入模型原文、字幕或凭据。
+                const cause = error.cause instanceof Error ? error.cause : undefined;
+                const validation = error instanceof z.ZodError ? error : cause?.cause;
+                this.logger.warn('词典结果格式错误', {
+                    provider, reason: cause?.name ?? error.name,
+                    issues: validation instanceof z.ZodError
+                        ? validation.issues.map(issue => ({ path: issue.path.join('.'), code: issue.code }))
+                        : undefined,
+                });
+                return { ...card, failed: true };
+            }
+            this.logger.warn('词典生成失败', { provider, reason: error instanceof Error ? error.name : '未知错误' });
             return { ...card, failed: true };
         }
 
