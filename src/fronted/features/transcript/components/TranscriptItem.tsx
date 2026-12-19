@@ -337,7 +337,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                         variant="secondary"
                         size="sm"
                         disabled={openingPlayer}
-                        className="h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
+                        className="media-task-action h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
                     >
                         {openingPlayer ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -351,7 +351,7 @@ const TranscriptItem = ({ task, onStart, onDelete }: TranscriptItemProps) => {
                         onClick={() => void handleStart()}
                         variant="secondary"
                         size="sm"
-                        className="h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
+                        className="media-task-action h-8 rounded-lg px-3 gap-1.5 text-xs font-medium"
                     >
                         {isFailedOrCancelled && <RotateCcw className="h-3.5 w-3.5" />}
                         <span>

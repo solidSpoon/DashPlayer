@@ -17,16 +17,16 @@
 
 .media-task-row:hover { background: hsl(var(--muted) / 65%); }
 /* 操作按钮叠在行底色上，悬停时仍与列表背景保持层次。 */
-.media-task-row button.bg-secondary {
+.media-task-action {
     background-color: hsl(var(--foreground) / 8%);
 }
-.media-task-row button.bg-secondary:enabled:hover {
+.media-task-action:enabled:hover {
     background-color: hsl(var(--foreground) / 15%);
 }
-.dark .media-task-row button.bg-secondary {
+.dark .media-task-action {
     background-color: hsl(var(--foreground) / 12%);
 }
-.dark .media-task-row button.bg-secondary:enabled:hover {
+.dark .media-task-action:enabled:hover {
     background-color: hsl(var(--foreground) / 20%);
 }
 
