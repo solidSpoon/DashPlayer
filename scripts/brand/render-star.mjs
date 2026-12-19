@@ -39,7 +39,7 @@ try {
             const gif = join(temp, 'install.gif');
             execFileSync('ffmpeg', [
                 '-v', 'error', '-framerate', '25', '-i', join(temp, 'install-%d.png'),
-                '-filter_complex', 'split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=none',
+                '-filter_complex', 'split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=bayer:bayer_scale=5',
                 '-loop', '0', gif,
             ]);
             return gif;
@@ -59,11 +59,20 @@ try {
         execFileSync('img2webp', ['-loop', blink ? '0' : '1', '-lossless', ...inputs, '-o', output]);
         return output;
     }
-    for (const mode of studyModes) {
-        const sheet = await render(mode, 32, 192);
-        copyFileSync(sheet, join(destination, mode + '-frames.webp'));
+    const installOnly = process.argv.includes('--install-only');
+    const studyOnly = process.argv.includes('--study-only');
+    if (installOnly && studyOnly) throw new Error('请只选择一组要导出的素材');
+    if (!installOnly) {
+        for (const mode of studyModes) {
+            const sheet = await render(mode, 32, 192);
+            copyFileSync(sheet, join(destination, mode + '-frames.webp'));
+        }
     }
-    if (!process.argv.includes('--study-only')) {
+    if (!studyOnly) {
+        const installer = await render('install', 56, 480);
+        copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
+    }
+    if (!installOnly && !studyOnly) {
         const files = {
             'idle.png': await render('idle', 1, 512),
             'smile.png': await render('smile', 1, 512),
@@ -75,8 +84,6 @@ try {
         files['dock-frames.webp'] = await render('dock', 32, 240);
         files['duet-frames.webp'] = await render('duet', 32, 240);
         files['duet.png'] = join(temp, 'duet-31.png');
-        const installer = await render('install', 56, 360);
-        copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
         for (const [name, path] of Object.entries(files)) copyFileSync(path, join(destination, name));
     }
 } finally {
