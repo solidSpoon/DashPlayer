@@ -18,6 +18,14 @@ export interface LocalGenerateTextOptions {
     queueSignal?: AbortSignal;
 }
 
+/** 结构化生成的控制项，预览值可能缺少字段，不能直接存储。 */
+export interface LocalGenerateOptions {
+    /** 仅用户主动触发的请求优先于后台任务。 */
+    priority?: 'normal' | 'interactive';
+    signal?: AbortSignal;
+    onProgress?: (partial: unknown) => void;
+}
+
 /** 本地模型安装、生命周期和结构化推理的业务边界。 */
 export default interface LocalAiService {
     /** 查询全部目录模型的安装状态、下载进度、当前使用模型和运行时就绪情况，不加载模型。 */
@@ -54,9 +62,9 @@ export default interface LocalAiService {
      * @param prompt 完整提示词。
      * @param schema 期望输出的 JSON Schema。
      * @param modelId 目录内的模型标识，必须显式指定，不做默认回退。
-     * @param signal 外部取消信号。
+     * @param options 外部取消信号和增量预览回调。
      */
-    generate(prompt: string, schema: Record<string, unknown>, modelId: string, signal?: AbortSignal): Promise<unknown>;
+    generate(prompt: string, schema: Record<string, unknown>, modelId: string, options?: LocalGenerateOptions): Promise<unknown>;
     /**
      * 使用指定模型生成纯文本（可选 GBNF 语法约束输出形状）；取消、截断时抛错。
      *

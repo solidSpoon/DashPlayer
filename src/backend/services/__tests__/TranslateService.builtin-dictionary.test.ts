@@ -114,6 +114,37 @@ describe('单词查询的预置词典优先链路', () => {
         expect(await wordTranslatesRepository.findOne('cancel', 'openai')).toBeNull();
     });
 
+    it('本地词典预览去重并共享给再次悬停的词卡，完整回复通过校验后才保存', async () => {
+        const { service, local, previews, wordTranslatesRepository } = buildService({
+            dictionaryProvider: Promise.resolve('local'), words: [],
+        });
+        const request = {
+            word: 'idea', mode: 'generate' as const,
+            context: { sentence: 'Good idea.', surface: 'idea', start: 5 },
+        };
+        const full = Promise.withResolvers<unknown>();
+        local.generate.mockImplementationOnce((_prompt, _schema, _model, options) => {
+            const partial = { context: { lemma: 'idea', meaning: '主意' } };
+            options.onProgress(partial);
+            options.onProgress(partial);
+            return full.promise;
+        });
+        const first = service.lookup({ ...request, requestId: 'first' });
+        await vi.waitFor(() => expect(previews[0]?.context?.meaning).toBe('主意'));
+        const second = service.lookup({ ...request, requestId: 'second' });
+        await vi.waitFor(() => expect(previews.map(p => p.requestId)).toEqual(['first', 'second']));
+        const key = contextKey(request.context);
+        expect(await wordTranslatesRepository.findOne(key, 'local')).toBeNull();
+        const context = {
+            lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
+            meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
+        };
+        full.resolve({ entry: { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] }, context });
+        expect((await first).context).toEqual(context);
+        expect(await second).toEqual(await first);
+        expect(JSON.parse((await wordTranslatesRepository.findOne(key, 'local'))!.translate!)).toEqual(context);
+    });
+
     it('词典模型请求失败后，再次悬停同一个词可以立即获取语境释义', async () => {
         const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
         const { service, local } = buildService({

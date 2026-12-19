@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import path from 'path';
+import * as runtimeEnv from '@/backend/utils/runtimeEnv';
 import fs from 'fs';
 import os from 'os';
 import { PassThrough } from 'stream';
@@ -169,5 +170,109 @@ describe('本地模型下载的镜像回退', () => {
         expect(headSpy).not.toHaveBeenCalled();
         expect(getSpy.mock.calls[0][0]).toBe(BACKUP_URL);
         expect(fs.readFileSync(installedModelPath(), 'utf-8')).toBe(MODEL_BODY);
+    });
+});
+
+/** 模拟子进程退出通知，不依赖当前设备的显卡、模型权重或可执行文件。 */
+vi.mock('node:child_process', async importOriginal => {
+    const actual = await importOriginal<typeof import('node:child_process')>();
+    return {
+        ...actual,
+        /** 保留真实的进程事件接口，终止后异步释放资源。 */
+        spawn() {
+            const child = new actual.ChildProcess();
+            child.kill = () => {
+                queueMicrotask(() => child.emit('close', 0, null));
+                return true;
+            };
+            return child;
+        },
+    };
+});
+
+
+describe('本地推理的请求与进程恢复', () => {
+    let root: string;
+    let runtime: LocalAiRuntime;
+    const ready = { data: { status: 'ok' } };
+    const complete = { data: { choices: [{ message: { content: '成功' }, finish_reason: 'stop' }] } };
+
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashplayer-inference-'));
+        fs.mkdirSync(path.join(root, TEST_MODEL.id));
+        fs.writeFileSync(path.join(root, TEST_MODEL.id, TEST_MODEL.file), MODEL_BODY);
+        fs.writeFileSync(path.join(root, '.complete'), '');
+        const executable = path.join(root, 'server');
+        fs.writeFileSync(executable, 'server');
+        vi.spyOn(runtimeEnv, 'getRuntimeResourcePath').mockReturnValue(executable);
+        runtime = new LocalAiRuntime(new FixedStorageDirectoryProvider(root), new NoopRendererGateway(),
+            { get: () => TEST_MODEL.id } as unknown as SettingsStore);
+        vi.spyOn(axios, 'get').mockResolvedValue(ready);
+    });
+
+    afterEach(async () => {
+        await runtime.shutdown();
+        vi.restoreAllMocks();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('参数错误和偶发超时不会卸载健康模型，下一条字幕仍能完成', async () => {
+        vi.mocked(axios.get).mockResolvedValueOnce(ready).mockRejectedValueOnce(new Error('繁忙'));
+        vi.spyOn(axios, 'post')
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } })
+            .mockRejectedValueOnce({ isAxiosError: true, code: 'ECONNABORTED' })
+            .mockResolvedValue(complete);
+        await expect(runtime.generateText('过长', TEST_MODEL.id)).rejects.toMatchObject({ response: { status: 400 } });
+        expect((await runtime.getStatus()).running).toBe(true);
+        await expect(runtime.generateText('超时', TEST_MODEL.id)).rejects.toMatchObject({ code: 'ECONNABORTED' });
+        expect((await runtime.getStatus()).running).toBe(true);
+        expect(await runtime.generateText('下一条', TEST_MODEL.id)).toBe('成功');
+    });
+
+    it('连续探测失败后回收卡死进程，下次请求自动重新加载', async () => {
+        vi.mocked(axios.get).mockResolvedValueOnce(ready)
+            .mockRejectedValueOnce(new Error('无响应')).mockRejectedValueOnce(new Error('仍无响应'));
+        vi.spyOn(axios, 'post').mockRejectedValueOnce({ isAxiosError: true, response: { status: 503 } })
+            .mockResolvedValue(complete);
+        await expect(runtime.generateText('失败', TEST_MODEL.id)).rejects.toMatchObject({ response: { status: 503 } });
+        expect((await runtime.getStatus()).running).toBe(false);
+        expect(await runtime.generateText('重试', TEST_MODEL.id)).toBe('成功');
+        expect((await runtime.getStatus()).running).toBe(true);
+    });
+
+    it('旧模型还在生成时，新模型可以取消等待，待旧请求完成后才能切换', async () => {
+        fs.writeFileSync(path.join(root, 'other.gguf'), MODEL_BODY);
+        const stream = new PassThrough();
+        vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: stream }).mockResolvedValue(complete);
+        const started = Promise.withResolvers<void>();
+        const first = runtime.generate('词典', {}, TEST_MODEL.id, { onProgress: () => started.resolve() });
+        /** 模拟一个生成速度较慢的模型，先发出部分字段并保留连接。 */
+        const frame = (content: string, finish: string | null) =>
+            'data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: finish }] }) + '\n\n';
+        stream.write(frame('{"meaning":"主', null));
+        await started.promise;
+        const waiting = runtime.generateText('切换', 'custom:other.gguf', AbortSignal.timeout(100));
+        await expect(waiting).rejects.toThrow();
+        const next = runtime.generateText('切换', 'custom:other.gguf');
+        stream.end(frame('意"}', 'stop') + 'data: [DONE]\n\n');
+        expect(await first).toEqual({ meaning: '主意' });
+        expect(await next).toBe('成功');
+    });
+
+    it('本地词典能跨数据块预览中文，流意外结束时拒绝把预览当成结果', async () => {
+        const stream = new PassThrough();
+        vi.spyOn(axios, 'post').mockResolvedValue({ data: stream });
+        const previews: unknown[] = [];
+        const pending = runtime.generate('词典', {}, TEST_MODEL.id, { onProgress: value => previews.push(value) });
+        const frame = Buffer.from('data: ' + JSON.stringify({
+            choices: [{ delta: { content: '{"meaning":"主意' }, finish_reason: null }],
+        }) + '\r\n\r\n');
+        const cut = frame.indexOf('主') + 1;
+        stream.write(frame.subarray(0, cut));
+        stream.write(frame.subarray(cut));
+        await vi.waitFor(() => expect(previews).toEqual([{ meaning: '主意' }]));
+        stream.end();
+        await expect(pending).rejects.toThrow('未正常结束');
+        expect((await runtime.getStatus()).running).toBe(true);
     });
 });
