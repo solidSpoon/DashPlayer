@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.1.0](https://github.com/solidSpoon/DashPlayer/compare/v7.0.0...v7.1.0) (2026-12-19)
+
+
+### Features
+
+* **chat:** 调整三栏学习页并在返回时恢复草稿选区 ([61214ad](https://github.com/solidSpoon/DashPlayer/commit/61214adcd4f4788818d832e116b433caa2ff03e4))
+* **shortcuts:** 支持在输入框内开关整句学习页并默认启用 ([f0ad9d6](https://github.com/solidSpoon/DashPlayer/commit/f0ad9d67ad5a2c73004d05051d39ca19ec54fb9f))
+* 优化整句学习页与输入快捷键，调整播放浮钮和移动端菜单图标 ([66fb009](https://github.com/solidSpoon/DashPlayer/commit/66fb009ac99d3a3384056021e9d5de46fe7193c1))
+
+
+### Bug Fixes
+
+* **mobile:** 用指南针和词典区分词汇漫游与词汇表 ([8fe2c42](https://github.com/solidSpoon/DashPlayer/commit/8fe2c4270d50ec6b061f47c36a471f8041e75e8d))
+* **player:** 统一面板切换与字幕定位悬浮按钮的外观 ([93c5c4c](https://github.com/solidSpoon/DashPlayer/commit/93c5c4cada26ef8d7463c4d45c7f1e81d7c52c80))
+* **player:** 让顶行操作避开标题栏并对齐窗口按钮与面板圆角 ([63bfba3](https://github.com/solidSpoon/DashPlayer/commit/63bfba30e58b74a7d680eb79cfb3b1290b417849))
+* **player:** 让顶行操作避开标题栏并对齐窗口按钮与面板圆角 ([4b7dcf0](https://github.com/solidSpoon/DashPlayer/commit/4b7dcf086731340ac5b41ce53ae199e5db6e351c))
+* **settings:** 保持录制快捷键时的弹窗高度和按钮位置稳定 ([96fa214](https://github.com/solidSpoon/DashPlayer/commit/96fa214f959f77ab5791ef1f8b6b9044f9eb630b))
+
 ## [7.0.0](https://github.com/solidSpoon/DashPlayer/compare/v6.33.0...v7.0.0) (2026-12-18)
 
 
