@@ -73,7 +73,7 @@ function KeyBadge({ keys }: { keys: string }) {
     );
 }
 
-/** 录制弹窗在本地维护草稿，只有确认保存才替换当前操作的绑定。 */
+/** 录制弹窗始终保留操作行，录到按键后启用按钮，确认保存才替换当前绑定。 */
 const RecordDialog = ({
     title, description, value, defaultValue, onChange,
 }: {
@@ -181,22 +181,22 @@ const RecordDialog = ({
                             <Keyboard className="size-4" />
                             {isRecording ? t('shortcut.listeningPrompt') : t('shortcut.clickToListen')}
                         </span>
-                        {recordedShortcut ? (
-                            <KeyBadge keys={recordedShortcut} />
-                        ) : (
-                            <span className="text-xs text-muted-foreground">{t('shortcut.listeningPromptHint')}</span>
-                        )}
-                    </div>
-                    {recordedShortcut && (
-                        <div className="flex justify-end gap-2">
-                            <Button type="button" size="sm" variant="ghost" onClick={rerecord}>
-                                <RotateCcw />{t('shortcut.rerecord')}
-                            </Button>
-                            <Button type="button" size="sm" variant="secondary" onClick={appendRecordedShortcut}>
-                                <Plus />{t('shortcut.dialogAddRecorded')}
-                            </Button>
+                        <div className="flex h-10 w-full items-center overflow-auto">
+                            {recordedShortcut ? (
+                                <KeyBadge keys={recordedShortcut} />
+                            ) : (
+                                <span className="mx-auto text-xs text-muted-foreground">{t('shortcut.listeningPromptHint')}</span>
+                            )}
                         </div>
-                    )}
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" size="sm" variant="ghost" disabled={!recordedShortcut} onClick={rerecord}>
+                            <RotateCcw />{t('shortcut.rerecord')}
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary" disabled={!recordedShortcut} onClick={appendRecordedShortcut}>
+                            <Plus />{t('shortcut.dialogAddRecorded')}
+                        </Button>
+                    </div>
                 </div>
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-1">

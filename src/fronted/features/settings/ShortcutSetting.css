@@ -108,7 +108,7 @@
     outline-offset: -2px;
     background: hsl(var(--primary) / 8%);
 }
-.shortcut-recorder .shortcut-keys { justify-content: center; }
+.shortcut-recorder .shortcut-keys { margin-inline: auto; min-width: max-content; }
 .shortcut-recorder kbd { font-size: 16px; min-height: 36px; min-width: 38px; }
 
 @container (max-width: 440px) {
