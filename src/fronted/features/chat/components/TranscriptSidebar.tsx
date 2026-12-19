@@ -185,7 +185,7 @@ export default function TranscriptSidebar({
                                             !isCurrent && !isAttached && 'hover:bg-muted/40 dark:hover:bg-muted/30',
                                         )}
                                     >
-                                        <div className="min-w-0">
+                                        <div className="min-w-0 font-reading">
                                             <div
                                                 className={cn(
                                                     'text-[14px] leading-snug transition-colors',

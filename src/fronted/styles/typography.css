@@ -1,7 +1,15 @@
-/* 桌面界面使用系统字体。字幕、歌词和学习原文由各自的阅读设置决定。 */
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/noto-sans-sc/index.css";
+
+/* 界面统一使用本地可变字体，字幕和学习原文保留原有系统字体。 */
+@theme {
+    --font-sans: "Inter Variable", "Noto Sans SC Variable", system-ui, sans-serif;
+    --font-reading: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
+
 @layer base {
     :root {
-        --ui-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+        --ui-family: var(--font-sans);
         --ui-title: 600 20px/28px var(--ui-family);
         --ui-section: 600 16px/24px var(--ui-family);
         --ui-nav: 500 15px/22px var(--ui-family);
