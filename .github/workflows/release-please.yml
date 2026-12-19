@@ -56,6 +56,15 @@ jobs:
           | **Linux** | `.AppImage`（推荐） | 免安装直接运行（需 `chmod +x`），适合全发行版 |
           | **Linux** | `.deb` / `.rpm` | Debian/Ubuntu 系选 `.deb`；Fedora/RHEL/openSUSE 系选 `.rpm` |
           | **Android** | `*-android.apk` | Android 移动端伴侣应用 |
+          | **iOS / iPadOS** | 网页版，无需下载安装包 | 用 Safari 打开电脑端提供的地址，按下方步骤添加到主屏幕 |
+
+          ### 在 iPhone 或 iPad 上添加到主屏幕
+
+          1. 让设备和电脑连接同一个可信局域网。在电脑端 DashPlayer 的「设置 → 手机访问」中开启「启用手机访问」。
+          2. 在 iPhone 或 iPad 的 Safari 中打开设置页列出的局域网地址，点「分享 → 添加到主屏幕」。
+          3. 如果看到「作为网页 App 打开」，请开启它，然后点「添加」。
+
+          使用时请保持电脑端 DashPlayer 运行并开启手机访问。该页面没有密码，请只在可信网络中开启。
 
           > 详细安装说明与常见问题（如未签名提示处理）见 [README 安装指南](https://github.com/solidSpoon/DashPlayer#安装指南)。
           EOF
