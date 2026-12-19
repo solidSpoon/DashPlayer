@@ -9,8 +9,7 @@ import type { VirtuosoHandle } from 'react-virtuoso';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { useStoreWithEqualityFn } from 'zustand/traditional';
-import type { Ele } from './useBoundary';
-import useLayout from '@/fronted/hooks/useLayout';
+import type { SubtitleBoundary } from './useBoundary';
 import { recordScrollRequest } from '@/fronted/features/player/dev/scrollWriteLog';
 
 export type ScrollState =
@@ -83,7 +82,7 @@ export type SubtitleScrollState = {
     };
     scrollState: ScrollState;
     /** 实时读取字幕安全边界，容器隐藏时没有可用坐标。 */
-    readBoundary: (() => Ele | null) | null;
+    readBoundary: (() => SubtitleBoundary | null) | null;
 };
 
 /** 字幕跟随、手动浏览和布局变化的操作入口。 */
@@ -93,7 +92,7 @@ export type SubtitleScrollActions = {
     /** 统一的同步入口：确保当前句位于可视边界内（第一性原理的实现） */
     syncIntoView: (listPosition: number) => void;
     onUserFinishScrolling: () => void;
-    setVirtuoso: (virtuoso: VirtuosoHandle) => void;
+    setVirtuoso: (virtuoso: VirtuosoHandle | null) => void;
     setBoundaryReader: (reader: SubtitleScrollState['readBoundary']) => void;
     updateVisibleRange: (range: [number, number]) => void;
     pauseMeasurement: () => void;
@@ -117,14 +116,6 @@ export type SubtitleScrollActions = {
      * 刷新头插补偿保护期定时器（即将执行补偿滚动前调用，从此刻起延后沉降结束时间）。
      */
     refreshPrependGuard: () => void;
-};
-
-const getEle = (ele: HTMLDivElement): Ele => {
-    const rect = ele.getBoundingClientRect();
-    return {
-        yt: rect.top,
-        yb: rect.bottom,
-    };
 };
 
 const useSubtitleScroll = create(
@@ -188,8 +179,8 @@ const useSubtitleScroll = create(
                 if (pos < internal.visibleRange[0] || pos > internal.visibleRange[1]) {
                     return false;
                 }
-                const ele = getEle(internal.currentRef);
-                return ele.yt >= boundary.yt && ele.yb <= boundary.yb;
+                const ele = internal.currentRef.getBoundingClientRect();
+                return ele.top >= boundary.top && ele.bottom <= boundary.bottom;
             };
 
             /**
@@ -389,13 +380,13 @@ const useSubtitleScroll = create(
                     internal.currentListPosition = listPosition;
                     internal.deferredPosition = -1;
 
-                    const ele = getEle(ref);
-                    if (ele.yt >= boundary.yt && ele.yb <= boundary.yb) {
+                    const ele = ref.getBoundingClientRect();
+                    if (ele.top >= boundary.top && ele.bottom <= boundary.bottom) {
                         return;
                     }
 
                     // 向上切句或越出上边界：瞬跳严格对齐顶部，绝不贴底
-                    if (movingUp || ele.yt < boundary.yt) {
+                    if (movingUp || ele.top < boundary.top) {
                         executeScroll(virtuoso, listPosition, { align: 'start' });
                         return;
                     }
@@ -404,16 +395,10 @@ const useSubtitleScroll = create(
                     // 第一阶段：立即以最小距离瞬移，把当前行钉在下边界（连按切句不跳变）
                     cancelPendingTimers();
                     set({ scrollState: 'AUTO_SCROLLING' });
-                    const { showSideBar } = useLayout.getState();
-                    if (showSideBar) {
-                        // 小窗容器被 CSS transform 缩放，scrollBy 的布局像素与视觉坐标不一致，
-                        // 改用 Virtuoso 原生对齐规避缩放换算
-                        recordScrollRequest('subtitle-scroll:pin-end');
-                        virtuoso.scrollToIndex({ index: listPosition, align: 'end', behavior: 'auto' });
-                    } else {
-                        recordScrollRequest('subtitle-scroll:scroll-by');
-                        virtuoso.scrollBy({ top: ele.yb - boundary.yb });
-                    }
+                    // 行与边界的差值是视口像素，滚动距离必须换回布局像素。
+                    const distance = (ele.bottom - boundary.bottom) / boundary.scale;
+                    recordScrollRequest('subtitle-scroll:scroll-by');
+                    virtuoso.scrollBy({ top: distance });
 
                     // 第二阶段：切句停歇后，平滑把当前行滚动到顶部
                     internal.scrollTopTimer = setTimeout(() => {
@@ -455,11 +440,9 @@ const useSubtitleScroll = create(
                     }
                     scheduleSync();
                 },
-                setVirtuoso: (virtuoso: VirtuosoHandle) => {
-                    const internal = get().internal;
-                    internal.virtuoso = virtuoso;
-                    // 列表实例是新挂的：去重记忆作废，否则新列表同一下标的首次同步会被误判成重复请求
-                    internal.lastSyncIndex = -1;
+                /** 重渲染也会重绑列表句柄，只有切换字幕会话才清除切句记忆。 */
+                setVirtuoso: (virtuoso) => {
+                    get().internal.virtuoso = virtuoso;
                 },
                 updateVisibleRange: (range: [number, number]) => {
                     const current = get().internal.visibleRange;
