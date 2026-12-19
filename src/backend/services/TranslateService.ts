@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
-import { NoObjectGeneratedError, Output, streamText } from 'ai';
+import { JSONParseError, NoObjectGeneratedError, Output, streamText } from 'ai';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import TYPES from '@/backend/ioc/types';
 import type WordTranslatesRepository from '@/backend/services/repositories/WordTranslatesRepository';
@@ -170,11 +170,17 @@ export class TranslateServiceImpl implements TranslateService {
             }
         } catch (error) {
             if (NoObjectGeneratedError.isInstance(error) || error instanceof z.ZodError) {
-                // 只记录校验路径和错误类型，不写入模型原文、字幕或凭据。
+                // 只有回复无法解析时才记录模型原文，字段校验失败仍只记录路径和错误类型。
                 const cause = error.cause instanceof Error ? error.cause : undefined;
                 const validation = error instanceof z.ZodError ? error : cause?.cause;
                 this.logger.warn('词典结果格式错误', {
                     provider, reason: cause?.name ?? error.name,
+                    ...(NoObjectGeneratedError.isInstance(error) && JSONParseError.isInstance(cause) && {
+                        rawText: error.text,
+                        rawTextLength: error.text?.length,
+                        finishReason: error.finishReason,
+                        modelId: error.response?.modelId,
+                    }),
                     issues: validation instanceof z.ZodError
                         ? validation.issues.map(issue => ({ path: issue.path.join('.'), code: issue.code }))
                         : undefined,

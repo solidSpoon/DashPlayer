@@ -1,6 +1,8 @@
 import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as logger from '@/backend/infrastructure/logger';
+import { sanitizeLogData } from '@/common/log/sanitize';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import type { DictionaryProgress } from '@/common/types/DictionaryResult';
@@ -166,19 +168,32 @@ describe('单词查询的预置词典优先链路', () => {
         expect((await service.lookup({ ...request, requestId: 'preview', mode: 'preview' })).context).toEqual(context);
     });
 
-    it('一条语境回复格式错误时保留本地释义，下一次查词仍能正常生成', async () => {
+    it.each([
+        { problem: '回复中途截断', malformed: true },
+        { problem: '回复缺少语境', malformed: false },
+    ])('$problem 时保留本地释义，只有无法解析时记录原文，下一次仍能正常查词', async ({ malformed }) => {
+        const warnings: unknown[] = [];
+        const sink = logger.getMainLogger('TranslateService');
+        const capture = vi.spyOn(logger, 'getMainLogger').mockReturnValue({
+            ...sink,
+            /** 采集经过正式脱敏规则处理的词典格式诊断。 */
+            warn(message, data) {
+                if (message === '词典结果格式错误') warnings.push(sanitizeLogData(data));
+            },
+        });
         const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
         const context = {
             lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
             meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
         };
+        const firstReply = malformed ? '{"entry":\n  {"phonetic":"test"' : JSON.stringify({ entry });
         const model = new MockLanguageModelV4({
-            doStream: [{ entry }, { entry, context }].map(result => ({
+            doStream: [firstReply, JSON.stringify({ entry, context })].map(result => ({
                 stream: new ReadableStream<LanguageModelV4StreamPart>({
-                    /** 第一次缺少语境，第二次返回符合约定的完整词卡。 */
+                    /** 第一次返回异常内容，第二次返回符合约定的完整词卡。 */
                     start(controller) {
                         controller.enqueue({ type: 'text-start', id: '1' });
-                        controller.enqueue({ type: 'text-delta', id: '1', delta: JSON.stringify(result) });
+                        controller.enqueue({ type: 'text-delta', id: '1', delta: result });
                         controller.enqueue({ type: 'text-end', id: '1' });
                         controller.enqueue({
                             type: 'finish', finishReason: { unified: 'stop', raw: 'stop' },
@@ -195,11 +210,21 @@ describe('单词查询的预置词典优先链路', () => {
         const { service, wordTranslatesRepository } = buildService({
             dictionaryProvider: Promise.resolve('openai'), words: [{ word: 'idea', ...entry }], model,
         });
+        capture.mockRestore();
         const target = { sentence: 'Good idea.', surface: 'idea', start: 5 };
         const request = { word: 'idea', context: target, mode: 'generate' as const };
         expect(await service.lookup({ ...request, requestId: 'first' })).toMatchObject({
             failed: true, entry: { word: 'idea', ...entry }, context: null,
         });
+        expect(warnings).toHaveLength(1);
+        if (malformed) {
+            expect(warnings[0]).toMatchObject({
+                provider: 'openai', reason: 'AI_JSONParseError', rawText: firstReply,
+                rawTextLength: firstReply.length, finishReason: 'stop',
+            });
+        } else {
+            expect(warnings[0]).not.toHaveProperty('rawText');
+        }
         expect(await wordTranslatesRepository.findOne(contextKey(target), 'openai')).toBeNull();
         expect((await service.lookup({ ...request, requestId: 'second' })).context).toEqual(context);
     });
