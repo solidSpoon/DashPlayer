@@ -249,6 +249,7 @@ grep -E '"message":"(log archived|log write failed)"' "$LATEST" | jq -c '{timest
 | 播放黑屏/画面卡住、硬解异常 | `GlobalError` 的 `resource load failed`、`PlayerEngine` 的 media 事件、`ProcessWatchdog` 的 GPU 进程消失 | `grep -E 'resource load failed\|child process gone'` |
 | 界面白屏、窗口打开即空 | `renderer did fail load`、`renderer preload error` | 看 `errorCode`、`validatedURL` |
 | 整个应用偶发闪退 | `render process gone` / `child process gone`，再往前 20 行看最后一条 info | 用 `runId` 限定本次会话 |
+| 云端查词返回格式错误 | 查 `TranslateService` 的「词典结果格式错误」。仅当 `reason` 为 `AI_JSONParseError` 时记录模型原文，可能包含字幕片段，受第 2 节脱敏和截断限制 | `grep -h 'AI_JSONParseError' main-*.jsonl \| jq '.data \| {modelId,finishReason,rawTextLength,rawText}'` |
 | 字幕转录卡住不动 | `transcription started` 是否有、分段重试 warn、`long hold detected`（whisper 锁） | `grep '"job":"transcription:<路径>"'` |
 | 转录/转码报错但没有原因 | `FfmpegGatewayImpl` 的 `FFmpeg 执行失败`、`WhisperCpp` 的 `whisper.cpp exited abnormally`（`hint` 是退出码翻译，加载期失败时 `stderrTail` 为空）的 `stderrTail` 数组 | `jq '.data.stderrTail'`，不要看 `error.message`（会被截断） |
 | 学习片段没生成 | `clip trim started` 有、`clip ready` 没有 → 中间失败；再查片段任务失败 error | `grep '"job":"clip:'` |

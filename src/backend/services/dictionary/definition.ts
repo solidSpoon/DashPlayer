@@ -4,7 +4,7 @@ import type { DictionaryContext, DictionaryProgress } from '@/common/types/Dicti
 
 const text = z.string().trim().min(1);
 export const contextSchema = z.object({
-    lemma: text.regex(/^[a-z]+(?:['’-][a-z]+)*$/i).toLowerCase(),
+    lemma: text.toLowerCase(),
     sentence: text,
     expression: text.nullable(),
     meaning: text,
