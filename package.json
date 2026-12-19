@@ -32,7 +32,7 @@
     "node": ">=22.22.2 <23 || >=24.15.0 <25"
   },
   "devDependencies": {
-    "@ai-sdk/provider": "^4.0.36",
+    "@ai-sdk/provider": "^4.0.43",
     "@electron-forge/cli": "^8.0.1",
     "@electron-forge/maker-deb": "^8.0.1",
     "@electron-forge/maker-dmg": "^8.0.1",
@@ -91,9 +91,9 @@
     "zx": "^8.0.2"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.97",
-    "@ai-sdk/google": "^4.0.112",
-    "@ai-sdk/openai-compatible": "^3.0.85",
+    "@ai-sdk/anthropic": "^4.0.125",
+    "@ai-sdk/google": "^4.0.146",
+    "@ai-sdk/openai-compatible": "^3.0.109",
     "@floating-ui/react": "^0.26.9",
     "@huggingface/transformers": "^3.8.1",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -112,7 +112,7 @@
     "@radix-ui/react-switch": "^1.2.6",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@uidotdev/usehooks": "^2.4.1",
-    "ai": "^7.0.58",
+    "ai": "^7.1.15",
     "axios": "^1.6.8",
     "better-sqlite3": "^13.0.3",
     "canvas-confetti": "^1.9.4",
