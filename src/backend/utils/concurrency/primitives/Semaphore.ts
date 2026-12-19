@@ -11,7 +11,9 @@ import {
 } from '@/backend/utils/concurrency/types';
 import { detachTimer } from '@/common/utils/detach-timer';
 
+/** 等待中的许可申请，优先级只影响入队位置。 */
 type QueueWaiter = {
+    interactive: boolean;
     resolve: (permit: Permit) => void;
     reject: (error: Error) => void;
     cleanup: () => void;
@@ -24,7 +26,7 @@ type QueueWaiter = {
  */
 export interface Semaphore {
     /**
-     * 获取一个许可；若资源不足则进入 FIFO 等待队列。
+     * 获取一个许可；若资源不足则按优先级入队，同级先进先出。
      * @param options 等待控制选项。
      * @returns 可释放的许可句柄。
      */
@@ -49,7 +51,7 @@ export interface Semaphore {
 }
 
 /**
- * 创建一个具备 FIFO、公平等待、可取消与可超时能力的信号量。
+ * 创建一个具备同级先进先出、可取消与可超时能力的信号量。
  * @param options 初始化选项。
  * @returns 信号量实例。
  */
@@ -102,7 +104,7 @@ export function createSemaphore(options: SemaphoreOptions): Semaphore {
     }
 
     /**
-     * 按 FIFO 规则从等待队列中唤醒可执行请求。
+     * 按队列顺序从等待队列中唤醒可执行请求。
      */
     function drainQueue(): void {
         while (inUse < capacity && waiters.length > 0) {
@@ -148,6 +150,7 @@ export function createSemaphore(options: SemaphoreOptions): Semaphore {
     }
 
     return {
+        /** 空闲时直接发放许可，否则按优先级排队并监听取消。 */
         async acquire(acquireOptions?: AcquireOptions): Promise<Permit> {
             if (inUse < capacity && waiters.length === 0) {
                 inUse += 1;
@@ -161,6 +164,7 @@ export function createSemaphore(options: SemaphoreOptions): Semaphore {
                 const waiter: QueueWaiter = {
                     resolve,
                     reject,
+                    interactive: acquireOptions?.priority === 'interactive',
                     settled: false,
                     queuedAt: Date.now(),
                     cleanup: () => {
@@ -201,7 +205,9 @@ export function createSemaphore(options: SemaphoreOptions): Semaphore {
                     acquireOptions.signal.addEventListener('abort', abortListener, { once: true });
                 }
 
-                waiters.push(waiter);
+                const index = waiter.interactive ? waiters.findIndex(item => !item.interactive) : -1;
+                if (index < 0) waiters.push(waiter);
+                else waiters.splice(index, 0, waiter);
                 drainQueue();
             });
         },

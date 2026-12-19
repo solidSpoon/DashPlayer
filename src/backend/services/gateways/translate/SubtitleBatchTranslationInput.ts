@@ -49,9 +49,9 @@ export interface SubtitleBatchTranslationInput {
 }
 
 /**
- * 本地引擎的批量翻译输入；必须显式指定使用中的本地模型。
+ * 云端和本地增强翻译共用的输入，模型在创建任务时确定。
  */
-export interface LocalSubtitleBatchTranslationInput extends SubtitleBatchTranslationInput {
-    /** 本地推理使用的模型 id，必须来自本地模型目录。 */
+export interface ModelSubtitleBatchTranslationInput extends SubtitleBatchTranslationInput {
+    /** 本批次请求和缓存共用的模型标识。 */
     modelId: string;
 }

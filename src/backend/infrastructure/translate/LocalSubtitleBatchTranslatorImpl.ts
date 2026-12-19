@@ -3,7 +3,7 @@ import TYPES from '@/backend/ioc/types';
 import type LocalAiService from '@/backend/services/LocalAiService';
 import type LocalSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalSubtitleBatchTranslator';
 import type {
-    LocalSubtitleBatchTranslationInput,
+    ModelSubtitleBatchTranslationInput,
     SubtitleTranslationResultItem,
 } from '@/backend/services/gateways/translate/SubtitleBatchTranslationInput';
 import {
@@ -68,7 +68,7 @@ implements LocalSubtitleBatchTranslator {
      * @returns 按目标顺序对齐的结构化字幕条目；结构校验不符时显式报错。
      */
     public async translate(
-        input: LocalSubtitleBatchTranslationInput
+        input: ModelSubtitleBatchTranslationInput
     ): Promise<SubtitleTranslationResultItem[]> {
         const sources = input.targets.map((target) => target.text);
         const prompt = buildLocalSubtitleFillPrompt(input, input.style, {
@@ -112,7 +112,7 @@ implements LocalSubtitleBatchTranslator {
      * @param items 按序对齐后的结构化条目。
      */
     private throwIfEchoed(
-        targets: LocalSubtitleBatchTranslationInput['targets'],
+        targets: ModelSubtitleBatchTranslationInput['targets'],
         items: SubtitleTranslationResultItem[],
     ): void {
         for (const [index, target] of targets.entries()) {

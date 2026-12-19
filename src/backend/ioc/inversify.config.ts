@@ -78,13 +78,10 @@ import type PlaybackCapabilityService from '@/backend/services/PlaybackCapabilit
 import { PlaybackCapabilityServiceImpl } from '@/backend/services/PlaybackCapabilityService';
 import type MediaService from '@/backend/services/MediaService';
 import { MediaServiceImpl } from '@/backend/services/MediaService';
-import type ClientProviderService from '@/backend/services/ClientProviderService';
-import TencentProvider from '@/backend/infrastructure/translate/providers/TencentProvider';
 import type TranslateService from '@/backend/services/TranslateService';
 import { TranslateServiceImpl } from '@/backend/services/TranslateService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { SubtitleTranslationServiceImpl } from '@/backend/services/subtitle-translation/SubtitleTranslationService';
-import type { TencentTranslateClient } from '@/backend/services/gateways/translate/TencentTranslateClient';
 import type OpenAiSubtitleBatchTranslator from '@/backend/services/gateways/translate/OpenAiSubtitleBatchTranslator';
 import type LocalSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalSubtitleBatchTranslator';
 import OpenAiSubtitleBatchTranslatorImpl from '@/backend/infrastructure/translate/OpenAiSubtitleBatchTranslatorImpl';
@@ -100,8 +97,9 @@ import SettingsController from '@/backend/controllers/SettingsController';
 import WhisperCppModelController from '@/backend/controllers/WhisperCppModelController';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
 import { WhisperCppModelServiceImpl } from '@/backend/services/WhisperCppModelService';
-import { LocalTranscriptionServiceImpl, type TranscriptionService } from '@/backend/services/TranscriptionService';
+import { LocalTranscriptionServiceImpl, type TranscriptionService } from '@/backend/services/transcription/TranscriptionService';
 import { WhisperCppCli } from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
+import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import WhisperCppGatewayImpl from '@/backend/infrastructure/media/whispercpp/WhisperCppGatewayImpl';
 import { SherpaOnnxTtsCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxTtsCli';
 import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
@@ -164,7 +162,6 @@ const container = new Container();
 // 数据库单例：仓储层统一从这里注入，测试可用内存库替换。
 container.bind<Db>(TYPES.Database).toConstantValue(db);
 // Clients
-container.bind<ClientProviderService<TencentTranslateClient>>(TYPES.TencentClientProvider).to(TencentProvider).inSingletonScope();
 container.bind<SettingsStore>(TYPES.SettingsStore).to(SettingsStoreImpl).inSingletonScope();
 container.bind<ModelRoutingService>(TYPES.ModelRoutingService).to(ModelRoutingServiceImpl).inSingletonScope();
 container.bind<AiProviderService>(TYPES.AiProviderService).to(AiProviderServiceImpl).inSingletonScope();
@@ -218,7 +215,7 @@ container.bind<MainWindowRegistry>(TYPES.MainWindowRegistry).to(MainWindowRegist
 container.bind<WindowPort>(TYPES.WindowPort).to(WindowPortImpl).inSingletonScope();
 container.bind<AiFuncService>(TYPES.AiFuncService).to(AiFuncServiceImpl).inSingletonScope();
 container.bind<WhisperCppCli>(TYPES.WhisperCppCli).to(WhisperCppCli).inSingletonScope();
-container.bind<WhisperCppGatewayImpl>(TYPES.WhisperCppGateway).to(WhisperCppGatewayImpl).inSingletonScope();
+container.bind<SpeechRecognitionGateway>(TYPES.SpeechRecognitionGateway).to(WhisperCppGatewayImpl).inSingletonScope();
 container.bind<WhisperCppModelService>(TYPES.WhisperCppModelService).to(WhisperCppModelServiceImpl).inSingletonScope();
 container.bind<SherpaOnnxTtsCli>(TYPES.SherpaOnnxTtsCli).to(SherpaOnnxTtsCli).inSingletonScope();
 container.bind<SherpaTtsModelService>(TYPES.SherpaTtsModelService).to(SherpaTtsModelServiceImpl).inSingletonScope();

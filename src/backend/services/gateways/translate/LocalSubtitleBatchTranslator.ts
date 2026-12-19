@@ -1,5 +1,5 @@
 import type {
-    LocalSubtitleBatchTranslationInput,
+    ModelSubtitleBatchTranslationInput,
     SubtitleTranslationResultItem,
 } from '@/backend/services/gateways/translate/SubtitleBatchTranslationInput';
 
@@ -17,6 +17,6 @@ export default interface LocalSubtitleBatchTranslator {
      * @returns 模型返回的结构化字幕条目。
      */
     translate(
-        input: LocalSubtitleBatchTranslationInput
+        input: ModelSubtitleBatchTranslationInput
     ): Promise<SubtitleTranslationResultItem[]>;
 }

@@ -202,18 +202,13 @@ export default class SettingsController implements Controller {
         return this.settingService.testOpenAi(request.model);
     }
 
-    public async testTencent(): Promise<{ success: boolean, message: string }> {
-        this.logger.info('testing tencent connection');
-        return this.settingService.testTencent();
-    }
-
+    /** 注册设置读写和服务检测入口。 */
     registerRoutes(): void {
         registerRoute('settings/runtime/detail', () => this.getRuntimeSettings());
         registerRoute('settings/runtime/save', (p) => this.saveRuntimeSetting(p));
         registerRoute('settings/service-credentials/detail', () => this.getServiceCredentialsDetail());
         registerRoute('settings/service-credentials/save', (p) => this.saveServiceCredentials(p));
         registerRoute('settings/service-credentials/test-openai', (p) => this.testOpenAi(p));
-        registerRoute('settings/service-credentials/test-tencent', () => this.testTencent());
         registerRoute('settings/engine-selection/detail', () => this.getEngineSelectionDetail());
         registerRoute('settings/resource-fallback/detail', () => this.getResourceFallbackDetail());
         registerRoute('settings/resource-status/detail', () => this.getResourceStatusDetail());

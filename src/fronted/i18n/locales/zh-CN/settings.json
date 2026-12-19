@@ -577,7 +577,7 @@
             "transcription": "字幕识别",
             "tts": "发音",
             "configurableHint": "{{name}}：可在下方「{{card}}」里修改",
-            "fallbackHint": "云端暂时不可用，已回退到基础资源"
+            "fallbackHint": "部分字幕已改用本地轻量翻译，后续批次仍会尝试所选模型。"
         }
     },
     "runtime": {

@@ -2,6 +2,8 @@
  * 获取并发许可时的通用选项。
  */
 export interface AcquireOptions {
+    /** 交互请求优先于普通等待者，同级按到达顺序执行，不抢占已发出的许可。 */
+    priority?: 'normal' | 'interactive';
     /**
      * 外部取消信号；触发后应立即退出等待。
      */

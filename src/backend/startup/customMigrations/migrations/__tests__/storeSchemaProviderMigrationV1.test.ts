@@ -1,3 +1,8 @@
+import { createMemoryDb } from '@/test/database';
+import { sentenceTranslates } from '@/backend/infrastructure/db/tables/sentenceTranslates';
+import { getMainLogger } from '@/backend/infrastructure/logger';
+import type { CustomMigrationSettings } from '../../types';
+import { retireTencentTranslation } from '../retireTencentTranslation';
 import { describe, it, expect } from 'vitest';
 import { resolveProviderMigrationOutputs, type ProviderMigrationReads } from '../storeSchemaProviderMigrationV1';
 
@@ -101,4 +106,35 @@ describe('storeSchemaProviderMigrationV1 迁移决策', () => {
         expect(none.find((output) => output.key === 'models.openai.available')).toBeUndefined();
         expect(writeOf(some, 'models.openai.available')).toBe('m1,m2');
     });
+});
+
+describe('下线腾讯翻译的升级行为', () => {
+    it.each(['providers.subtitleTranslation', 'subtitleTranslation.engine', 'translation.engine'])(
+        '从 %s 迁移到本地轻量翻译，只清理旧服务的凭据和缓存',
+        async key => {
+            const { db, close } = createMemoryDb();
+            try {
+                const persisted = new Map([[key, 'tencent'], ['apiKeys.tencent.secretId', 'old'], ['apiKeys.tencent.secretKey', 'old']]);
+                const settings: CustomMigrationSettings = {
+                    getPersisted: name => persisted.get(name) ?? null,
+                    hasPersisted: name => persisted.has(name),
+                    set: (name, value) => Boolean(value && persisted.set(name, value)),
+                    delete: name => persisted.delete(name),
+                };
+                const ctx = { db, settings, logger: getMainLogger('migration-test') };
+                await db.insert(sentenceTranslates).values(['tencent', 'local-mt#opus-mt-en-zh#zh#'].map(mode => ({
+                    sentence: 'hello', translate: '你好', mode,
+                })));
+                await retireTencentTranslation.run(ctx);
+                expect(Object.fromEntries(persisted)).toEqual({ 'providers.subtitleTranslation': 'local-mt' });
+                expect(db.select().from(sentenceTranslates).all()).toMatchObject([{ mode: 'local-mt#opus-mt-en-zh#zh#' }]);
+                persisted.set('providers.subtitleTranslation', 'openai');
+                persisted.set('subtitleTranslation.engine', 'tencent');
+                await retireTencentTranslation.run(ctx);
+                expect(Object.fromEntries(persisted)).toEqual({ 'providers.subtitleTranslation': 'openai' });
+            } finally {
+                close();
+            }
+        },
+    );
 });

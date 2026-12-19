@@ -1,6 +1,6 @@
 import { injectable } from 'inversify';
 import type FfmpegGateway from '@/backend/services/gateways/media/FfmpegGateway';
-import { type ConvertToWavArgs, type CreateThumbnailArgs, type ExtractAudioPcmArgs, type ExtractSubtitleArgs, FfmpegExecutionError, type FfmpegRunOptions, type MixDubbedAudioArgs, type ProcessRecordingArgs, type RepairArgs, type SlicePcmToWavArgs, type SplitVideoByTimesArgs, type SplitVideoRangeArgs, type TrimAudioArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
+import { type PcmEnergyProfile, type ConvertToWavArgs, type CreateThumbnailArgs, type ExtractAudioPcmArgs, type ExtractSubtitleArgs, FfmpegExecutionError, type FfmpegRunOptions, type MixDubbedAudioArgs, type ProcessRecordingArgs, type RepairArgs, type SlicePcmToWavArgs, type SplitVideoByTimesArgs, type SplitVideoRangeArgs, type TrimAudioArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
 import type { VideoInfo } from '@/common/types/video-info';
 import fs from 'fs';
 import path from 'path';
@@ -9,7 +9,7 @@ import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { DefaultFfmpegCommandBuilder, type FfmpegCommandBuilder } from '@/backend/infrastructure/media/ffmpeg/FfmpegCommandBuilder';
 import { FfmpegProcessRunner } from '@/backend/infrastructure/media/ffmpeg/FfmpegProcessRunner';
 import { HardwareEncoderProbe, type RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
-import { type PcmEnergyProfile, scanPcmRmsEnergies, slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import { scanPcmRmsEnergies, slicePcmFileToWav } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
 import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 import type { AudioTrackInfo } from '@/common/contracts/playback-repair';
 

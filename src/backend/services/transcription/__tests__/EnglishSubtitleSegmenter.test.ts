@@ -1,5 +1,6 @@
+import { offsetTokens, planTranscriptionGaps } from '../TranscriptionGapDetector';
 import { describe, expect, it } from 'vitest';
-import EnglishSubtitleSegmenter from '@/backend/utils/subtitle/EnglishSubtitleSegmenter';
+import EnglishSubtitleSegmenter from '../EnglishSubtitleSegmenter';
 import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import type { SrtLine } from '@/common/utils/subtitle';
 
@@ -420,5 +421,45 @@ describe('英文字幕分段（完整句模式）', () => {
         expect(lines[0].end).toBeCloseTo(endAt, 5);
         expectWellFormed(lines, { maxSeconds: 12, maxChars: 160, maxWords: 32 });
         expectFullCoverage(tokens, lines);
+    });
+});
+
+describe('有声音却漏掉整句时的字幕补识别', () => {
+    const chunk = { cutStart: 10, cutEnd: 30, audioStart: 9, audioEnd: 31 };
+    const profile = { energies: new Float32Array(320).fill(0.03), windowSeconds: 0.1, durationSeconds: 32 };
+
+    it('同一片的开头、中间和末尾可以分别补齐，保留原音轨时间', () => {
+        const tokens = offsetTokens([word('First.', 6, 7), word('Second.', 12, 13)], chunk.audioStart);
+        const gaps = planTranscriptionGaps(chunk, tokens, profile);
+        expect(gaps.map(g => [g.cutStart, g.cutEnd])).toEqual([[10, 15], [16, 21], [22, 30]]);
+        let timeline = tokens;
+        for (const gap of gaps) {
+            const recovered = offsetTokens([word('Hello.', 0.3, 0.8)], gap.audioStart);
+            timeline = segmenter.insertGapWords(timeline, recovered, gap.cutStart, gap.cutEnd);
+        }
+        expect(timeline.map(t => Math.round(t.start * 1000))).toEqual([10200, 15000, 16200, 21000, 22200]);
+        const lines = segmenter.segment([timeline], [10, 30], 'sentence');
+        expect(lines.map(l => l.contentEn).join(' ')).toBe('Hello. First. Hello. Second. Hello.');
+    });
+
+    it('跳过短暂停顿、静音和瞬间噪声，整片有声却无词时分成短片', () => {
+        const energies = new Float32Array(320);
+        energies[135] = 0.4;
+        expect(planTranscriptionGaps(chunk, [], { ...profile, energies })).toEqual([]);
+        expect(planTranscriptionGaps(chunk, continuousSpeech(Array(90).fill('hello')), profile)).toEqual([]);
+        const gaps = planTranscriptionGaps(chunk, [], profile);
+        expect(gaps.map(g => [g.cutStart, g.cutEnd])).toEqual([[10, 20], [20, 30]]);
+    });
+
+    it('补回完整的词和标点，去掉两端重复的语境，不覆盖已有字幕', () => {
+        const original = [word('Hello.', 10, 11), word("I'm", 16, 16.4), word('back.', 16.5, 17)];
+        const recovered = [
+            word('Hello', 10.2, 10.9), word('Some', 11.4, 11.6),
+            { text: 'thing', start: 11.6, end: 11.9 }, word('happened', 12, 12.5),
+            punct('.', 12.5, 12.6), word("I'm", 15.8, 16.1), word('back', 16.2, 16.9),
+        ];
+        const merged = segmenter.insertGapWords(original, recovered, 11, 16);
+        expect(merged.map(t => t.text.trim())).toEqual(['Hello.', 'Something', 'happened.', "I'm", 'back.']);
+        expect(segmenter.insertGapWords(original, [], 11, 16)).toEqual(original);
     });
 });

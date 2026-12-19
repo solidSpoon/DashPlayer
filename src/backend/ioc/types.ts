@@ -41,7 +41,7 @@ const TYPES = {
     AiFuncService: Symbol('AiFuncService'),
     LocalAiService: Symbol('LocalAiService'),
     WhisperCppCli: Symbol('WhisperCppCli'),
-    WhisperCppGateway: Symbol('WhisperCppGateway'),
+    SpeechRecognitionGateway: Symbol('SpeechRecognitionGateway'),
     WhisperCppModelService: Symbol('WhisperCppModelService'),
     SherpaTtsModelService: Symbol('SherpaTtsModelService'),
     SherpaOnnxTtsCli: Symbol('SherpaOnnxTtsCli'),
@@ -61,7 +61,6 @@ const TYPES = {
     SysConfRepository: Symbol('SysConfRepository'),
     SubtitleTimestampAdjustmentsRepository: Symbol('SubtitleTimestampAdjustmentsRepository'),
     // Clients
-    TencentClientProvider: Symbol('TencentClientProvider'),
     AiProviderService: Symbol('AiProviderService'),
     OpenAiSubtitleBatchTranslator: Symbol('OpenAiSubtitleBatchTranslator'),
     LocalSubtitleBatchTranslator: Symbol('LocalSubtitleBatchTranslator'),

@@ -4,7 +4,7 @@ import TYPES from '@/backend/ioc/types';
 import type AiProviderService from '@/backend/services/AiProviderService';
 import type OpenAiSubtitleBatchTranslator from '@/backend/services/gateways/translate/OpenAiSubtitleBatchTranslator';
 import type {
-    SubtitleBatchTranslationInput,
+    ModelSubtitleBatchTranslationInput,
     SubtitleTranslationResultItem,
 } from '@/backend/services/gateways/translate/SubtitleBatchTranslationInput';
 import { concurrency } from '@/backend/utils/concurrency';
@@ -31,18 +31,13 @@ implements OpenAiSubtitleBatchTranslator {
     /**
      * 执行一次非流式结构化批量翻译，并关闭 SDK 内部重试。
      *
-     * @param input 当前组、组前后句、模式、风格与取消信号。
+     * @param input 本批选定的模型、字幕、上下文、风格和取消信号。
      * @returns 模型返回的结构化字幕条目。
      */
     public async translate(
-        input: SubtitleBatchTranslationInput
+        input: ModelSubtitleBatchTranslationInput
     ): Promise<SubtitleTranslationResultItem[]> {
-        const model = this.aiProviderService.getModel('subtitleTranslation');
-        if (!model) {
-            const error = new Error('OpenAI 字幕翻译模型未配置');
-            error.name = 'OpenAiSubtitleModelUnavailableError';
-            throw error;
-        }
+        const model = this.aiProviderService.createModelById(input.modelId);
         const schema = createSubtitleBatchResultSchema(input.mode);
         const prompt = buildSubtitleBatchPrompt(input, input.style);
 
