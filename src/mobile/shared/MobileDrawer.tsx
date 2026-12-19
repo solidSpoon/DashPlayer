@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, Download, Globe, History, Moon, Server, Shuffle, Sun, X } from 'lucide-react';
+import { BookA, Compass, Download, Globe, History, Moon, Server, Sun, X } from 'lucide-react';
 import { type MobileLanguage, readLanguage, saveLanguage, t } from './lib';
 import { applyTheme, readTheme, saveTheme, subscribeTheme } from './theme';
 import { getNativeBridge } from './nativeBridge';
@@ -16,8 +16,8 @@ interface MobileDrawerProps {
 const NAV_ITEMS = [
     { path: '/', labelZh: '最近学习', labelEn: 'Recent', icon: History },
     { path: '/download', labelZh: '下载视频', labelEn: 'Download', icon: Download },
-    { path: '/wander', labelZh: '词汇漫游', labelEn: 'Wander', icon: Shuffle },
-    { path: '/vocabulary', labelZh: '词汇表', labelEn: 'Vocabulary', icon: BookOpen },
+    { path: '/wander', labelZh: '词汇漫游', labelEn: 'Wander', icon: Compass },
+    { path: '/vocabulary', labelZh: '词汇表', labelEn: 'Vocabulary', icon: BookA },
 ] as const;
 
 /**
