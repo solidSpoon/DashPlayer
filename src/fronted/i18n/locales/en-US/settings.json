@@ -218,8 +218,16 @@
                 "description": "Cycle among your checked playback mode presets."
             },
             "aiChat": {
-                "title": "Open AI Chat",
-                "description": "Open the AI chat assistant panel."
+                "title": "Toggle AI Chat",
+                "description": "Open or close the sentence learning page. Press Esc to return to the player.",
+                "toggleLearning": "Toggle learning page",
+                "returnToPlayer": "Return to player",
+                "shortcutLabel": "Learning shortcut",
+                "editShortcut": "Edit shortcut",
+                "inInputs": "Use shortcut while typing",
+                "slashHint": "On: Press / to open or close the learning page.\nOff: Press / to type a slash.",
+                "inputHint": "On: The shortcut opens or closes the learning page.\nOff: The keys work as usual.",
+                "unboundHint": "Set a learning shortcut first."
             },
             "addClip": {
                 "title": "Add Favorite Clip",

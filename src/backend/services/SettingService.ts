@@ -272,6 +272,7 @@ export class SettingServiceImpl implements SettingService {
             'appearance.fontSize',
         );
         this.warnInvalidEnum(values['i18n.language'], ['system', 'zh-CN', 'en-US'] as const, 'i18n.language');
+        this.warnInvalidEnum(values['player.aiChatInInputs'], ['true', 'false'] as const, 'player.aiChatInInputs');
         this.warnInvalidEnum(values['player.autoPlayNext'], ['true', 'false'] as const, 'player.autoPlayNext');
         this.warnInvalidEnum(values['player.autoClipOnWatch'], ['true', 'false'] as const, 'player.autoClipOnWatch');
         this.warnInvalidEnum(
@@ -309,6 +310,7 @@ export class SettingServiceImpl implements SettingService {
             case 'appearance.theme':
                 value = this.requireEnumValue(value, ['dark', 'light'] as const, request.key);
                 break;
+            case 'player.aiChatInInputs':
             case 'player.autoPlayNext':
             case 'player.autoClipOnWatch':
                 value = this.requireBooleanString(value, request.key) ? 'true' : 'false';
