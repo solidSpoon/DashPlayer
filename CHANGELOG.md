@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.1.1](https://github.com/solidSpoon/DashPlayer/compare/v7.1.0...v7.1.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **player:** 突出控制中心放大入口并保持浮钮原位切换 ([742b587](https://github.com/solidSpoon/DashPlayer/commit/742b58757f2a36e4c84b2db84c4c9a09e2802103))
+* **player:** 突出控制中心的放大入口，保持切换时按钮位置稳定 ([4ed134f](https://github.com/solidSpoon/DashPlayer/commit/4ed134f4b642c2008a65a8635edc56e1ae08bcfe))
+* 统一桌面端中英文字体，改善 Windows 字重层次 ([8ab18bc](https://github.com/solidSpoon/DashPlayer/commit/8ab18bcfae727d4ef0b95f6b4bbdcba1213735c1))
+* 统一桌面端中英文字体并保留字幕和学习原文的系统字体 ([3372e2c](https://github.com/solidSpoon/DashPlayer/commit/3372e2cfb6b25e7a2be9e0d185478898ed0a4c1c))
+
 ## [7.1.0](https://github.com/solidSpoon/DashPlayer/compare/v7.0.0...v7.1.0) (2026-12-19)
 
 
