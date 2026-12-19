@@ -28,7 +28,7 @@ import db from '@/backend/infrastructure/db';
 import { syncBuiltinDictionary } from '@/backend/infrastructure/translate/BuiltinDictionaryStoreImpl';
 import { getRuntimeResourcePath, isDevelopmentMode } from '@/backend/utils/runtimeEnv';
 import { storeGet } from '@/backend/infrastructure/settings/store';
-import type { TranscriptionService } from '@/backend/services/TranscriptionService';
+import type { TranscriptionService } from '@/backend/services/transcription/TranscriptionService';
 import type PlaybackRepairService from '@/backend/services/PlaybackRepairService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
 import type PiDownloadService from '@/backend/services/PiDownloadService';

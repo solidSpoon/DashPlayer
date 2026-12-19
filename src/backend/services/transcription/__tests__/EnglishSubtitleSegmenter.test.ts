@@ -1,6 +1,6 @@
-import { offsetTokens, planTranscriptionGaps } from '@/backend/utils/subtitle/transcriptionGaps';
+import { offsetTokens, planTranscriptionGaps } from '../TranscriptionGapDetector';
 import { describe, expect, it } from 'vitest';
-import EnglishSubtitleSegmenter from '@/backend/utils/subtitle/EnglishSubtitleSegmenter';
+import EnglishSubtitleSegmenter from '../EnglishSubtitleSegmenter';
 import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import type { SrtLine } from '@/common/utils/subtitle';
 

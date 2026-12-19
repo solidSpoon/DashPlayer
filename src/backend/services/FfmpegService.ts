@@ -8,8 +8,7 @@ import type { VideoInfo } from '@/common/types/video-info';
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
 import type FfmpegGateway from '@/backend/services/gateways/media/FfmpegGateway';
-import { FfmpegExecutionError, type SlicePcmToWavArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
-import type { PcmEnergyProfile } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import { FfmpegExecutionError, type PcmEnergyProfile, type SlicePcmToWavArgs, type TrimVideoArgs, type VideoSegment } from '@/backend/services/gateways/media/FfmpegGateway';
 
 /**
  * 视频裁剪编码档位：

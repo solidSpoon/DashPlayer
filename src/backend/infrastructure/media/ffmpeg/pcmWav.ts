@@ -1,3 +1,4 @@
+import type { PcmEnergyProfile } from '@/backend/services/gateways/media/FfmpegGateway';
 import * as fs from 'fs';
 
 /** 语音识别统一使用的 PCM 采样率（Hz）。 */
@@ -28,48 +29,6 @@ const ENERGY_WINDOW_BYTES = ENERGY_WINDOW_FRAMES * SAMPLE_FRAME_BYTES;
 
 /** 顺序扫描 PCM 文件时复用的读缓冲区大小（约 800 KiB，窗口字节的整数倍）。 */
 const ENERGY_SCAN_BUFFER_BYTES = 256 * ENERGY_WINDOW_BYTES;
-
-/**
- * 整轨 PCM 的分窗均方根能量轮廓。
- */
-export interface PcmEnergyProfile {
-    /** 对齐采样帧后的音频实际总时长（秒）。 */
-    durationSeconds: number;
-    /** 按固定时间窗顺序排列的归一化均方根能量（取值 0～1）。 */
-    energies: Float32Array;
-    /** 单个能量窗口对应的时长（秒）。 */
-    windowSeconds: number;
-}
-
-/**
- * 静音对齐后的单个识别分段计划。
- */
-export interface PlannedAudioChunk {
-    /** 不含重叠区的归属起始边界（秒），用于字幕时间轴归并。 */
-    cutStart: number;
-    /** 不含重叠区的归属结束边界（秒），用于字幕时间轴归并。 */
-    cutEnd: number;
-    /** 实际切出音频的起始时间（秒，非首片向左扩展重叠上下文）。 */
-    audioStart: number;
-    /** 实际切出音频的结束时间（秒，非尾片向右扩展重叠上下文）。 */
-    audioEnd: number;
-}
-
-/**
- * 静音对齐短片规划的可选参数。
- */
-export interface PlanSilenceChunksOptions {
-    /** 单片最短归属时长（秒），默认 15。 */
-    minSeconds?: number;
-    /** 单片最长归属时长（秒），默认 28。 */
-    maxSeconds?: number;
-    /** 相邻切点两侧各自保留的上下文重叠时长（秒），默认 1。 */
-    overlapSeconds?: number;
-    /** 能量数组每项对应的时间窗时长（秒），默认 0.1。 */
-    windowSeconds?: number;
-    /** 评估静音时滑动平均的连续窗口数（3 × 0.1s = 300ms），默认 3。 */
-    silenceSpanWindows?: number;
-}
 
 /**
  * 计算单段 PCM 缓冲中指定采样帧范围的归一化均方根能量（0～1）。
@@ -151,100 +110,6 @@ export async function scanPcmRmsEnergies(pcmPath: string): Promise<PcmEnergyProf
     } finally {
         await handle.close();
     }
-}
-
-/**
- * 基于能量序列在自然停顿处切出 15～28 秒识别短片，并在切点两侧各保留 1 秒重叠。
- *
- * 切分避开单词内部或句中强音，同时控制每片送入模型的时长不超过 30 秒，
- * 从源头避免 Parakeet TDT 在长音频停顿后出现连续 blank 跳句。
- *
- * @param energies 按固定时间窗排列的归一化能量序列。
- * @param durationSeconds 音频实际总时长（秒）。
- * @param options 切片时长与重叠参数。
- * @returns 按时间升序排列的短片计划数组；非正时长返回空数组。
- */
-export function planSilenceAlignedChunks(
-    energies: Float32Array,
-    durationSeconds: number,
-    options: PlanSilenceChunksOptions = {},
-): PlannedAudioChunk[] {
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-        return [];
-    }
-
-    const minSeconds = options.minSeconds ?? 15;
-    const maxSeconds = options.maxSeconds ?? 28;
-    const overlapSeconds = options.overlapSeconds ?? 1;
-    const windowSeconds = options.windowSeconds ?? PCM_ENERGY_WINDOW_SECONDS;
-    const silenceSpanWindows = Math.max(1, options.silenceSpanWindows ?? 3);
-
-    if (durationSeconds <= maxSeconds) {
-        return [{
-            cutStart: 0,
-            cutEnd: durationSeconds,
-            audioStart: 0,
-            audioEnd: durationSeconds,
-        }];
-    }
-
-    const cuts: number[] = [0];
-    let cursor = 0;
-
-    while (cursor + maxSeconds < durationSeconds) {
-        const loSeconds = cursor + minSeconds;
-        const remaining = durationSeconds - cursor;
-        // 剩余长度刚好落在最后两片区间内时，避免切出不足几秒的尾片碎片。
-        const tailGuard = Math.min(minSeconds * 0.5, 5);
-        const hiSeconds = remaining <= maxSeconds + minSeconds
-            ? Math.max(loSeconds, Math.min(cursor + maxSeconds, durationSeconds - tailGuard))
-            : cursor + maxSeconds;
-
-        let cut: number;
-        if (energies.length === 0) {
-            cut = Math.min(durationSeconds, hiSeconds);
-        } else {
-            const maxStartIdx = Math.max(0, energies.length - silenceSpanWindows);
-            const loIdx = Math.max(0, Math.min(maxStartIdx, Math.floor(loSeconds / windowSeconds)));
-            const hiIdx = Math.max(loIdx, Math.min(maxStartIdx, Math.floor(hiSeconds / windowSeconds)));
-
-            let bestIdx = hiIdx;
-            let bestEnergy = Number.POSITIVE_INFINITY;
-            for (let i = loIdx; i <= hiIdx; i++) {
-                const span = Math.min(silenceSpanWindows, energies.length - i);
-                let sum = 0;
-                for (let k = 0; k < span; k++) {
-                    sum += energies[i + k];
-                }
-                const avg = sum / span;
-                if (avg < bestEnergy) {
-                    bestEnergy = avg;
-                    bestIdx = i;
-                }
-            }
-
-            const rawCut = (bestIdx + silenceSpanWindows / 2) * windowSeconds;
-            cut = Math.max(loSeconds, Math.min(durationSeconds, hiSeconds, rawCut));
-        }
-
-        if (cut <= cursor) {
-            break;
-        }
-        cuts.push(cut);
-        cursor = cut;
-    }
-
-    cuts.push(durationSeconds);
-
-    const planned: PlannedAudioChunk[] = [];
-    for (let i = 0; i < cuts.length - 1; i++) {
-        const cutStart = cuts[i];
-        const cutEnd = cuts[i + 1];
-        const audioStart = i === 0 ? 0 : Math.max(0, cutStart - overlapSeconds);
-        const audioEnd = i === cuts.length - 2 ? durationSeconds : Math.min(durationSeconds, cutEnd + overlapSeconds);
-        planned.push({ cutStart, cutEnd, audioStart, audioEnd });
-    }
-    return planned;
 }
 
 /**

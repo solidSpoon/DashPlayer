@@ -1,7 +1,18 @@
 import type { VideoInfo } from '@/common/types/video-info';
 import type { RepairRecipe } from '@/common/contracts/playback-repair';
 import type { RepairVideoEncoder } from '@/backend/infrastructure/media/ffmpeg/HardwareEncoderProbe';
-import type { PcmEnergyProfile } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+
+/**
+ * 整轨 PCM 的分窗均方根能量轮廓。
+ */
+export interface PcmEnergyProfile {
+    /** 对齐采样帧后的音频实际总时长（秒）。 */
+    durationSeconds: number;
+    /** 按固定时间窗顺序排列的归一化均方根能量（取值 0～1）。 */
+    energies: Float32Array;
+    /** 单个能量窗口对应的时长（秒）。 */
+    windowSeconds: number;
+}
 
 /**
  * FFmpeg 进程非零退出错误。

@@ -1,6 +1,6 @@
 import type LocalTtsService from '@/backend/services/LocalTtsService';
 import type DpTaskService from '@/backend/services/DpTaskService';
-import type { TranscriptionService } from '@/backend/services/TranscriptionService';
+import type { TranscriptionService } from '@/backend/services/transcription/TranscriptionService';
 import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import UrlUtil from '@/common/utils/UrlUtil';

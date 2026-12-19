@@ -1,4 +1,5 @@
-import type { PcmEnergyProfile, PlannedAudioChunk } from '@/backend/infrastructure/media/ffmpeg/pcmWav';
+import type { PcmEnergyProfile } from '@/backend/services/gateways/media/FfmpegGateway';
+import type { PlannedAudioChunk } from './AudioChunkPlanner';
 import type { SpeechRecognitionToken } from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 
 /** 至少三秒未出词才检查，避免对正常换气和短暂停顿反复启动识别。 */
