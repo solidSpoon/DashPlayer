@@ -527,7 +527,7 @@
             "subtitleLabel": "字幕翻译",
             "subtitleDesc": "翻译视频字幕时使用哪一档资源。",
             "dictionaryLabel": "词典查询",
-            "dictionaryDesc": "内置少量示例词条。其余单词由所选模型生成，结果保存在本机。",
+            "dictionaryDesc": "内置词条可离线查询。其余单词由所选模型生成，结果保存在本机。",
             "wordContext": "自动解释字幕中的用法",
             "wordContextDesc": "词卡停留 300 毫秒后，将目标词、当前英文字幕和前后各最多三条英文字幕交给词典模型。使用云端模型会发送这些文本并可能产生费用。",
             "engineLocalAi": "本地增强资源包",

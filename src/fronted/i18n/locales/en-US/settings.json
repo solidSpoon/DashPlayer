@@ -527,7 +527,7 @@
             "subtitleLabel": "Subtitle translation",
             "subtitleDesc": "Which resource translates video subtitles.",
             "dictionaryLabel": "Dictionary lookup",
-            "dictionaryDesc": "Includes a small sample dictionary. The selected model fills in other words and saves results locally.",
+            "dictionaryDesc": "Built-in entries are available offline. The selected model fills in other words and saves results locally.",
             "wordContext": "Explain words in context",
             "wordContextDesc": "After 300 ms, the dictionary model receives the target, current English line and up to three English lines on each side. Cloud models send this text off device and may incur charges.",
             "engineLocalAi": "Local enhancement resource pack",
