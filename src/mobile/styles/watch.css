@@ -21,8 +21,8 @@ html[data-page='watch'] .top-guard {
     background: var(--bg);
 }
 
-/* 顶部状态栏安全区铺纯黑，对齐 Android 端顶部纯黑状态栏，避免浅色主题下视频上方露白 */
-.view.watch::before {
+/* 只有视频舞台使用黑色安全区，播客沿用正文背景。 */
+html[data-page="watch"] .view.watch::before {
     content: "";
     position: fixed;
     top: 0;
@@ -209,31 +209,6 @@ html[data-page='watch'] .top-guard {
     font-size: 15px;
     line-height: 1.4;
     text-align: center;
-}
-
-.watch-subtitle-prompt {
-    margin: 10px 12px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    background: var(--surface);
-    color: var(--text);
-    font-size: 14px;
-    line-height: 1.5;
-    overflow-y: auto;
-}
-
-.watch-subtitle-actions {
-    display: flex;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-}
-
-.watch-transcription {
-    align-self: center;
-    margin-top: 6px;
 }
 
 .watch-slots-card {
@@ -922,43 +897,25 @@ html[data-page='watch'] .top-guard {
     margin-inline: auto;
 }
 
-.pm-head-text {
-    flex: 1;
-    min-width: 0;
-}
-
-.pm-head-sub {
-    margin-top: 2px;
-    font-size: 12px;
-    color: var(--muted);
-}
-
-.pm-head-sub.tweaked {
-    color: var(--accent);
-}
-
-.pm-divider {
-    flex: none;
-    height: 1px;
-    background: var(--line);
-}
-
 .pm-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 16px var(--gutter) 24px;
+    padding: 4px var(--gutter) 24px;
     width: 100%;
     max-width: 680px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 28px;
 }
 
-.pm-scroll > .pm-divider {
-    display: none;
+.pm-mode {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
 .pm-section {
@@ -983,10 +940,7 @@ html[data-page='watch'] .top-guard {
 }
 
 .pm-section-label {
-    display: inline-flex;
-    gap: 7px;
-    align-items: center;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 650;
     color: var(--text);
 }
@@ -1271,64 +1225,113 @@ html[data-page='watch'] .top-guard {
     background: transparent;
 }
 
-.pm-switches {
-    gap: 14px;
+.pm-options {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(48px, auto);
+    column-gap: 32px;
+    background: var(--surface);
+    border-radius: 16px;
+    padding: 4px 16px;
 }
 
-.pm-switch-row + .pm-switch-row {
-    border-top: 1px solid var(--line);
-    padding-top: 14px;
-}
-
-.pm-switch-row {
-    min-height: 44px;
-    width: 100%;
+.pm-switch-row, .pm-subtitle-action {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    text-align: left;
-    background: transparent;
-    padding: 0;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
 }
 
-.pm-switch-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+.pm-switch-row:has(:disabled), .pm-options button:disabled {
+    opacity: .5;
+}
+
+.pm-switch-row svg {
+    flex: none;
+    color: var(--muted);
 }
 
 .pm-switch-title {
-    font-size: 14.5px;
-    font-weight: 500;
-    color: var(--text);
+    flex: 1;
 }
 
-.pm-switch-sub {
-    font-size: 12px;
-    color: var(--muted);
-    line-height: 1.4;
+.pm-subtitle-action {
+    color: var(--accent);
+    justify-content: center;
 }
 
-.pm-full-outline-btn {
-    width: 100%;
+/* 同一位置启动和取消，进度填充层不参与布局。 */
+.pm-transcription-status {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    align-self: center;
     height: 44px;
-    border-radius: 12px;
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--text);
     font-size: 14px;
-    font-weight: 500;
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
+    border-radius: 12px;
+    background: var(--surface-press);
+    font-variant-numeric: tabular-nums;
 }
 
-.pm-full-outline-btn.accent-icon svg {
-    color: var(--accent);
+.pm-transcription-status svg {
+    color: #fb7185;
+}
+
+:root[data-theme='light'] .pm-transcription-status svg {
+    color: #be123c;
+}
+
+.pm-transcription-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 100%;
+    z-index: -1;
+    background: rgb(244 63 94 / 20%);
+}
+
+.pm-transcription-status[data-progress]:not([data-progress="0"]) .pm-transcription-fill {
+    box-shadow: inset -2px 0 rgb(244 63 94 / 80%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .pm-transcription-status[data-progress] .pm-transcription-fill {
+        transition: width .3s ease;
+    }
+
+    .pm-screen-layer.open .pm-transcription-status:not([data-progress]) .pm-transcription-fill {
+        animation: pm-transcription-pulse 2s ease-in-out infinite;
+    }
+}
+
+@keyframes pm-transcription-pulse {
+    50% { opacity: .45; }
+}
+
+.watch .mobile-snackbar {
+    z-index: 81;
+}
+
+@media (max-width: 480px) {
+    .pm-options {
+        padding-inline: 10px;
+        column-gap: 16px;
+    }
+
+    .pm-switch-row, .pm-subtitle-action {
+        font-size: 13px;
+        gap: 4px;
+    }
+
+    .pm-switch-row svg {
+        display: none;
+    }
 }
 
 .pm-dialog-input {

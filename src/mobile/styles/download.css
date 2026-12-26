@@ -41,11 +41,6 @@
     text-align: center;
 }
 
-.subs-empty-err {
-    color: var(--danger);
-    font-size: 13px;
-}
-
 .sheet-block {
     display: flex;
     flex-direction: column;

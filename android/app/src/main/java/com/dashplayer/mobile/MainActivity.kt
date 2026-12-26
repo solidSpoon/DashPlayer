@@ -277,6 +277,7 @@ class MainActivity : ComponentActivity() {
                     mainHandler.removeCallbacks(pageTimeout)
                     pendingSharedUrl = null
                     statusOverlay.visibility = View.GONE
+                    syncStatusBarIcons()
                     refreshPictureInPicture()
                 }
 
@@ -473,6 +474,7 @@ class MainActivity : ComponentActivity() {
         verificationId++
         setVerifying(false)
         configOverlay.visibility = View.GONE
+        syncStatusBarIcons()
         WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
         refreshPictureInPicture()
     }
@@ -552,6 +554,7 @@ class MainActivity : ComponentActivity() {
         retryButton.text = "连接中…"
         retryButton.alpha = 0.55f
         statusOverlay.visibility = View.VISIBLE
+        syncStatusBarIcons()
         mainHandler.removeCallbacks(pageTimeout)
         mainHandler.postDelayed(pageTimeout, 6000)
 
@@ -575,6 +578,7 @@ class MainActivity : ComponentActivity() {
         configHint.setTextColor(COLOR_MUTED)
         cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.INVISIBLE
         configOverlay.visibility = View.VISIBLE
+        syncStatusBarIcons()
         refreshPictureInPicture()
     }
 
@@ -597,6 +601,7 @@ class MainActivity : ComponentActivity() {
         retryButton.text = "重新连接"
         retryButton.alpha = 1f
         statusOverlay.visibility = View.VISIBLE
+        syncStatusBarIcons()
         refreshPictureInPicture()
     }
 
@@ -828,8 +833,26 @@ class MainActivity : ComponentActivity() {
         ).toInt()
     }
 
-    /** 为手机网页提供服务器配置、触觉反馈和播放状态同步。 */
+    private var lightPage = false
+
+    /** 系统栏底色由网页绘制，原生连接和配置页始终是深色背景。 */
+    private fun syncStatusBarIcons() {
+        WindowCompat.getInsetsController(window, rootContainer).isAppearanceLightStatusBars =
+            lightPage && configOverlay.visibility != View.VISIBLE && statusOverlay.visibility != View.VISIBLE
+    }
+
+    /** 为手机网页提供服务器配置、状态栏配色、触觉反馈和播放状态同步。 */
     private inner class NativeBridge {
+        /** 仅接收已连接页面的背景明暗状态，浅色背景配深色图标。 */
+        @JavascriptInterface
+        fun setLightStatusBar(light: Boolean) {
+            mainHandler.post {
+                if (!webView.url.orEmpty().startsWith("$currentServerUrl/")) return@post
+                lightPage = light
+                syncStatusBarIcons()
+            }
+        }
+
         /** 仅为当前可见的服务器页面提供轻触反馈，遵守设备触觉设置。 */
         @JavascriptInterface
         fun tapFeedback() {

@@ -35,6 +35,10 @@ export interface WatchPlayerApi {
     currentIndex: number;
     currentLine: MobileSubtitleLine | null;
     currentTranslation: string;
+    /** 播客正文与主字幕共用按英文原文索引的译文。 */
+    translations: ReadonlyMap<string, string>;
+    /** 手动阅读到未播放的段落时，按字幕下标补译附近内容。 */
+    requestTranslationWindow: (index: number, readingEnd?: number) => void;
     /** 当前播放位置，单位秒；没拿到元数据时为 0。 */
     position: number;
     /** 视频总时长，单位秒；未知时为 0。 */
@@ -56,7 +60,7 @@ export interface WatchPlayerApi {
     /** 滚回当前句并恢复跟随。 */
     followCurrent: () => void;
     changeTheme: (theme: AppTheme) => void;
-    seekLine: (index: number, play?: boolean) => void;
+    seekLine: (index: number, play?: boolean, preroll?: number) => void;
     /** 切播放 / 暂停：视频区自己画的播放键和点击视频都走这里。 */
     togglePlay: () => void;
     /** 跳到指定秒数，用于自绘进度条；不会自动开始播放。 */
@@ -93,7 +97,7 @@ const AUTO_SCROLL_SETTLE_MS = 120;
 const BROWSE_SETTLE_MS = 400;
 
 /**
- * 把播放页的播放、字幕、循环和查词逻辑收在一个 hook 里。
+ * 把播放页的播放、双语阅读、循环和查词逻辑收在一个 hook 里。
  *
  * @param detail 播放详情。
  * @param onResumeError 句末自动续播失败时通知播放页。
@@ -325,12 +329,13 @@ export const useWatchPlayer = (
     /**
      * 为当前句附近的一小段字幕请求翻译。
      *
-     * 只翻字幕文件里没有中文的行；同一窗口请求过就不再重复请求，翻译服务不可用时
+     * 播放和阅读共用翻译窗口，只翻字幕文件里没有中文的行；同一窗口请求过就不再重复请求，翻译服务不可用时
      * 保持空白，避免播放过程中反复打模型。
      *
-     * @param index 当前字幕下标。
+     * @param index 播放下标或可见段落的首句下标。
+     * @param readingEnd 可见段落结束下标（不含），阅读时不改变播放预取进度。
      */
-    const requestTranslationWindow = React.useCallback((index: number): void => {
+    const requestTranslationWindow = React.useCallback((index: number, readingEnd?: number): void => {
         if (!showTranslationRef.current) {
             return;
         }
@@ -340,13 +345,13 @@ export const useWatchPlayer = (
         }
         // 当前位置已覆盖时继续复用上一批，分片插入新句时允许立即补译。
         const current = lines[index];
-        if (current && index < translationCoveredUntilRef.current - 5
+        if (readingEnd === undefined && current && index < translationCoveredUntilRef.current - 5
             && (current.zh || attemptedTranslationsRef.current.has(current.en))) {
             return;
         }
-        const start = Math.max(0, index - 2);
-        const end = Math.min(lines.length, start + 20);
-        translationCoveredUntilRef.current = end;
+        const start = readingEnd === undefined ? Math.max(0, index - 2) : index;
+        const end = Math.min(lines.length, readingEnd ?? start + 20);
+        if (readingEnd === undefined) translationCoveredUntilRef.current = end;
         const texts: string[] = [];
         for (let i = start; i < end; i += 1) {
             const line = lines[i];
@@ -374,7 +379,13 @@ export const useWatchPlayer = (
                 });
             })
             .catch(() => {
-                // 没有配置翻译服务时保持空白，已请求过的行不反复重试。
+                // 空译文表示本次请求已结束，正文可以区分未返回和不可用。
+                if (!mountedRef.current) return;
+                setTranslations((prev) => {
+                    const next = new Map(prev);
+                    texts.forEach(text => next.set(text, ''));
+                    return next;
+                });
             });
     }, [detail.subtitles]);
 
@@ -411,7 +422,7 @@ export const useWatchPlayer = (
     /**
      * 计算时间点对应的当前句。
      *
-     * 跳句会提前 0.2 秒起播，这段时间实际时间还落在上一句尾部；用 seekTargetIndexRef
+     * 普通字幕跳句会提前 0.2 秒起播，这段时间实际时间还落在上一句尾部；用 seekTargetIndexRef
      * 把当前句固定在目标上，等时间真正越过目标句开头后再交还给时间轴索引。
      *
      * @param time 播放时间，单位秒。
@@ -672,8 +683,9 @@ export const useWatchPlayer = (
      *
      * @param index 目标字幕下标。
      * @param play 跳转后是否继续播放。
+     * @param preroll 提前起播的秒数，文章点读传零，避免听到前一句的尾音。
      */
-    const seekLine = React.useCallback((index: number, play = true): void => {
+    const seekLine = React.useCallback((index: number, play = true, preroll = SEEK_PREROLL): void => {
         const video = videoRef.current;
         const line = detail.subtitles[index];
         if (!video || !line) {
@@ -683,7 +695,7 @@ export const useWatchPlayer = (
         programmaticSeekRef.current = true;
         seekTargetIndexRef.current = index;
         try {
-            video.currentTime = Math.max(0, line.start - SEEK_PREROLL);
+            video.currentTime = Math.max(0, line.start - preroll);
         } catch {
             programmaticSeekRef.current = false;
             seekTargetIndexRef.current = null;
@@ -927,6 +939,8 @@ export const useWatchPlayer = (
         currentIndex,
         currentLine,
         currentTranslation,
+        translations,
+        requestTranslationWindow,
         position,
         duration,
         showEnglish,

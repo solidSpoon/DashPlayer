@@ -13,8 +13,7 @@ import { setPageChrome } from '../shared/theme';
 /**
  * 按当前路由切换顶部媒体栏配色。
  *
- * 播放页的视频、圆钮和状态栏都压在黑底上，列表页跟主题；用 layout effect
- * 让属性在首帧前就位，免得一瞬奶油色再变黑。
+ * 路由先设置默认底色，播放详情就绪后由播放器根据视频或播客视图更新。
  */
 const PageChrome = () => {
     const { pathname } = useLocation();
