@@ -244,6 +244,28 @@ function studyPose(mode, u) {
     }
 }
 
+/** 搜索时视线先行、身体跟随，未找到时轻轻下沉再歪头停住。进度取零到一。 */
+function connectionPose(mode, u) {
+    const searching = mode === 'search';
+    const glance = t => bump(t, 0.27, 0.14) - bump(t, 0.72, 0.14);
+    const look = searching ? glance(u + 0.06) : 0;
+    const turn = searching ? glance(u) : 0;
+    const tilt = searching ? 0 : (1 - Math.cos(Math.PI * Math.min(1, u / 0.72))) / 2;
+    const dip = searching ? 0 : bump(u, 0.26, 0.13);
+    pose('blink', 0.5 + (u - (searching ? 0.48 : 0.26)) * 4);
+    group.rotation.y += 0.39 * turn + 0.12 * tilt;
+    group.rotation.x += 0.12 * dip - 0.06 * Math.abs(turn);
+    group.rotation.z += searching ? -0.08 * turn : 0.18 * tilt + 0.04 * bump(u, 0.62, 0.12);
+    group.position.y += 0.045 * tilt - 0.06 * dip;
+    group.scale.set(1 + 0.035 * dip, 1 - 0.07 * dip, 1);
+    for (const { pupil, brow, sign } of eyes) {
+        pupil.position.x += 0.046 * look;
+        pupil.position.y += 0.02 * Math.abs(look) - 0.018 * tilt;
+        brow.position.y += sign * 0.04 * tilt;
+        brow.rotation.z -= sign * 0.16 * tilt;
+    }
+}
+
 // 侧栏与安装动画共用主图标的字母轮廓。
 const glyph = icon.getElementById('glyph');
 const outline = glyph?.getAttribute('d');
@@ -459,6 +481,7 @@ window.renderStar = function renderStar(mode, progress, size) {
     } else {
         group.position.x = group.position.z = 0;
         if (['hello', 'read', 'think'].includes(mode)) studyPose(mode, progress);
+        else if (mode === 'search' || mode === 'puzzled') connectionPose(mode, progress);
         else pose(mode, progress);
     }
     renderer.render(scene, camera);

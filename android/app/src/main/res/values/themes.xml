@@ -1,7 +1,8 @@
 <resources>
     <style name="Theme.DashPlayerMobile" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B0B0B</item>
-        <item name="android:statusBarColor">#0B0B0B</item>
-        <item name="android:navigationBarColor">#0B0B0B</item>
+        <item name="android:windowBackground">#111216</item>
+        <item name="android:colorAccent">#FFCA42</item>
+        <item name="android:statusBarColor">#111216</item>
+        <item name="android:navigationBarColor">#111216</item>
     </style>
 </resources>

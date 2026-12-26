@@ -66,13 +66,13 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PREFS_NAME = "dashplayer_web_shell"
         const val KEY_SERVER_URL = "server_url"
-        const val COLOR_BG = 0xFF0B0B0B.toInt()
-        const val COLOR_SURFACE = 0xFF151515.toInt()
-        const val COLOR_BORDER = 0x26FFFFFF
-        const val COLOR_TEXT = 0xFFEDEDED.toInt()
-        const val COLOR_MUTED = 0xFFACACB2.toInt()
-        const val COLOR_ACCENT = 0xFFF5C518.toInt()
-        const val COLOR_ACCENT_FG = 0xFF141103.toInt()
+        const val COLOR_BG = 0xFF111216.toInt()
+        const val COLOR_SURFACE = 0xFF1C1E24.toInt()
+        const val COLOR_BORDER = 0x14FFFFFF
+        const val COLOR_TEXT = 0xFFF4F4F6.toInt()
+        const val COLOR_MUTED = 0xFFAAADB8.toInt()
+        const val COLOR_ACCENT = 0xFFFFCA42.toInt()
+        const val COLOR_ACCENT_FG = 0xFF29200E.toInt()
         const val COLOR_ERROR = 0xFFFF8880.toInt()
     }
 
@@ -86,12 +86,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusOverlay: ScrollView
     private lateinit var statusTitle: TextView
     private lateinit var statusAddress: TextView
-    private lateinit var progress: android.widget.ProgressBar
+    private val statusStar by lazy { ConnectionStar(this) }
     private lateinit var retryButton: Button
     private var loading = false
     private val pageTimeout = Runnable {
         if (loading) {
-            showErrorOverlay("连接超时。请检查电脑是否在线，手机和电脑是否在同一局域网。")
+            showErrorOverlay("连接超时了。请检查电脑是否在线，\n以及手机和电脑是否连接同一网络。")
             webView.stopLoading()
         }
     }
@@ -284,7 +284,7 @@ class MainActivity : ComponentActivity() {
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (request.isForMainFrame && request.url.toString().startsWith("$currentServerUrl/") &&
                         (loading || statusOverlay.visibility != View.VISIBLE)) {
-                        showErrorOverlay("请确认电脑端已开启「手机访问」，并且两台设备在同一局域网。")
+                        showErrorOverlay("请确认电脑端已开启「手机访问」，\n并且手机和电脑连上了同一网络。")
                     }
                 }
 
@@ -343,30 +343,31 @@ class MainActivity : ComponentActivity() {
         rootContainer.addView(fullscreenContainer, matchParent)
     }
 
-    /** 两种连接界面共用品牌标识和内容宽度，横屏及键盘展开时允许滚动。 */
-    private fun connectionPage(content: LinearLayout.() -> Unit): ScrollView {
+    /** 将小星星与连接内容组合成自适应页面，避开键盘和系统栏。 */
+    private fun connectionPage(star: ConnectionStar, content: LinearLayout.() -> Unit): ScrollView {
         val column = object : LinearLayout(this) {
             /** 限制平板和横屏时的行宽，窄屏使用全部可用空间。 */
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = MeasureSpec.getSize(widthMeasureSpec).coerceAtMost(dp(400))
+                val width = MeasureSpec.getSize(widthMeasureSpec).coerceAtMost(dp(352))
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            val brand = LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(android.widget.ImageView(context).apply {
-                    setImageResource(R.mipmap.ic_launcher)
-                }, dp(40), dp(40))
-                addView(label("DashPlayer", 19f, COLOR_TEXT, true).apply { setPadding(dp(10), 0, 0, 0) })
-            }
-            addView(brand)
+            gravity = Gravity.CENTER_HORIZONTAL
             content()
         }
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val outer = object : LinearLayout(this) {
+            /** 宽屏把形象放在表单左侧，避免操作按钮被挤出可视区。 */
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val wide = MeasureSpec.getSize(widthMeasureSpec) >= dp(620)
+                orientation = if (wide) HORIZONTAL else VERTICAL
+                (star.layoutParams as LayoutParams).rightMargin = if (wide) dp(44) else 0
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             gravity = Gravity.CENTER
-            setPadding(dp(30), dp(52), dp(30), dp(40))
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            addView(star, dp(140), dp(140))
             addView(column)
         }
         return ScrollView(this).apply {
@@ -375,39 +376,52 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             addView(outer)
             isClickable = true
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+                setPadding(edges.left, edges.top, edges.right, edges.bottom)
+                insets
+            }
         }
     }
 
     /** 创建标题、正文或辅助说明，字号跟随系统缩放。 */
     private fun label(value: String, size: Float, color: Int = COLOR_MUTED, bold: Boolean = false) =
         TextView(this).apply {
+            gravity = Gravity.CENTER
             text = value
             textSize = size
             setTextColor(color)
             if (bold) setTypeface(null, Typeface.BOLD)
-            setLineSpacing(dp(3).toFloat(), 1f)
+            setLineSpacing(dp(4).toFloat(), 1f)
         }
 
     /** 统一主次操作的触控区域和按压反馈。 */
     private fun action(title: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
         text = title
-        textSize = 16f
+        textSize = 15f
+        stateListAnimator = null
         isAllCaps = false
         setTextColor(if (primary) COLOR_ACCENT_FG else COLOR_TEXT)
         background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(if (primary) 0x24000000 else 0x26FFFFFF),
-            roundedBox(if (primary) COLOR_ACCENT else COLOR_SURFACE, dp(16)), null,
+            android.content.res.ColorStateList.valueOf(if (primary) 0x24000000 else 0x14FFFFFF),
+            roundedBox(if (primary) COLOR_ACCENT else COLOR_BG, dp(14)), null,
         )
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (primary) 24 else 12) }
-        minHeight = dp(54)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (primary) 24 else 4) }
+        minHeight = dp(50)
         setOnClickListener { click() }
     }
 
     /** 允许省略协议，提交前保留已保存的地址。 */
-    private fun buildConfigOverlay() = connectionPage {
-        addView(label("连接电脑", 30f, COLOR_TEXT, true).apply { setPadding(0, dp(36), 0, dp(10)) })
-        addView(label("手机和电脑连接同一网络，在电脑端「设置 → 手机访问」中开启服务，输入显示的地址。", 15f))
-        addView(label("电脑端地址", 14f, COLOR_TEXT, true).apply { setPadding(0, dp(32), 0, dp(10)) })
+    private fun buildConfigOverlay() = connectionPage(ConnectionStar(this)) {
+        addView(label("连接 DashPlayer", 22f, COLOR_TEXT, true))
+        addView(label("让手机和电脑连上同一网络。\n在电脑端「设置 → 手机访问」中查看地址。", 14f).apply {
+            setPadding(0, dp(10), 0, dp(26))
+        })
+        addView(label("电脑端地址", 14f, COLOR_TEXT, true).apply {
+            gravity = Gravity.START
+            setPadding(dp(2), 0, 0, dp(8))
+        }, -1, -2)
         urlInput = EditText(context).apply {
             hint = "例如 192.168.1.10:27182"
             setHintTextColor(COLOR_MUTED)
@@ -415,7 +429,10 @@ class MainActivity : ComponentActivity() {
             textSize = 16f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             isSingleLine = true
-            background = roundedBox(COLOR_SURFACE, dp(16), COLOR_BORDER)
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), roundedBox(COLOR_SURFACE, dp(14), COLOR_ACCENT))
+                addState(intArrayOf(), roundedBox(COLOR_SURFACE, dp(14), COLOR_BORDER))
+            }
             setPadding(dp(16), dp(16), dp(16), dp(16))
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, id, _ ->
@@ -427,7 +444,7 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(12), 0, 0)
             visibility = View.GONE
         }
-        connectButton = action("连接并保存", true) { verifyAndSaveServerUrl() }
+        connectButton = action("连接电脑", true) { verifyAndSaveServerUrl() }
         cancelConfigButton = action("返回", false) { closeConfig() }
         addView(urlInput, -1, -2)
         addView(configErrorText)
@@ -436,19 +453,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /** 连接和断连共用同一页，等待期间也可直接更改地址。 */
-    private fun buildStatusOverlay() = connectionPage {
-        statusTitle = label("", 30f, COLOR_TEXT, true).apply { setPadding(0, dp(36), 0, dp(10)) }
-        statusAddress = label("", 16f, COLOR_ACCENT)
-        progress = android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(COLOR_ACCENT)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(22) }
-        }
-        errorMessageText = label("", 15f).apply { setPadding(0, dp(18), 0, 0) }
+    private fun buildStatusOverlay() = connectionPage(statusStar) {
+        statusTitle = label("", 21f, COLOR_TEXT, true).apply { setPadding(0, dp(10), 0, dp(6)) }
+        statusAddress = label("", 14f)
+        errorMessageText = label("", 14f).apply { setPadding(0, dp(18), 0, 0) }
         retryButton = action("重新连接", true) { loadRemoteApp(currentServerUrl) }
         addView(statusTitle)
         addView(statusAddress)
-        addView(progress)
         addView(errorMessageText)
         addView(retryButton)
         addView(action("修改地址", false) { showConfigOverlay(allowCancel = true) })
@@ -468,7 +479,7 @@ class MainActivity : ComponentActivity() {
         isVerifying = active
         urlInput.isEnabled = !active
         connectButton.isEnabled = !active
-        connectButton.text = if (active) "正在连接…" else "连接并保存"
+        connectButton.text = if (active) "正在连接…" else "连接电脑"
     }
 
     /** 校验用户输入的桌面端地址连通性并保存加载。 */
@@ -530,8 +541,8 @@ class MainActivity : ComponentActivity() {
         closeConfig()
         loading = true
         statusTitle.text = "正在连接电脑…"
-        statusAddress.text = origin
-        progress.visibility = View.VISIBLE
+        statusAddress.text = Uri.parse(origin).authority
+        statusStar.show(ConnectionStar.Pose.WAITING)
         errorMessageText.visibility = View.GONE
         retryButton.visibility = View.GONE
         statusOverlay.visibility = View.VISIBLE
@@ -571,8 +582,8 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(pageTimeout)
         videoPlaying = false
         statusTitle.text = "未能连接电脑"
-        statusAddress.text = currentServerUrl
-        progress.visibility = View.GONE
+        statusAddress.text = Uri.parse(currentServerUrl).authority
+        statusStar.show(ConnectionStar.Pose.ERROR)
         errorMessageText.text = message
         errorMessageText.visibility = View.VISIBLE
         retryButton.visibility = View.VISIBLE
