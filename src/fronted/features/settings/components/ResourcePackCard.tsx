@@ -116,11 +116,13 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     const saveSetting = useSetting(state => state.setSetting);
     const [previewing, setPreviewing] = React.useState(false);
 
-    /** 一次合成单词和例句，用句号自然停顿，两段始终使用同一音色。 */
+    /** 单词与例句分别合成并独立缓存，两段就绪后按顺序试听。 */
     const preview = async () => {
         setPreviewing(true);
         try {
-            await playAudioUrl(await getTtsUrl('Comfortable. This chair is surprisingly comfortable.'));
+            const word = await getTtsUrl('comfortable');
+            const sentence = await getTtsUrl('This chair is surprisingly comfortable.');
+            await playAudioUrl(word, sentence);
         } finally {
             setPreviewing(false);
         }
