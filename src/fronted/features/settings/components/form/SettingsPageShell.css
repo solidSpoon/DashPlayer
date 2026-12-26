@@ -1,4 +1,6 @@
 .settings-detail {
+    /* 让开关的隐藏表单控件随正文滚动，避免它相对整页定位并撑高窗口。 */
+    position: relative;
     container-type: inline-size;
     height: 100%;
     overflow-y: auto;
