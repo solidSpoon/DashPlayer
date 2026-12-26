@@ -112,5 +112,6 @@ describe('IPC 路由统一日志策略', () => {
 
         expect(mocks.logs[1].level).toBe('warn');
         expect(mocks.logs[1].msg).toBe('ipc request cancelled');
+        expect(mocks.rendererError).not.toHaveBeenCalled();
     });
 });

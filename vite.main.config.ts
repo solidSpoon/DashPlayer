@@ -1,4 +1,6 @@
 import { defineConfig } from 'vite';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -14,6 +16,8 @@ export const MAIN_RUNTIME_EXTERNALS: readonly string[] = [
     // 不能被打包器处理，必须整体 external 由 node_modules 运行时加载。
     '@huggingface/transformers',
     'onnxruntime-node',
+    'misaki-js',
+    'fflate',
     // 代理栈：运行期从 `node_modules` 加载
     'undici',
     'fetch-socks',
@@ -22,6 +26,21 @@ export const MAIN_RUNTIME_EXTERNALS: readonly string[] = [
 
 // https://vitejs.dev/config
 export default defineConfig({
+    plugins: [{
+        name: 'offline-tts',
+        /** 发音子进程保留原生动态导入；词典在独立构建进程中生成并随应用分发。 */
+        generateBundle() {
+            const worker = path.resolve(__dirname, 'src/backend/infrastructure/ai/tts-worker.mjs');
+            const dictionary = path.resolve(__dirname, 'resources/dictionary.v2.jsonl');
+            this.addWatchFile(worker);
+            this.addWatchFile(dictionary);
+            this.emitFile({ type: 'asset', fileName: 'tts-worker.mjs', source: readFileSync(worker) });
+            this.emitFile({
+                type: 'asset', fileName: 'tts-dictionary.json',
+                source: execFileSync(process.execPath, [path.resolve(__dirname, 'scripts/tts-dictionary.mjs')], { maxBuffer: 4194304 }),
+            });
+        },
+    }],
     build: {
         // https://github.com/electron/forge/issues/3398
         sourcemap: true,

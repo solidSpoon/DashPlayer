@@ -42,8 +42,6 @@ const TYPES = {
     WhisperCppCli: Symbol('WhisperCppCli'),
     SpeechRecognitionGateway: Symbol('SpeechRecognitionGateway'),
     WhisperCppModelService: Symbol('WhisperCppModelService'),
-    SherpaTtsModelService: Symbol('SherpaTtsModelService'),
-    SherpaOnnxTtsCli: Symbol('SherpaOnnxTtsCli'),
     LocalTtsService: Symbol('LocalTtsService'),
     WordsRepository: Symbol('WordsRepository'),
     DpTaskRepository: Symbol('DpTaskRepository'),

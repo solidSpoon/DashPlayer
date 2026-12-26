@@ -1,9 +1,9 @@
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 
 /** 轻量翻译模型（专用 MT 引擎）安装、生命周期与推理的业务边界。 */
 export default interface LocalMtService {
     /** 查询模型安装状态与下载进度，不加载推理会话。 */
-    getStatus(): Promise<LocalMtStatus>;
+    getStatus(): Promise<FileModelStatus>;
     /** 下载模型全部依赖文件（可续传）；同一时间只允许一个安装任务。 */
     download(): Promise<void>;
     /** 取消当前下载并等待写入结束，保留已下载的部分。 */

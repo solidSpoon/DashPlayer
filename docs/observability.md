@@ -93,7 +93,7 @@ preload 每次 `invoke` 生成一个 trace id，main 在 `registerRoute` 边界�
 | `FfmpegServiceImpl` | main | 只记录网关看不到的任务体异常（`ffmpeg task failed`，含 `job`）；子进程失败与取消不在这里重复 |
 | `FfmpegGatewayImpl` | main | `spawned ffmpeg`（`job`/`pid`/`command`）、`FFmpeg 执行完成`、`FFmpeg 执行失败`（error，含 `exitCode`/`pid`/`stderrTail`）、`FFmpeg 已取消`（info）——子进程维度的唯一证据点 |
 | `WhisperCpp` | main | 识别子进程启停与异常退出：`spawned whisper.cpp parakeet-cli`、`whisper.cpp exited abnormally`（含 `exitCode` 与 NTSTATUS 退出码翻译后的 `hint`）、`whisper.cpp output rejected`、`whisper.cpp cancelled`、`whisper.cpp ran on CPU fallback` |
-| `SherpaTts` | main | TTS 合成子进程启停与异常退出：`spawned sherpa-onnx tts`、`sherpa-onnx tts exited abnormally`、`sherpa-onnx tts spawn failed` |
+| `kitten-tts-2-mini` | main | 离线语音资源下载、校验与推理进程异常退出 |
 | `LocalTranscriptionService` | main | `transcription started`、分段识别重试与耗尽、`transcription done`/`transcription cancelled`/`transcription failed` 任务收尾（含 `elapsedMs`，done 另带 `chunkCount`/`srtPath`）——`job` 首尾成对靠这三条收尾闭环 |
 | `VideoLearningServiceImpl` | main | `clip trim started` / `clip ready` / 片段任务失败 |
 | `concurrency` | main | 信号量/限流等待与持锁超阈值（见第 4 节） |

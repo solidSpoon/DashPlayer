@@ -1,5 +1,5 @@
 import type {DpTask} from '@/common/contracts/dp-task';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallback';
 import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status';
 import type { MigrationFailureDetail } from '@/common/contracts/migration-failure';
@@ -80,7 +80,7 @@ import type {
 
 /** 跨进程请求与返回值契约。 */
 interface ApiDefinition {
-    'local-mt/status': { params: void, return: LocalMtStatus };
+    'local-mt/status': { params: void, return: FileModelStatus };
     'local-mt/download': { params: void, return: void };
     'local-mt/cancel-download': { params: void, return: void };
     'local-mt/delete': { params: void, return: void };
@@ -103,11 +103,12 @@ interface TranscriptDef {
     'transcript/cancel': { params: { filePath: string }, return: boolean };
 }
 
-interface SherpaTtsModelDef {
-    'sherpa-tts/models/status': { params: void, return: ModelInstallationStatusVO };
-    'sherpa-tts/models/download': { params: void, return: { success: boolean; message: string } };
-    'sherpa-tts/models/cancel-download': { params: void, return: { cancelled: boolean } };
-    'sherpa-tts/models/delete': { params: void, return: { success: boolean; message: string } };
+/** 离线发音资源的安装与管理。 */
+interface TtsModelDef {
+    'tts/models/status': { params: void, return: FileModelStatus };
+    'tts/models/download': { params: void, return: void };
+    'tts/models/cancel-download': { params: void, return: void };
+    'tts/models/delete': { params: void, return: void };
 }
 
 interface DpTaskDef {
@@ -533,7 +534,7 @@ export type ApiDefinitions = ApiDefinition
     & AiTransDef
     & WatchHistoryDef
     & SubtitleControllerDef
-    & SherpaTtsModelDef
+    & TtsModelDef
     & MediaDef
     & SubtitleTimestampAdjustmentControllerDef
     & StorageDef

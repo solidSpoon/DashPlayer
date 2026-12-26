@@ -174,11 +174,11 @@ export const settingsApi = {
     deleteWhisperCppModel: () => backendClient.call('whisper-cpp/models/delete'),
 
     /**
-     * 查询 Sherpa TTS 模型状态。
+     * 查询离线发音模型状态。
      *
      * @returns 当前模型状态。
      */
-    getSherpaTtsModelStatus: () => backendClient.call('sherpa-tts/models/status'),
+    getTtsModelStatus: () => backendClient.call('tts/models/status'),
     /** 清除当前字幕翻译配置（引擎、模型、风格一致）的翻译缓存，返回删除条数。 */
     clearSubtitleTranslationCache: () => backendClient.call('ai-trans/clear-subtitle-translation-cache'),
     /** 清除当前词典配置的查询缓存，返回删除条数。 */
@@ -193,25 +193,25 @@ export const settingsApi = {
     deleteLocalMt: () => backendClient.call('local-mt/delete'),
 
     /**
-     * 下载 Sherpa TTS 模型。
+     * 下载离线发音模型。
      *
      * @returns 下载任务结果。
      */
-    downloadSherpaTtsModel: () => backendClient.call('sherpa-tts/models/download'),
+    downloadTtsModel: () => backendClient.call('tts/models/download'),
 
     /**
-     * 取消 Sherpa TTS 模型下载。
+     * 取消离线发音模型下载。
      *
      * @returns 取消结果。
      */
-    cancelSherpaTtsModelDownload: () => backendClient.call('sherpa-tts/models/cancel-download'),
+    cancelTtsModelDownload: () => backendClient.call('tts/models/cancel-download'),
 
     /**
-     * 删除 Sherpa TTS 模型。
+     * 删除离线发音模型。
      *
      * @returns 删除完成后结束。
      */
-    deleteSherpaTtsModel: () => backendClient.call('sherpa-tts/models/delete'),
+    deleteTtsModel: () => backendClient.call('tts/models/delete'),
 
     /**
      * 测试指定 OpenAI 模型的连通性。

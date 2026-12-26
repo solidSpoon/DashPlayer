@@ -1,6 +1,9 @@
+import { TTS_FILES } from '@/common/contracts/local-tts';
 import React, { useEffect, useState } from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
-import { create as createConfetti } from 'canvas-confetti';
+import logoLight from '../../../../assets/logo-light.png';
+import logoDark from '../../../../assets/logo-dark.png';
+import { LOCAL_MT_MODEL_FILES } from '@/common/contracts/local-mt';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
@@ -12,31 +15,26 @@ import {
     FileVideo,
     Folder,
     FolderOpen,
-    HelpCircle,
+    Volume2,
+    Captions,
+    Languages,
+    HardDrive,
     Loader2,
     ArrowLeft,
     ArrowRight,
-    Check,
-    XCircle,
 } from 'lucide-react';
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
 import { markOnboardingCompleted } from '@/fronted/features/onboarding/onboardingApi';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import toast from 'react-hot-toast';
 
-export const CURRENT_ONBOARDING_VERSION = '1';
+export const CURRENT_ONBOARDING_VERSION = '2';
 
 /** 离线资源包内三项资源的标识；数组顺序即下载顺序（先小后大）。 */
 type BundleItemKey = 'tts' | 'transcription' | 'mt';
 
-/** 点阵涟漪背景的列数与行数。 */
-const RIPPLE_COLUMNS = 11;
-const RIPPLE_ROWS = 5;
-/** 点阵涟漪的呼吸周期（秒）：下载中更紧凑，让背景跟着进度"活"起来。 */
-const RIPPLE_DURATION_IDLE = 3.6;
-const RIPPLE_DURATION_ACTIVE = 1.4;
 /** 网速的指数滑动平均系数，抑制进度事件抖动。 */
 const SPEED_SMOOTHING = 0.3;
 /**
@@ -62,108 +60,9 @@ function formatSpeed(bytesPerSecond: number): string {
         : `${Math.max(1, Math.round(bytesPerSecond / 1024))} KB/s`;
 }
 
-/** 撒花颜色；固定亮色，保证深浅色主题下都醒目。 */
-const CONFETTI_COLORS = ['#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6', '#ec4899', '#f97316', '#14b8a6'];
-
-/** 随机烟花连放的束数。 */
-const FIREWORK_BURSTS = 4;
-
-/**
- * 完成页的全屏庆祝动画。
- *
- * 用 canvas-confetti 在自建的全屏 canvas 上绘制，分三段递进：
- * 左右两侧斜向礼炮对射 → 中央星形爆发 → 随机位置的烟花连放，整段约 4 秒。
- * 动画跑在 Web Worker + OffscreenCanvas 上，不阻塞主线程；
- * 开启 `disableForReducedMotion`，偏好减少动效的用户直接跳过。
- */
-const Confetti: React.FC = () => {
-    React.useEffect(() => {
-        const canvas = document.createElement('canvas');
-        canvas.setAttribute('aria-hidden', 'true');
-        Object.assign(canvas.style, {
-            position: 'fixed',
-            inset: '0',
-            width: '100%',
-            height: '100%',
-            pointerEvents: 'none',
-            zIndex: '50',
-        });
-        document.body.appendChild(canvas);
-
-        const fire = createConfetti(canvas, { resize: true, useWorker: true, disableForReducedMotion: true });
-        const base = { colors: CONFETTI_COLORS, disableForReducedMotion: true };
-
-        // 两侧礼炮对射：扁平纸条 + 高初速，斜向上打到画面中部。
-        void fire({ ...base, particleCount: 60, angle: 58, spread: 58, origin: { x: 0, y: 0.78 }, startVelocity: 60, scalar: 1.1, flat: true, ticks: 260 });
-        void fire({ ...base, particleCount: 60, angle: 122, spread: 58, origin: { x: 1, y: 0.78 }, startVelocity: 60, scalar: 1.1, flat: true, ticks: 260 });
-
-        // 中央星形爆发：星星与圆片混合，飘落更慢。
-        void fire({ ...base, particleCount: 110, spread: 110, origin: { x: 0.5, y: 0.4 }, startVelocity: 44, scalar: 1.2, shapes: ['star', 'circle'], gravity: 0.9, decay: 0.91, ticks: 300 });
-
-        // 随机位置烟花连放，把动画尾巴拉长到约 4 秒。
-        const timers = Array.from({ length: FIREWORK_BURSTS }, (_, index) => window.setTimeout(() => {
-            void fire({
-                ...base,
-                particleCount: 55,
-                spread: 360,
-                startVelocity: 26,
-                origin: { x: 0.2 + Math.random() * 0.6, y: 0.22 + Math.random() * 0.34 },
-                scalar: 0.9,
-                shapes: ['star', 'circle'],
-                gravity: 0.6,
-                decay: 0.94,
-                ticks: 200,
-            });
-        }, 240 + index * 240));
-
-        return () => {
-            timers.forEach((timer) => window.clearTimeout(timer));
-            fire.reset();
-            canvas.remove();
-        };
-    }, []);
-
-    return null;
-};
-
-/**
- * 下载步骤背后的点阵涟漪。
- *
- * 小圆点按对角线错开延迟做透明度与缩放呼吸，只用 transform / opacity，不做大面积模糊；
- * 下载中周期变短。系统开启「减少动效」时由 CSS 直接停掉动画。
- */
-const DotRippleBackground: React.FC<{ active: boolean }> = ({ active }) => {
-    const dots = React.useMemo(
-        () => Array.from({ length: RIPPLE_COLUMNS * RIPPLE_ROWS }, (_, index) => {
-            const column = index % RIPPLE_COLUMNS;
-            const row = Math.floor(index / RIPPLE_COLUMNS);
-            return { key: index, delay: (column + row) * 0.16 };
-        }),
-        [],
-    );
-
-    return (
-        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
-            <div
-                className="grid h-full w-full items-center justify-items-center gap-3 px-2 py-6"
-                style={{ gridTemplateColumns: `repeat(${RIPPLE_COLUMNS}, minmax(0, 1fr))` }}
-            >
-                {dots.map((dot) => (
-                    <span
-                        key={dot.key}
-                        className="dot-ripple h-1 w-1 rounded-full bg-primary/60"
-                        style={{
-                            animationDelay: `${dot.delay}s`,
-                            animationDuration: `${active ? RIPPLE_DURATION_ACTIVE : RIPPLE_DURATION_IDLE}s`,
-                        }}
-                    />
-                ))}
-            </div>
-        </div>
-    );
-};
-
+/** 升级模式只处理发音资源，不修改首次配置。 */
 export interface OnboardingViewProps {
+    upgrade?: boolean;
     onCompleted?: () => void;
 }
 
@@ -184,22 +83,25 @@ interface BundleEntry {
 }
 
 
-export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) => {
+/** 共用首次设置和升级引导，升级完成后直接返回主界面。 */
+export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upgrade = false }) => {
     const { t } = useI18nTranslation('onboarding');
 
-    /** 当前屏幕：选择保存位置 → 下载运行环境 →（手动下载）→ 完成页（撒花 + 上手技巧）。 */
-    const [screen, setScreen] = useState<'storage' | 'download' | 'manual' | 'done'>('storage');
+    /** 当前屏幕：选择保存位置 → 下载运行环境 →（手动下载）→ 上手技巧。 */
+    const [screen, setScreen] = useState<'storage' | 'download' | 'manual' | 'done'>(upgrade ? 'download' : 'storage');
+    const [manualKey, setManualKey] = useState<BundleItemKey>('tts');
     const [finishing, setFinishing] = useState(false);
 
     // 存储位置（页面左下角的小元素，默认值可直接用）
     const [storagePath, setStoragePath] = useState('');
-    const [storageAvailable, setStorageAvailable] = useState(true);
+    const [storageAvailable, setStorageAvailable] = useState(false);
+    const [statusError, setStatusError] = useState<string | null>(null);
     const [choosingStorage, setChoosingStorage] = useState(false);
 
     // 资源包内三项资源的状态（识别一项固定检测 whisper.cpp 核显引擎，GPU 优先）
-    const [ttsStatus, setTtsStatus] = useState<ModelInstallationStatusVO | null>(null);
+    const [ttsStatus, setTtsStatus] = useState<FileModelStatus | null>(null);
     const [transcriptionStatus, setTranscriptionStatus] = useState<ModelInstallationStatusVO | null>(null);
-    const [localMtStatus, setLocalMtStatus] = useState<LocalMtStatus | null>(null);
+    const [localMtStatus, setLocalMtStatus] = useState<FileModelStatus | null>(null);
 
     // 下载过程
     const [downloadingBundle, setDownloadingBundle] = useState(false);
@@ -217,26 +119,25 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
     /** 最近一次进度采样，用于估算网速。 */
     const speedSampleRef = React.useRef<{ at: number; downloaded: number } | null>(null);
 
-    /** 拉取存储位置与资源包内三项资源的状态。 */
+    /** 首次与升级都读取完整资源清单，升级只跳过存储位置的检查。 */
     const refreshAllStatuses = React.useCallback(async () => {
         try {
-            const [storageStatus, tts, transcription, localMt] = await Promise.all([
-                settingsApi.getStorageStatus().catch(() => null),
-                settingsApi.getSherpaTtsModelStatus().catch(() => null),
-                settingsApi.getWhisperCppModelStatus().catch(() => null),
-                settingsApi.getLocalMtStatus().catch(() => null),
+            const [storage, tts, transcription, mt] = await Promise.all([
+                upgrade ? null : settingsApi.getStorageStatus(), settingsApi.getTtsModelStatus(),
+                settingsApi.getWhisperCppModelStatus(), settingsApi.getLocalMtStatus(),
             ]);
-            if (storageStatus) {
-                setStoragePath(storageStatus.resolvedPath);
-                setStorageAvailable(storageStatus.available);
+            if (storage) {
+                setStoragePath(storage.resolvedPath);
+                setStorageAvailable(storage.available);
             }
-            if (tts) setTtsStatus(tts);
-            if (transcription) setTranscriptionStatus(transcription);
-            if (localMt) setLocalMtStatus(localMt);
-        } catch {
-            // 状态拉取失败不阻断引导：页面保持"未下载"，用户仍可点下载或跳过
+            setTtsStatus(tts);
+            setTranscriptionStatus(transcription);
+            setLocalMtStatus(mt);
+            setStatusError(null);
+        } catch (error) {
+            setStatusError(error instanceof Error ? error.message : String(error));
         }
-    }, []);
+    }, [upgrade]);
 
     useEffect(() => {
         // 首次进入与窗口重新获得焦点/可见时都拉一次状态。
@@ -286,7 +187,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
 
     // 订阅主进程推送的下载进度（initRendererApis 会把 IPC 事件转成不带前缀的 window 事件）
     useEffect(() => {
-        const handleArchiveProgress = (event: Event) => {
+        const handleProgress = (event: Event) => {
             const detail = (event as CustomEvent<{
                 downloaded: number;
                 total: number;
@@ -298,26 +199,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
             }
             if (detail.phase === 'idle') void refreshAllStatuses();
         };
-        const handleLocalMtProgress = (event: Event) => {
-            const detail = (event as CustomEvent<{
-                downloaded: number;
-                total: number;
-                phase: LocalMtStatus['phase'];
-            }>).detail;
-            setActivePhase(detail.phase);
-            if (detail.phase === 'downloading' && detail.total > 0) {
-                trackProgress(detail.downloaded, detail.total);
-            }
-            if (detail.phase === 'idle') void refreshAllStatuses();
-        };
-
-        window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-        window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
+        window.addEventListener('tts-model-download-progress', handleProgress);
+        window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
+        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
-            window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
+            window.removeEventListener('tts-model-download-progress', handleProgress);
+            window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
+            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [refreshAllStatuses, trackProgress]);
 
@@ -368,15 +256,15 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
     };
 
     /** 资源包内的三项资源；顺序即下载顺序。 */
-    const bundleEntries: BundleEntry[] = [
+    const resources: BundleEntry[] = [
         {
             key: 'tts',
             title: t('steps.models.ttsTitle'),
             ready: ttsStatus?.ready ?? false,
             urls: ttsStatus?.downloadUrls ?? null,
-            targetPath: ttsStatus?.archivePath ?? null,
-            run: async () => { await settingsApi.downloadSherpaTtsModel(); },
-            cancel: async () => { await settingsApi.cancelSherpaTtsModelDownload(); },
+            targetPath: ttsStatus?.modelPath ?? null,
+            run: async () => { await settingsApi.downloadTtsModel(); },
+            cancel: async () => { await settingsApi.cancelTtsModelDownload(); },
         },
         {
             // 字幕识别统一走 whisper.cpp（支持核显加速与 CPU 自动回退）。
@@ -398,6 +286,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
             cancel: async () => { await settingsApi.cancelLocalMtDownload(); },
         },
     ];
+    // 三项始终展示，升级只将发音加入下载队列。
+    const bundleEntries = upgrade ? resources.filter(entry => entry.key === 'tts') : resources;
     const pendingEntries = bundleEntries.filter((entry) => !entry.ready);
     const allReady = pendingEntries.length === 0;
     /** 整体进度百分比：已完成项按整项计入，当前项按其自身进度折算。 */
@@ -423,7 +313,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
         : t('steps.download.downloadingEnv');
 
     /**
-     * 保存引导结果并进入完成页。
+     * 首次设置保存引擎并展示使用技巧，升级只记录版本并返回首页。
      *
      * 字幕翻译只在轻量模型确实就绪时才指向它，否则关闭：避免存下一个指向未下载模型的引擎。
      * 词典固定走内置词库（引擎关闭），超出词库的查询留到设置页再配。
@@ -431,6 +321,11 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
     const finishOnboarding = async () => {
         setFinishing(true);
         try {
+            if (upgrade) {
+                await markOnboardingCompleted(CURRENT_ONBOARDING_VERSION);
+                onCompleted?.();
+                return;
+            }
             const [current, localMt] = await Promise.all([
                 settingsApi.getEngineSelection(),
                 settingsApi.getLocalMtStatus(),
@@ -498,6 +393,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
         if (downloadingBundle) {
             await cancelBundleDownload();
         }
+        const first = pendingEntries[0];
+        if (!first) return;
+        setManualKey(first.key);
         setScreen('manual');
     };
 
@@ -513,334 +411,201 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
         }
     };
 
+    const step = screen === 'storage' ? 1 : screen === 'done' ? 3 : 2;
+    const busy = finishing || downloadingBundle;
+    const icons = { tts: Volume2, transcription: Captions, mt: Languages };
+    const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
+    const intro = screen === 'storage' || screen === 'download';
+    const message = statusError || bundleError;
+    const manualEntry = resources.find(entry => entry.key === manualKey);
+    const targetPath = manualEntry?.targetPath;
+    const files = manualKey === 'tts' ? TTS_FILES : manualKey === 'mt' ? LOCAL_MT_MODEL_FILES : [];
+
     return (
-        <div className="relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground select-none">
-            <header className="relative z-20 flex h-9 shrink-0 items-center">
-                <TitleBar maximizable={false} className="top-0 left-0 w-full h-9 z-50" />
+        <div className="flex h-screen w-full flex-col bg-background text-foreground select-none">
+            <header className="relative z-20 h-9 shrink-0">
+                <TitleBar className="top-0 left-0 h-9 w-full" />
             </header>
-
-            {screen !== 'done' && <DotRippleBackground active={downloadingBundle} />}
-
-            {screen === 'storage' && (
-                <main className="relative z-10 flex flex-1 items-center justify-center px-8 pb-10">
-                    <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">
-                        <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-                            <span className="absolute inset-0 rounded-full bg-primary/20 blur-2xl" aria-hidden="true" />
-                            <Folder className="relative h-7 w-7" />
-                        </span>
-
-                        <div className="space-y-2">
-                            <h1 className="text-3xl font-bold tracking-tight">{t('steps.storage.heroTitle')}</h1>
-                            <p className="text-sm text-muted-foreground leading-relaxed">{t('steps.storage.heroDesc')}</p>
+            <main className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-6 pb-8">
+                <div className="mx-auto w-full max-w-[580px] pt-[clamp(16px,calc(45vh-220px),240px)]">
+                    <div className="mb-7 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                            <img src={logoLight} alt="" className="size-8 dark:hidden" draggable={false} />
+                            <img src={logoDark} alt="" className="hidden size-8 dark:block" draggable={false} />
+                            <span className="ui-section tracking-tight">DashPlayer</span>
                         </div>
-
-                        <div className="w-full space-y-3.5 rounded-2xl border border-border/70 bg-card/70 p-5 text-left shadow-sm">
-                            <div className="space-y-2">
-                                <div className="text-xs font-medium text-muted-foreground">{t('steps.storage.pathLabel')}</div>
-                                <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-background/60 py-2 pr-2 pl-3.5">
-                                    <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                    <span
-                                        className="line-clamp-2 min-w-0 flex-1 break-all font-mono text-xs leading-relaxed text-foreground"
-                                        title={storagePath}
-                                    >
-                                        {storagePath || t('steps.storage.pathLoading')}
-                                    </span>
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        className="h-7 shrink-0 gap-1.5 px-3 text-xs"
-                                        disabled={choosingStorage}
-                                        onClick={() => { void handleChooseStorage(); }}
-                                    >
-                                        {choosingStorage && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                        {t('steps.storage.chooseFolder')}
-                                    </Button>
+                        {upgrade ? <span className="ui-caption">{t('steps.upgrade.label')}</span> : (
+                            <div className="flex items-center gap-3">
+                                <span className="ui-meta tabular-nums">{step} / 3</span>
+                                <div className="flex gap-1" aria-hidden="true">
+                                    {[1, 2, 3].map(n => <span key={n} className={'h-1 w-6 rounded-full ' + (n <= step ? 'bg-foreground' : 'bg-foreground/10')} />)}
                                 </div>
                             </div>
-
-                            <p className="text-xs text-muted-foreground leading-relaxed">{t('steps.storage.note')}</p>
-
-                            {!storageAvailable && (
-                                <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                                    <XCircle className="h-3.5 w-3.5 shrink-0" />
-                                    <span>{t('steps.storage.unavailable')}</span>
-                                </div>
-                            )}
-                        </div>
-
-                        <Button
-                            size="lg"
-                            className="h-12 gap-2 rounded-full px-10 text-sm shadow-lg shadow-primary/20"
-                            onClick={() => setScreen('download')}
-                        >
-                            {t('nextStep')}
-                            <ArrowRight className="h-4 w-4" />
-                        </Button>
-                    </div>
-                </main>
-            )}
-
-            {screen === 'download' && (
-                <>
-                    {/* 返回：左上角小元素 */}
-                    <div className="absolute top-11 left-6 z-20">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                            disabled={downloadingBundle}
-                            onClick={() => setScreen('storage')}
-                        >
-                            <ArrowLeft className="h-3.5 w-3.5" />
-                            {t('steps.manual.back')}
-                        </Button>
+                        )}
                     </div>
 
-                    {/* 跳过：右上角小元素 */}
-                    <div className="absolute top-11 right-6 z-20">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-xs text-muted-foreground hover:text-foreground"
-                            disabled={finishing || downloadingBundle}
-                            onClick={() => { void finishOnboarding(); }}
-                        >
-                            {t('steps.download.skip')}
-                        </Button>
-                    </div>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        {t('steps.' + screen + (intro ? '.heroTitle' : '.title'))}
+                    </h1>
+                    <p className="ui-caption mt-2 h-14 overflow-y-auto">
+                        {t('steps.' + screen + (intro ? '.heroDesc' : '.desc'))}
+                    </p>
 
-                    <main className="relative z-10 flex flex-1 items-center justify-center px-8 pb-14">
-                        <div className="flex w-full max-w-xl flex-col items-center gap-7 text-center">
-                            {/* 图标与光晕 */}
-                            <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-                                <span className="absolute inset-0 rounded-full bg-primary/20 blur-2xl" aria-hidden="true" />
-                                <Download className="relative h-7 w-7" />
-                            </span>
-
-                            <div className="space-y-2">
-                                <h1 className="text-3xl font-bold tracking-tight">{t('steps.download.heroTitle')}</h1>
-                                <p className="text-sm text-muted-foreground">{t('steps.download.heroDesc')}</p>
-                            </div>
-
-                            {/* 主操作区 */}
-                            {downloadingBundle ? (
-                                <div className="flex w-full max-w-sm flex-col items-center gap-3">
-                                    <div className="flex items-baseline gap-1">
-                                        <span className="text-4xl font-semibold tabular-nums tracking-tight">{overallPercent}</span>
-                                        <span className="text-lg text-muted-foreground">%</span>
-                                    </div>
-                                    <Progress value={overallPercent} className="h-1.5" />
-                                    <p className="text-xs text-muted-foreground">
-                                        {progressLabel}
-                                        {live.speed > 0 ? ` · ${formatSpeed(live.speed)}` : ''}
-                                        {remainingLabel ? ` · ${remainingLabel}` : ''}
-                                    </p>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="text-xs text-muted-foreground hover:text-foreground"
-                                        onClick={() => { void cancelBundleDownload(); }}
-                                    >
-                                        {t('steps.download.cancel')}
-                                    </Button>
-                                </div>
-                            ) : allReady ? (
-                                <div className="flex flex-col items-center gap-4">
-                                    <span className="inline-flex items-center gap-2 text-sm font-medium text-emerald-500">
-                                        <CheckCircle2 className="h-4 w-4" />
-                                        {t('steps.download.ready')}
-                                    </span>
-                                    <Button
-                                        size="lg"
-                                        className="h-12 rounded-full px-10 text-sm gap-2"
-                                        disabled={finishing}
-                                        onClick={() => { void finishOnboarding(); }}
-                                    >
-                                        {finishing
-                                            ? <Loader2 className="h-4 w-4 animate-spin" />
-                                            : <Check className="h-4 w-4" />}
-                                        {t('steps.download.finish')}
-                                    </Button>
-                                </div>
-                            ) : (
-                                <div className="flex flex-col items-center gap-3">
-                                    <Button
-                                        size="lg"
-                                        className="h-12 rounded-full px-9 text-sm gap-2.5 shadow-lg shadow-primary/20"
-                                        disabled={finishing}
-                                        onClick={() => { void downloadBundle(); }}
-                                    >
-                                        <Download className="h-4 w-4" />
-                                        {bundleError ? t('steps.download.retry') : t('steps.download.action')}
-                                        <span className="text-xs font-normal opacity-75">{t('steps.download.packSize')}</span>
-                                    </Button>
-                                    {bundleError && (
-                                        <span className="flex items-center gap-1.5 text-xs text-destructive">
-                                            <XCircle className="h-3.5 w-3.5 shrink-0" />
-                                            <span className="break-all">{bundleError}</span>
+                    <div className="grid grid-cols-1 grid-rows-[222px_72px_auto]">
+                        {screen === 'storage' && (
+                            <>
+                                <section className={panel + ' flex flex-col justify-center gap-4 py-5'}>
+                                    <h2 className="ui-body flex items-center gap-2 font-medium">
+                                        <HardDrive className="size-4" />{t('steps.storage.pathLabel')}
+                                    </h2>
+                                    <div className="flex flex-col items-start gap-5">
+                                        <span title={storagePath} className="ui-body flex h-14 w-full items-center overflow-auto rounded-xl bg-background px-4 break-all select-text">
+                                            {storagePath || t('steps.storage.pathLoading')}
                                         </span>
+                                        <Button variant="outline" size="sm" disabled={choosingStorage} onClick={handleChooseStorage}>
+                                            {choosingStorage ? <Loader2 className="size-4 animate-spin" /> : <FolderOpen className="size-4" />}
+                                            {t('steps.storage.chooseFolder')}
+                                        </Button>
+                                    </div>
+                                </section>
+                                <p className="ui-caption mt-4 h-14 overflow-y-auto" role="status">
+                                    {statusError || (storagePath && !storageAvailable
+                                        ? t('steps.storage.unavailable') : t('steps.storage.note'))}
+                                </p>
+                                <div className="row-start-3 flex justify-end">
+                                    {statusError ? <Button className="w-32" onClick={refreshAllStatuses}>{t('steps.download.retry')}</Button> : (
+                                        <Button className="w-32" disabled={!storageAvailable || choosingStorage} onClick={() => setScreen('download')}>
+                                            {t('nextStep')}<ArrowRight className="size-4" />
+                                        </Button>
                                     )}
                                 </div>
-                            )}
+                            </>
+                        )}
 
-                            {/* 手动下载入口：单独一页，避免在这里挤 */}
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                                onClick={() => { void openManualGuide(); }}
-                            >
-                                <HelpCircle className="h-3.5 w-3.5" />
-                                {t('steps.models.manualGuideTitle')}
-                            </Button>
-                        </div>
-                    </main>
-
-                </>
-            )}
-
-
-            {screen === 'manual' && (
-                <main className="relative z-10 flex flex-1 flex-col items-center overflow-y-auto scrollbar-none px-8 py-8">
-                    <div className="w-full max-w-2xl space-y-6">
-                        <div>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-                                onClick={() => setScreen('download')}
-                            >
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                {t('steps.manual.back')}
-                            </Button>
-                        </div>
-
-                        <div className="space-y-2 text-center">
-                            <h1 className="text-2xl font-bold tracking-tight">{t('steps.manual.title')}</h1>
-                            <p className="text-sm text-muted-foreground leading-relaxed">{t('steps.manual.desc')}</p>
-                        </div>
-
-                        <div className="space-y-4">
-                            {bundleEntries.map((entry) => (
-                                <div key={entry.key} className="space-y-4 rounded-2xl border border-border/70 bg-card/80 p-5">
-                                    <div className="text-sm font-semibold text-foreground">{entry.title}</div>
-
-                                    <div className="space-y-2">
-                                        <div className="text-xs text-muted-foreground">{t('steps.manual.addressLabel')}</div>
-                                        {(entry.urls ?? []).map((url, index) => (
-                                            <div key={url} className="space-y-2 rounded-lg border border-border/50 bg-background/60 p-3">
-                                                <div className="flex items-start gap-2">
-                                                    {index > 0 && (
-                                                        <span className="mt-0.5 shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                                                            {t('steps.models.backupSource')}
-                                                        </span>
-                                                    )}
-                                                    <span className="font-mono text-[11px] break-all text-muted-foreground">{url}</span>
+                        {screen === 'download' && (
+                            <>
+                                <section className={panel + ' divide-y divide-border/60'}>
+                                    {resources.map(entry => {
+                                        const Icon = icons[entry.key];
+                                        const active = activeItem === entry.key;
+                                        return (
+                                            <div key={entry.key} className="flex h-[74px] items-center gap-3">
+                                                <Icon className="size-5 shrink-0" />
+                                                <div className="min-w-0 flex-1">
+                                                    <h2 className="ui-body truncate font-medium">{entry.title}</h2>
+                                                    <p className="ui-caption truncate">{t('steps.models.' + entry.key + 'Desc')}</p>
                                                 </div>
-                                                <div className="flex items-center gap-2">
-                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void copyText(url); }}>
-                                                        <Copy className="mr-1 w-3 h-3" />
-                                                        {t('steps.models.copyLink')}
-                                                    </Button>
-                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void openUrl(url); }}>
-                                                        <ExternalLink className="mr-1 w-3 h-3" />
-                                                        {t('steps.models.openInBrowser')}
-                                                    </Button>
-                                                </div>
+                                                <span className="ui-meta flex w-20 shrink-0 items-center justify-end gap-1.5 tabular-nums">
+                                                    {!ttsStatus ? <Loader2 className="size-4 animate-spin" /> : entry.ready ? <><CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />{t('steps.download.ready')}</>
+                                                        : active ? <><Loader2 className="size-4 animate-spin" />{live.percent}%</>
+                                                            : upgrade && entry.key !== 'tts' ? t('steps.download.notInstalled')
+                                                                : t('steps.models.' + entry.key + 'Size')}
+                                                </span>
                                             </div>
+                                        );
+                                    })}
+                                </section>
+                                <div className="mt-4 h-14" aria-live="polite">
+                                    {message ? (
+                                        <p role="alert" className="h-full overflow-y-auto text-xs break-all text-destructive select-text">{message}</p>
+                                    ) : downloadingBundle ? (
+                                        <>
+                                            <Progress value={overallPercent} className="h-1.5" />
+                                            <div className="ui-meta mt-2 flex justify-between gap-2 tabular-nums">
+                                                <span>{progressLabel}</span>
+                                                <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
+                                            </div>
+                                        </>
+                                    ) : !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
+                                </div>
+                                <div className="row-start-3 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1">
+                                        {!upgrade && (
+                                            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen('storage')}>
+                                                <ArrowLeft className="size-4" />{t('steps.manual.back')}
+                                            </Button>
+                                        )}
+                                        {!allReady && <Button variant="ghost" size="sm" className="text-muted-foreground"
+                                            disabled={finishing || !ttsStatus} onClick={openManualGuide}>{t('steps.models.manualGuideTitle')}</Button>}
+                                    </div>
+                                    <div className="ml-auto flex items-center gap-2">
+                                        {!allReady && <Button variant="ghost" disabled={busy} onClick={finishOnboarding}>{t('steps.download.skip')}</Button>}
+                                        <Button className="w-32" disabled={finishing || (!ttsStatus && !statusError)}
+                                            variant={downloadingBundle ? 'outline' : 'default'}
+                                            onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
+                                            {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
+                                                : allReady ? t('steps.download.finish') : (
+                                                    <><Download className="size-4" />{t(bundleError ? 'steps.download.retry' : 'steps.download.action')}</>
+                                                )}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {screen === 'manual' && manualEntry && (
+                            <div className="contents">
+                                <div className={panel + ' flex min-h-0 flex-col py-3'}>
+                                    <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
+                                        {bundleEntries.map(entry => (
+                                            <Button key={entry.key} size="sm" variant="ghost" aria-pressed={manualKey === entry.key}
+                                                className="h-7 shrink-0 px-2 text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground"
+                                                onClick={() => setManualKey(entry.key)}>
+                                                {entry.title}
+                                            </Button>
                                         ))}
                                     </div>
+                                    <section className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                                        {manualEntry.urls?.map((url, index) => (
+                                            <div key={url} className="flex shrink-0 items-center gap-2">
+                                                <span className="ui-control">{t(index ? 'steps.models.backupSource' : 'steps.manual.addressLabel')}</span>
+                                                <span title={url} className="ui-meta min-w-0 flex-1 truncate select-text">{new URL(url).hostname}</span>
+                                                <Button size="icon" variant="ghost" title={t('steps.models.copyLink')} aria-label={t('steps.models.copyLink')} onClick={() => copyText(url)}><Copy /></Button>
+                                                <Button variant="outline" size="sm" onClick={() => openUrl(url)}><ExternalLink />{t('steps.models.openInBrowser')}</Button>
+                                            </div>
+                                        ))}
+                                        {targetPath && (
+                                            <div className="mt-auto flex shrink-0 items-center gap-2 border-t border-border/60 pt-2">
+                                                <span className="ui-control">{t('steps.manual.targetLabel')}</span>
+                                                <span title={targetPath} className="ui-meta min-w-0 flex-1 truncate select-text">{targetPath}</span>
+                                                <Button size="icon" variant="ghost" aria-label={t('steps.models.copyPath')} title={t('steps.models.copyPath')} onClick={() => copyText(targetPath)}><Copy /></Button>
+                                                <Button variant="outline" size="sm" onClick={() => openFolder(files.length ? targetPath + '/' + files[0].path : targetPath)}>
+                                                    <FolderOpen />{t('steps.models.openFolder')}
+                                                </Button>
+                                            </div>
+                                        )}
+                                    </section>
+                                </div>
+                                <p className="ui-meta mt-3 h-14 overflow-y-auto break-words select-text">
+                                    {files.length > 0 ? files.map(file => file.path).join(', ') : t('steps.manual.footer')}
+                                </p>
+                                <div className="row-start-3 flex h-9 items-center justify-start">
+                                    <Button variant="ghost" size="sm" onClick={() => setScreen('download')}><ArrowLeft />{t('steps.manual.back')}</Button>
+                                </div>
+                            </div>
+                        )}
 
-                                    {entry.targetPath && (
-                                        <div className="space-y-2">
-                                            <div className="text-xs text-muted-foreground">{t('steps.manual.targetLabel')}</div>
-                                            <div className="space-y-2 rounded-lg border border-border/50 bg-background/60 p-3">
-                                                <div className="font-mono text-[11px] break-all text-muted-foreground">{entry.targetPath}</div>
-                                                <div className="flex items-center gap-2">
-                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void copyText(entry.targetPath as string); }}>
-                                                        <Copy className="mr-1 w-3 h-3" />
-                                                        {t('steps.models.copyPath')}
-                                                    </Button>
-                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void openFolder(entry.targetPath as string); }}>
-                                                        <FolderOpen className="mr-1 w-3 h-3" />
-                                                        {t('steps.models.openFolder')}
-                                                    </Button>
-                                                </div>
+                        {screen === 'done' && (
+                            <>
+                                <section className={panel + ' grid auto-rows-fr divide-y divide-border/60 overflow-y-auto'}>
+                                    {[Folder, FileVideo].map((Icon, i) => (
+                                        <div key={i} className="flex items-start gap-3 pt-4">
+                                            <Icon className="size-5 shrink-0" />
+                                            <div>
+                                                <h2 className="ui-body font-medium">{t('steps.tutorial.method' + (i + 1) + 'Title')}</h2>
+                                                <p className="ui-caption mt-1">{t('steps.tutorial.method' + (i + 1) + 'Desc')}</p>
                                             </div>
                                         </div>
-                                    )}
+                                    ))}
+                                </section>
+                                <div className="row-start-3 flex justify-end">
+                                    <Button className="w-32" onClick={onCompleted}>{t('startUsing')}<ArrowRight /></Button>
                                 </div>
-                            ))}
-                        </div>
-
-                        <p className="pb-2 text-center text-xs text-muted-foreground leading-relaxed">
-                            {t('steps.manual.footer')}
-                        </p>
+                            </>
+                        )}
                     </div>
-                </main>
-            )}
-
-            {screen === 'done' && (
-                <main className="relative z-10 flex flex-1 flex-col items-center overflow-y-auto scrollbar-none px-8 py-10">
-                    <Confetti />
-                    <div className="w-full max-w-2xl space-y-6">
-                        <div className="space-y-2 text-center">
-                            <div className="flex justify-center">
-                                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary">
-                                    <Check className="h-6 w-6" />
-                                </span>
-                            </div>
-                            <h3 className="text-lg font-semibold">{t('steps.done.title')}</h3>
-                            <p className="text-xs text-muted-foreground leading-relaxed">{t('steps.done.desc')}</p>
-                        </div>
-
-                        <div className="space-y-3">
-                            <div className="space-y-1 text-center sm:text-left">
-                                <h3 className="flex items-center justify-center gap-2 text-base font-semibold sm:justify-start">
-                                    <FileVideo className="w-4 h-4 text-primary" />
-                                    {t('steps.tutorial.title')}
-                                </h3>
-                                <p className="text-xs text-muted-foreground">{t('steps.tutorial.desc')}</p>
-                            </div>
-
-                            <div className="space-y-3 pt-1">
-                                <div className="space-y-2 rounded-xl border bg-card p-4 shadow-xs">
-                                    <div className="flex items-center gap-2 text-xs font-semibold text-foreground sm:text-sm">
-                                        <Folder className="w-4 h-4 shrink-0 text-primary" />
-                                        <span>{t('steps.tutorial.method1Title')}</span>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground leading-relaxed">{t('steps.tutorial.method1Desc')}</p>
-                                    <div className="rounded-lg border border-border/40 bg-muted/60 p-2.5 text-xs text-foreground/90">
-                                        {t('steps.tutorial.method1Tip')}
-                                    </div>
-                                </div>
-
-                                <div className="space-y-2 rounded-xl border bg-card p-4 shadow-xs">
-                                    <div className="flex items-center gap-2 text-xs font-semibold text-foreground sm:text-sm">
-                                        <FileVideo className="w-4 h-4 shrink-0 text-primary" />
-                                        <span>{t('steps.tutorial.method2Title')}</span>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground leading-relaxed">{t('steps.tutorial.method2Desc')}</p>
-                                    <div className="rounded-lg border border-border/40 bg-muted/60 p-2.5 text-xs text-foreground/90">
-                                        {t('steps.tutorial.method2Tip')}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex justify-end">
-                            <Button
-                                size="sm"
-                                className="h-8.5 gap-1.5 rounded-lg px-4 text-xs"
-                                onClick={onCompleted}
-                            >
-                                {t('startUsing')}
-                                <ArrowRight className="w-3.5 h-3.5" />
-                            </Button>
-                        </div>
-                    </div>
-                </main>
-            )}
+                </div>
+            </main>
         </div>
     );
 };
