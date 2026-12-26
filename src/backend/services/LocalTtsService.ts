@@ -1,60 +1,19 @@
-import * as os from 'os';
-import * as path from 'path';
-import { inject, injectable } from 'inversify';
-import { WithSemaphore } from '@/backend/utils/concurrency/decorators';
-import { SHERPA_TTS_MODEL_DIRECTORY } from '@/backend/services/models/sherpaTtsModel';
-import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
-import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import TYPES from '@/backend/ioc/types';
-import { SherpaOnnxTtsCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxTtsCli';
-import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';/**
- * LocalTtsService 的业务契约。
- */
+import type { FileModelStatus } from '@/common/contracts/file-model';
+
+/** 离线发音模型安装、生命周期与推理的业务边界。 */
 export default interface LocalTtsService {
-    /**
-     * 将文本合成为 WAV 文件。
-     * @param text 待读取的英文文本；空文本直接失败。
-     * @returns 临时 WAV 文件路径。
-     */
+    /** 查询模型安装状态与下载进度，不加载推理会话。 */
+    getStatus(): Promise<FileModelStatus>;
+    /** 下载模型全部依赖文件（可续传）；同一时间只允许一个安装任务。 */
+    download(): Promise<void>;
+    /** 取消当前下载并等待写入结束，保留已下载的部分。 */
+    cancelDownload(): Promise<void>;
+    /** 删除模型及未完成下载；推理进行中时拒绝删除。 */
+    deleteModel(): Promise<void>;
+    /** 按设置中的音色合成英文，返回临时音频路径。 */
     synthesize(text: string): Promise<string>;
-}
-
-
-
-/**
- * 使用本地 Sherpa-ONNX Piper 模型生成语音。
- */
-@injectable()
-export class LocalTtsServiceImpl implements LocalTtsService {
-    constructor(
-        @inject(TYPES.StorageDirectoryProvider) private readonly storageDirectoryProvider: StorageDirectoryProvider,
-        @inject(TYPES.SherpaTtsModelService) private readonly modelService: SherpaTtsModelService,
-        @inject(TYPES.SherpaOnnxTtsCli) private readonly cli: SherpaOnnxTtsCli,
-        @inject(TYPES.FileSystemGateway) private readonly fileSystemGateway: FileSystemGateway,
-    ) {}
-
-    /**
-     * 将文本合成为 WAV 文件。
-     * @param text 待读取的英文文本；空文本直接失败。
-     * @returns 临时 WAV 文件路径。
-     */
-    @WithSemaphore('tts')
-    public async synthesize(text: string): Promise<string> {
-        if (!text.trim()) throw new Error('TTS 文本不能为空');
-        const status = await this.modelService.getStatus();
-        if (!status.ready) throw new Error('Sherpa TTS 模型尚未下载，请先到设置中心下载模型');
-        const modelsRoot = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.MODELS);
-        const modelDir = path.join(modelsRoot, SHERPA_TTS_MODEL_DIRECTORY);
-        const outputDir = path.join(os.tmpdir(), 'dp', 'tts');
-        await this.fileSystemGateway.ensureDirectory(outputDir);
-        const outputPath = path.join(outputDir, `${Date.now()}-${Math.random().toString(36).slice(2)}.wav`);
-        return this.cli.run({
-            modelPath: path.join(modelDir, 'en_US-amy-low.onnx'),
-            tokensPath: path.join(modelDir, 'tokens.txt'),
-            dataDir: path.join(modelDir, 'espeak-ng-data'),
-            outputPath,
-            text: text.trim(),
-        });
-    }
+    /** 释放当前空闲的发音推理会话，保留模型下载任务。 */
+    unload(): Promise<void>;
+    /** 应用退出时中止下载并释放发音推理会话。 */
+    shutdown(): Promise<void>;
 }

@@ -17,19 +17,24 @@
         },
         "models": {
             "ttsTitle": "Word & Sentence Pronunciation",
-            "transcriptionTitle": "Speech-to-Subtitle",
-            "manualGuideTitle": "Download not working? Manual install guide",
+            "transcriptionTitle": "Generate subtitles",
+            "manualGuideTitle": "Manual download",
             "copyLink": "Copy link",
             "backupSource": "Backup source",
-            "openInBrowser": "Open in browser",
+            "openInBrowser": "Open link",
             "copyPath": "Copy path",
-            "openFolder": "Open folder"
+            "openFolder": "Open folder",
+            "ttsSize": "88 MB",
+            "mtSize": "296 MB",
+            "transcriptionSize": "640 MB",
+            "ttsDesc": "Listen to words and example sentences as you look them up",
+            "mtDesc": "Translate English subtitles into Chinese",
+            "transcriptionDesc": "Generate subtitles from speech in videos"
         },
         "download": {
-            "heroTitle": "Download required resources",
-            "heroDesc": "The app needs these resources to work — a one-time install.",
+            "heroTitle": "Download offline resources",
+            "heroDesc": "Resources marked as ready won’t be downloaded again.",
             "action": "Download",
-            "packSize": "~1 GB",
             "downloadingEnv": "Downloading resources…",
             "verifying": "Verifying…",
             "extracting": "Extracting…",
@@ -42,29 +47,30 @@
             "itemMt": "Subtitle translation",
             "etaSeconds": "about {{seconds}}s left",
             "etaMinutes": "about {{minutes}}m {{seconds}}s left",
-            "etaLong": "over 1 hour left"
+            "etaLong": "over 1 hour left",
+            "later": "You can also skip this step and download later in Settings → Services & Resources.",
+            "notInstalled": "Not installed"
         },
         "manual": {
             "title": "Manual download",
-            "desc": "If the download is not going well, grab the files below with your browser and put them in the given locations.",
+            "desc": "Use any source, save the files to the folder shown, then go back and click Download.",
             "back": "Back",
             "addressLabel": "Download URL",
             "targetLabel": "Save to",
-            "footer": "Once the files are in place, go back and click “Download” — the app finishes the installation automatically."
+            "footer": "Keep the original filename."
         },
         "done": {
-            "title": "You're all set!",
-            "desc": "Setup is complete. Here are two quick tips to get you started."
+            "title": "Welcome to DashPlayer",
+            "desc": "There are two ways to load videos with subtitles from the home screen."
         },
         "tutorial": {
-            "title": "How to Open Videos & Subtitles",
-            "desc": "Master the two most convenient ways to import media and start learning:",
-            "method1Title": "Method 1: Open a media folder (recommended)",
-            "method1Desc": "Click 'Open Folder' on the home page and select a directory containing your videos and subtitles. DashPlayer links them automatically.",
-            "method1Tip": "💡 Tip: Keep video and subtitle files in the same folder with matching names, e.g. movie.mp4 and movie.srt.",
-            "method2Title": "Method 2: Multi-select video and subtitle files",
-            "method2Desc": "Click 'Open File', then in the system file picker hold Ctrl / Command to select both the video file (.mp4/.mkv, etc.) and the subtitle file (.srt/.vtt, etc.).",
-            "method2Tip": "💡 Tip: Selecting both at once automatically binds the subtitles and loads the player."
+            "method1Title": "Open a folder",
+            "method1Desc": "Keep matching files like movie.mp4 and movie.srt in the same folder. DashPlayer pairs them automatically.",
+            "method2Title": "Open files",
+            "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
+        },
+        "upgrade": {
+            "label": "Resource update"
         }
     },
     "startUsing": "Start using"

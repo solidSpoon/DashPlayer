@@ -2,8 +2,6 @@ import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase
 
 /**
  * 本地模型归档的安装与下载状态。
- *
- * 供 Parakeet 转写模型和 Sherpa TTS 模型共用，两者状态字段完全一致。
  */
 export interface ModelInstallationStatusVO {
     /** 模型文件所在目录。 */

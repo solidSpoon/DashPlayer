@@ -61,7 +61,7 @@ export const ManualDownloadGuide = ({ title, variant = 'card', children }: Manua
 
     if (variant === 'plain') {
         return (
-            <div className="border-t border-border/50 pt-2">
+            <div className="pt-2">
                 {trigger}
                 {open && (
                     <div className="pt-2 space-y-3 text-xs text-muted-foreground">

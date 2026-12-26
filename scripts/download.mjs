@@ -295,60 +295,6 @@ const arch = process.env.npm_config_arch || os.arch()
     }
 }
 
-{
-    // sherpa-onnx 离线 TTS CLI（字幕识别已全面迁移至 whisper.cpp parakeet-cli，仅保留语音合成）
-    const platformDir = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win32' : 'linux';
-    const archDir = arch === 'arm64' ? 'arm64' : 'x64';
-    const basePath = path.join(dir, 'sherpa-onnx', archDir, platformDir);
-    mkdirp(basePath);
-
-    const legacyAsrExeName = platform === 'win32' ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline';
-    const legacyAsrExePath = path.join(basePath, legacyAsrExeName);
-    if (fs.existsSync(legacyAsrExePath)) {
-        fs.rmSync(legacyAsrExePath, { force: true });
-        console.info(chalk.gray(`🧹 Removed legacy sherpa-onnx ASR binary: ${legacyAsrExePath}`));
-    }
-
-    const ttsExeName = platform === 'win32' ? 'sherpa-onnx-offline-tts.exe' : 'sherpa-onnx-offline-tts';
-    const missingTargets = [];
-    const res = await verifyExistence({ dir: basePath, file: ttsExeName });
-    if (res === 'need_download') {
-        missingTargets.push({
-            outputPath: path.join(basePath, ttsExeName),
-            binaryNameCandidates: [ttsExeName],
-        });
-    }
-
-    if (missingTargets.length > 0) {
-        const version = '1.13.4';
-        const releaseBase = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version}`;
-        const assetNames = {
-            darwin: {
-                arm64: `sherpa-onnx-v${version}-osx-arm64-static.tar.bz2`,
-                x64: `sherpa-onnx-v${version}-osx-x64-static.tar.bz2`,
-            },
-            linux: {
-                arm64: `sherpa-onnx-v${version}-linux-aarch64-static.tar.bz2`,
-                x64: `sherpa-onnx-v${version}-linux-x64-static.tar.bz2`,
-            },
-            win32: {
-                arm64: `sherpa-onnx-v${version}-win-arm64-static-MT-Release.tar.bz2`,
-                x64: `sherpa-onnx-v${version}-win-x64-static-MT-Release.tar.bz2`,
-            },
-        };
-        const assetName = assetNames[platform]?.[arch];
-        const assetUrl = assetName ? `${releaseBase}/${assetName}` : null;
-        if (!assetUrl) {
-            throw new Error(`Unsupported sherpa-onnx platform/arch: ${platform}/${arch}`);
-        }
-        console.info(chalk.blue(`=> sherpa-onnx target: ${basePath}`));
-        await downloadAndExtractBinariesFromArchive({
-            url: assetUrl,
-            targets: missingTargets,
-        });
-    }
-}
-
 /**
  * 校验文件是否存在以及可选的 SHA1 摘要。
  * 未传 `sha` 时只检查文件存在，跳过无意义的磁盘全量哈希。
@@ -594,10 +540,10 @@ async function installWhisperRuntimeFromRelease({basePath, exePath, markerPath, 
     const exePath = path.join(basePath, exeName);
     const markerPath = path.join(basePath, WHISPER_RUNTIME_MARKER);
 
-    // 核显运行时仅覆盖主流桌面平台；其余平台由 sherpa-onnx 引擎兜底
+    // 核显运行时仅覆盖主流桌面平台
     const supportedArchs = { linux: ['x64'], win32: ['x64'], darwin: ['arm64', 'x64'] };
     if (!supportedArchs[platform]?.includes(arch)) {
-        console.info(chalk.yellow(`=> whisper.cpp 暂不提供 ${platform}/${arch} 运行时，已跳过；whisper.cpp 引擎在该平台不可用，请使用 sherpa-onnx 引擎`));
+        console.info(chalk.yellow(`=> whisper.cpp 暂不提供 ${platform}/${arch} 运行时，已跳过；whisper.cpp 引擎在该平台不可用`));
     } else {
         // parakeet-cli 的输出格式是解析契约（见 WhisperCppCli.parseOutput），所以已装的
         // 二进制必须带上来源：标记与预期不符（换了 whisper.cpp ref / 换了配方 / 手工放置）

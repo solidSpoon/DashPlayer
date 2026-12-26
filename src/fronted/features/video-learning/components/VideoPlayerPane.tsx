@@ -19,7 +19,7 @@ import { Button } from '@/fronted/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import PlayerEngine from '@/fronted/features/player/components/PlayerEngine';
 import TranslatableLine from '@/fronted/features/player/components/translatable-line/translatable-line';
-import { playWord, getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
+import { getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
 import { useClipPlayerSync } from '@/fronted/features/video-learning/hooks/useClipPlayerSync';
 import { cn } from '@/fronted/lib/utils';
 
@@ -123,11 +123,7 @@ export default function VideoPlayerPane({
     setWordSpeaking(true);
     try {
       const ttsUrl = await getTtsUrl(selectedWord.word);
-      if (ttsUrl) {
-        await playAudioUrl(ttsUrl);
-      } else {
-        await playWord(selectedWord.word);
-      }
+      await playAudioUrl(ttsUrl);
     } catch {
       // 发音失败时不打断浏览。
     } finally {

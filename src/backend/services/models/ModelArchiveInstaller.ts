@@ -1,3 +1,4 @@
+import { CancelByUserError } from '@/backend/utils/errors/errors';
 import axios, { isAxiosError } from 'axios';
 import { createHash } from 'crypto';
 import fs from 'fs';
@@ -40,7 +41,7 @@ export interface ModelArchiveInstallerOptions {
     /** 安装完成后必须存在的文件列表。 */
     requiredFiles: string[];
     /** 向前端广播下载进度的事件名。 */
-    progressEventName: 'settings/sherpa-tts-model-download-progress' | 'settings/whisper-cpp-model-download-progress';
+    progressEventName: 'settings/whisper-cpp-model-download-progress';
     /** 下载被取消时抛出的错误信息。 */
     cancelledMessage: string;
     /** 模型显示名，用于结果消息和日志。 */
@@ -50,8 +51,7 @@ export interface ModelArchiveInstallerOptions {
 /**
  * 官方模型归档（tar.bz2）的下载、校验与原子安装流程。
  *
- * 供 whisper.cpp 字幕识别模型和 Sherpa TTS 模型共用；两个模型仅归档地址、
- * 目录名、必需文件清单等配置不同。目录与文件的离散操作全部走
+ * 目录与文件的离散操作全部走
  * {@link FileSystemGateway}；归档的流式写入与解压直接使用 Node 流，
  * 因为断点续传与流式解压不适配网关的整文件操作语义。
  */
@@ -151,7 +151,7 @@ export class ModelArchiveInstaller {
     }
 
     /**
-     * 执行一次模型下载、校验与目录切换。
+     * 执行一次模型下载、校验与目录切换。主动取消时统一抛出用户取消异常。
      * @returns 下载操作结果。
      */
     private async performDownload(): Promise<{ success: boolean; message: string }> {
@@ -208,10 +208,10 @@ export class ModelArchiveInstaller {
         } catch (error) {
             if (controller.signal.aborted) {
                 this.logger.warn('model download cancelled', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt });
-            } else {
-                this.logger.error('model download failed', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt, error });
-                // 保留归档和工作目录，用户可手动补齐后再次点击下载，继续断点续传或直接安装。
+                throw new CancelByUserError(this.options.cancelledMessage);
             }
+            this.logger.error('model download failed', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt, error });
+            // 保留归档和工作目录，用户可手动补齐后再次点击下载，继续断点续传或直接安装。
             throw error;
         } finally {
             // 安装成功后清理工作目录（解压产物已安装到模型目录）；取消时保留半成品归档供断点续传。
@@ -428,7 +428,7 @@ export class ModelArchiveInstaller {
     /**
      * 检查必需条目是否存在于指定目录。
      *
-     * 必需清单中既有文件也有目录（如 Sherpa 的 espeak-ng-data），
+     * 必需清单中既有文件也有目录，
      * 因此这里检查的是“路径存在”（文件或目录均可），不能用严格只认
      * 普通文件的 `fileExists`。
      *

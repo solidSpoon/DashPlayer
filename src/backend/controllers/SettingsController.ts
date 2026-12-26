@@ -2,7 +2,7 @@ import registerRoute from '@/backend/controllers/ipc/registerRoute';
 import type ResourceFallbackService from '@/backend/services/ResourceFallbackService';
 import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallback';
 import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status';
-import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
+import type LocalTtsService from '@/backend/services/LocalTtsService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
@@ -37,7 +37,7 @@ import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mod
 export default class SettingsController implements Controller {
     @inject(TYPES.SettingService) private settingService!: SettingService;
     @inject(TYPES.ResourceFallbackService) private resourceFallback!: ResourceFallbackService;
-    @inject(TYPES.SherpaTtsModelService) private sherpaTtsModelService!: SherpaTtsModelService;
+    @inject(TYPES.LocalTtsService) private localTtsService!: LocalTtsService;
     @inject(TYPES.WhisperCppModelService) private whisperCppModelService!: WhisperCppModelService;
     @inject(TYPES.LocalMtService) private localMtService!: LocalMtService;
     @inject(TYPES.MobileAccessService) private mobileAccessService!: MobileAccessService;
@@ -95,7 +95,7 @@ export default class SettingsController implements Controller {
      */
     public async getResourceStatusDetail(): Promise<ResourceStatusSnapshot> {
         const [tts, transcription, localMt] = await Promise.all([
-            this.sherpaTtsModelService.getStatus(),
+            this.localTtsService.getStatus(),
             this.whisperCppModelService.getStatus(),
             this.localMtService.getStatus(),
         ]);

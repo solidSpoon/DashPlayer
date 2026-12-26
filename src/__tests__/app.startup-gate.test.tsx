@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { SWRConfig } from 'swr';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from '../app';
 
 vi.mock('react-i18next', () => ({
@@ -24,10 +24,14 @@ function stubStartupState(options: {
     onboardingCompletedVersion: string | null;
     /** 迁移是否失败。 */
     migrationFailed: boolean;
+    voiceReady?: boolean;
 }): void {
     electronCall.mockImplementation((path: string) => {
         if (path === 'system/config/get') {
             return Promise.resolve(options.onboardingCompletedVersion);
+        }
+        if (path === 'tts/models/status') {
+            return Promise.resolve({ ready: options.voiceReady, modelPath: '/voices', downloadUrls: [] });
         }
         if (path === 'migration-failure/detail') {
             return Promise.resolve(
@@ -62,8 +66,25 @@ describe('应用启动门槛', () => {
         expect(await screen.findByText('steps.storage.heroTitle')).toBeDefined();
     });
 
+    it('升级缺少发音资源时直接进入下载页，跳过后进入首页', async () => {
+        stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false, voiceReady: false });
+        render(<App />);
+        expect(await screen.findByText('steps.download.heroTitle')).toBeDefined();
+        expect(screen.queryByText('steps.storage.heroTitle')).toBeNull();
+        fireEvent.click(screen.getByText('steps.download.skip'));
+        expect(await screen.findByRole('heading', { name: 'emptyWatchTitle' })).toBeDefined();
+        expect(electronCall).toHaveBeenCalledWith('system/config/set', { key: 'onboarding.completedVersion', value: '2' });
+    });
+
+    it('升级前已经安装新版发音资源时直接进入首页', async () => {
+        stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false, voiceReady: true });
+        render(<App />);
+        expect(await screen.findByRole('heading', { name: 'emptyWatchTitle' })).toBeDefined();
+        expect(screen.queryByText('steps.download.heroTitle')).toBeNull();
+    });
+
     it('已完成过引导时，启动直接进入主界面', async () => {
-        stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false });
+        stubStartupState({ onboardingCompletedVersion: '2', migrationFailed: false });
 
         render(<App />);
 
@@ -75,7 +96,7 @@ describe('应用启动门槛', () => {
     });
 
     it('目录同步期间先显示已有记录，完成后自动展示新增视频', async () => {
-        stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false });
+        stubStartupState({ onboardingCompletedVersion: '2', migrationFailed: false });
         const startup = electronCall.getMockImplementation()!;
         const refresh = Promise.withResolvers<void>();
         const item = {

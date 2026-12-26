@@ -225,8 +225,8 @@
                 "shortcutLabel": "Learning shortcut",
                 "editShortcut": "Edit shortcut",
                 "inInputs": "Use shortcut while typing",
-                "slashHint": "On: Press / to open or close the learning page.\nOff: Press / to type a slash.",
-                "inputHint": "On: The shortcut opens or closes the learning page.\nOff: The keys work as usual.",
+                "slashHint": "When enabled, pressing / toggles the learning page instead of typing a slash.",
+                "inputHint": "When enabled, the shortcut toggles the learning page even in text fields.",
                 "unboundHint": "Set a learning shortcut first."
             },
             "addClip": {
@@ -417,9 +417,6 @@
         },
         "transcription": {
             "whisperCppModelFile": "Parakeet TDT 0.6B v3 (GGUF q8_0, ~640 MB)"
-        },
-        "localTts": {
-            "modelFile": "Piper en_US Amy Low (~18 MB)"
         }
     },
     "resources": {
@@ -469,7 +466,7 @@
             "hideDetails": "Hide details",
             "itemTts": "Pronunciation",
             "itemTtsDesc": "Reads words and example sentences aloud.",
-            "itemTranscription": "Subtitle recognition",
+            "itemTranscription": "Generate subtitles",
             "itemTranscriptionDesc": "Recognizes speech in videos and generates subtitles.",
             "itemMt": "English to Chinese",
             "itemMtDesc": "Offline subtitle translation with a literal style.",
@@ -497,6 +494,12 @@
             "wordContext": "Explain in context",
             "wordContextDesc": "With Cloud selected, hover over a word card for 300 ms to see an explanation.",
             "wordContextCloud": "Cloud models receive the word, the current English subtitle and up to three on either side. Charges may apply.",
+            "voice": "Reading voice",
+            "voiceDesc": "Used to read words and example sentences aloud.",
+            "male": "Male",
+            "female": "Female",
+            "preview": "Preview",
+            "needDownload": "Download offline resources to preview",
             "engineNone": "Off",
             "styleLabel": "Translation style",
             "styleZh": "Translate into Chinese",
@@ -528,7 +531,7 @@
             "translation": "Translation",
             "dictionary": "Dictionary",
             "sentence": "Video study",
-            "transcription": "Subtitle recognition",
+            "transcription": "Generate subtitles",
             "tts": "Pronunciation",
             "configurableHint": "{{name}} — change it in “{{card}}” below",
             "fallbackHint": "Some subtitles used local translation. New batches will still try the cloud first."

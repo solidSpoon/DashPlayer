@@ -1,12 +1,4 @@
-/** 轻量翻译模型单个依赖文件的定义；path 相对模型安装目录。 */
-export interface LocalMtModelFile {
-    /** 相对模型安装目录的文件路径。 */
-    path: string;
-    /** 精确字节数，用于续传范围与完整性校验。 */
-    bytes: number;
-    /** 固定版本的 SHA256。 */
-    sha256: string;
-}
+import type { ModelFile, ModelSource } from './file-model';
 
 /**
  * 轻量翻译模型（OPUS-MT en→zh，ONNX 格式）的固定版本目录。
@@ -17,21 +9,10 @@ export interface LocalMtModelFile {
 export const LOCAL_MT_MODEL_ID = 'opus-mt-en-zh';
 
 /**
- * 轻量翻译模型的一个下载源：仓库页面用于手动下载，resolve 基址用于程序化下载
- * （不同源的默认分支名不同：ModelScope 为 master，HuggingFace 为 main）。
- */
-export interface LocalMtRepoSource {
-    /** 仓库页面地址，手动下载时展示。 */
-    pageUrl: string;
-    /** 文件下载基址（不含文件名）。 */
-    resolveBase: string;
-}
-
-/**
  * 有序候选下载源：ModelScope 国内镜像优先，HuggingFace 官方兜底。
  * 两处文件与官方逐字节一致，下载后仍逐个文件经 SHA256 校验。
  */
-export const LOCAL_MT_REPO_SOURCES: readonly LocalMtRepoSource[] = [
+export const LOCAL_MT_REPO_SOURCES: readonly ModelSource[] = [
     {
         pageUrl: 'https://www.modelscope.cn/models/Xenova/opus-mt-en-zh',
         resolveBase: 'https://www.modelscope.cn/models/Xenova/opus-mt-en-zh/resolve/master',
@@ -43,7 +24,7 @@ export const LOCAL_MT_REPO_SOURCES: readonly LocalMtRepoSource[] = [
 ];
 
 /** 模型全部依赖文件；下载与完整性校验以此清单为准。 */
-export const LOCAL_MT_MODEL_FILES: readonly LocalMtModelFile[] = [
+export const LOCAL_MT_MODEL_FILES: readonly ModelFile[] = [
     {
         path: 'config.json',
         bytes: 1503,
@@ -95,25 +76,3 @@ export const LOCAL_MT_MODEL_FILES: readonly LocalMtModelFile[] = [
         sha256: '5cb22f9ac32429b8211ae45e5940d9c05dfd66cf5847fd349ac6e391cd671e1d',
     },
 ] as const;
-
-/** 模型总体积（字节），用于下载进度与展示。 */
-export const LOCAL_MT_TOTAL_BYTES =
-    LOCAL_MT_MODEL_FILES.reduce((sum, file) => sum + file.bytes, 0);
-
-/** 轻量翻译模型的安装与下载状态；大小单位为字节。 */
-export interface LocalMtStatus {
-    /** 模型是否已完整安装（全部文件校验通过）。 */
-    ready: boolean;
-    /** 下载任务阶段。 */
-    phase: 'idle' | 'downloading' | 'verifying';
-    /** 已下载字节数（跨全部文件累计）。 */
-    downloaded: number;
-    /** 总字节数。 */
-    total: number;
-    /** 模型安装目录的绝对路径。 */
-    modelPath: string;
-    /** 有序候选仓库页面地址（首个为官方，其余为备用镜像），用于网络不佳时手动下载。 */
-    downloadUrls: string[];
-    /** 最近一次下载失败原因；成功或无记录时为 null。 */
-    error: string | null;
-}

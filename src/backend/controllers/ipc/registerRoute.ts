@@ -56,7 +56,7 @@ const IPC_LOG_POLICIES: Partial<Record<keyof ApiMap, IpcLogPolicy>> = {
  * - renderer 提供合法 trace ID 时沿用，否则在 main 边界生成；
  * - 入参与返回值经 `summarizeIpcValue` 处理：小载荷原样落盘，大载荷与二进制折叠为结构摘要；
  * - 命中 `IPC_LOG_POLICIES` 的高频/凭据路径按策略控制级别与字段；
- * - 异常统一记 `error`（用户取消记 `warn`），且保留允许记录的入参摘要便于复现，并转发给渲染端事件总线。
+ * - 异常统一记 `error`（用户取消记 `warn`），保留入参摘要，只有真实异常才推送全局错误提示。
  * @param path API 路径。
  * @param func 与路径匹配的处理函数。
  */
@@ -97,9 +97,9 @@ export default function registerRoute<K extends keyof ApiMap>(path: K, func: Api
                 };
                 if (isUserCancellation(error)) {
                     logger.warn('ipc request cancelled', errorData);
-                } else {
-                    logger.error('ipc request failed', errorData);
+                    throw error;
                 }
+                logger.error('ipc request failed', errorData);
                 container
                     .get<RendererEvents>(TYPES.RendererEvents)
                     .error(error instanceof Error ? error : new Error(String(error)));

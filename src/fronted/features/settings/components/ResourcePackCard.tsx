@@ -1,3 +1,4 @@
+import { TTS_FILES } from '@/common/contracts/local-tts';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -29,7 +30,7 @@ import {
 } from '@/fronted/components/ui/alert-dialog';
 import { ManualDownloadGuide } from '@/fronted/components/shared/ManualDownloadGuide';
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
@@ -83,11 +84,11 @@ interface PackItem {
 export interface ResourcePackCardProps {
     capabilities: React.ReactNode;
     /** 发音模型状态。 */
-    ttsStatus: ModelInstallationStatusVO | null;
+    ttsStatus: FileModelStatus | null;
     /** 字幕识别模型状态。 */
     transcriptionStatus: ModelInstallationStatusVO | null;
     /** 轻量翻译模型状态。 */
-    localMtStatus: LocalMtStatus | null;
+    localMtStatus: FileModelStatus | null;
     /** 下载/删除结束后刷新外层聚合状态。 */
     onRefresh: () => void;
 }
@@ -148,7 +149,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
 
     // 订阅主进程推送的下载进度（initRendererApis 会把 IPC 事件转成不带前缀的 window 事件）
     React.useEffect(() => {
-        const handleArchiveProgress = (event: Event) => {
+        const handleProgress = (event: Event) => {
             const detail = (event as CustomEvent<{
                 downloaded: number;
                 total: number;
@@ -160,26 +161,13 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             }
             if (detail.phase === 'idle') onRefresh();
         };
-        const handleLocalMtProgress = (event: Event) => {
-            const detail = (event as CustomEvent<{
-                downloaded: number;
-                total: number;
-                phase: LocalMtStatus['phase'];
-            }>).detail;
-            setActivePhase(detail.phase);
-            if (detail.phase === 'downloading' && detail.total > 0) {
-                trackProgress(detail.downloaded, detail.total);
-            }
-            if (detail.phase === 'idle') onRefresh();
-        };
-
-        window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-        window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
+        window.addEventListener('tts-model-download-progress', handleProgress);
+        window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
+        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
-            window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
+            window.removeEventListener('tts-model-download-progress', handleProgress);
+            window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
+            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [onRefresh, trackProgress]);
 
@@ -219,12 +207,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             title: t('resources.pack.itemTts'),
             description: t('resources.pack.itemTtsDesc'),
             ready: ttsStatus?.ready ?? false,
-            modelLabel: t('serviceCredentials.localTts.modelFile'),
+            modelLabel: TTS_FILES.map(file => file.path).join(', '),
             urls: ttsStatus?.downloadUrls ?? [],
-            targetPath: ttsStatus?.archivePath ?? '',
-            download: async () => { await settingsApi.downloadSherpaTtsModel(); },
-            cancel: async () => { await settingsApi.cancelSherpaTtsModelDownload(); },
-            remove: async () => { await settingsApi.deleteSherpaTtsModel(); },
+            targetPath: ttsStatus?.modelPath ?? '',
+            download: async () => { await settingsApi.downloadTtsModel(); },
+            cancel: async () => { await settingsApi.cancelTtsModelDownload(); },
+            remove: async () => { await settingsApi.deleteTtsModel(); },
         },
         {
             key: 'transcription',
@@ -349,9 +337,9 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
         <div className="space-y-2">
             <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="ui-body font-medium">{t('resources.pack.title')}</h3>
+                    <h3>{t('resources.pack.title')}</h3>
                     <InstallationBadge installed={allReady} />
-                    <span className="text-xs text-muted-foreground">
+                    <span className="ui-meta tabular-nums whitespace-nowrap">
                         {allReady
                             ? t('resources.pack.sizeHint')
                             : t('resources.pack.progressHint', {
@@ -364,7 +352,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 {capabilities}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 flex-[1_1_200px] ui-caption">{t('resources.pack.description')}</p>
+                <p className="min-w-0 flex-[1_1_200px] self-start ui-caption">{t('resources.pack.description')}</p>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                     {allReady ? (
                         <AlertDialog>
@@ -403,7 +391,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                     )}
                 </div>
             </div>
-
             {downloading && (
                 <div className="space-y-2">
                     <Progress value={overallPercent} />
@@ -429,14 +416,14 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
-                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="flex items-center gap-1.5 ui-control text-muted-foreground transition-colors hover:text-foreground"
             >
                 {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 {expanded ? t('resources.pack.hideDetails') : t('resources.pack.showDetails')}
             </button>
 
             {expanded && (
-                <div className="space-y-4 border-t border-border/50 pt-3">
+                <div className="space-y-4 pt-2">
                     {items.map((item) => (
                         <div key={item.key} className="space-y-2">
                             <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -454,7 +441,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-xs text-muted-foreground">{item.description}</p>
+                                    <p className="ui-caption">{item.description}</p>
                                 </div>
                                 {item.ready && (
                                     <Button
@@ -462,7 +449,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                         variant="outline"
                                         size="sm"
                                         className="shrink-0"
-                                        onClick={() => openFolder(item.targetPath).catch(() => null)}
+                                        onClick={() => openFolder(item.key === 'tts' ? item.targetPath + '/' + TTS_FILES[0].path : item.targetPath).catch(() => null)}
                                     >
                                         <FolderOpen className="mr-1.5 h-3.5 w-3.5" />
                                         {t('common.openFolder')}
@@ -517,7 +504,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                                     <Copy className="mr-1 h-3 w-3" />
                                                     {t('resources.pack.copyPath')}
                                                 </Button>
-                                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => openFolder(item.targetPath).catch(() => null)}>
+                                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => openFolder(item.key === 'tts' ? item.targetPath + '/' + TTS_FILES[0].path : item.targetPath).catch(() => null)}>
                                                     <FolderOpen className="mr-1 h-3 w-3" />
                                                     {t('common.openFolder')}
                                                 </Button>
