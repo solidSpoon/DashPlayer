@@ -285,7 +285,7 @@ const MediaCardBlock = ({
 };
 
 /**
- * 手机网页版远程下载聊天页。
+ * 手机网页版远程下载聊天页。模型最终错误随对话展示，轮询成功不会清除会话失败原因。
  */
 const DownloadPage = () => {
     const navigate = useNavigate();
@@ -754,6 +754,12 @@ const DownloadPage = () => {
                             }
                             return null;
                         })}
+                        {activeDetail.error && (
+                            <div className="dl-error-bar" role="alert">
+                                <BrandStar pose="error" size={36} />
+                                {activeDetail.error}
+                            </div>
+                        )}
                         <div ref={listEndRef} />
                     </div>
 

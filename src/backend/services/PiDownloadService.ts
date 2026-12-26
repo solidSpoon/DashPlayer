@@ -1,6 +1,5 @@
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import { randomUUID } from 'crypto';
-import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { inject, injectable } from 'inversify';
@@ -8,7 +7,7 @@ import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { storeGet } from '@/backend/infrastructure/settings/store';
 import { PiRpcClient } from '@/backend/infrastructure/agent/PiRpcClient';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import { refreshProxy } from '@/backend/infrastructure/system/proxy/ProxyService';
 import {
     buildPiDownloadSystemPrompt,
     buildPiDownloadUserMessage,
@@ -120,6 +119,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             throw new Error('请输入有效的下载链接');
         }
 
+        await refreshProxy();
         const executablePath = await this.piRuntimeService.requireExecutablePath();
         const agentDir = await this.piRuntimeService.getIsolatedAgentDir();
         await ensurePiStageExtension(agentDir);
@@ -163,15 +163,18 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             updatedAt: now,
         };
 
-        const env = this.buildProcessEnv(agentDir, toolsDir);
+        const piSessionsDir = path.join(sessionDir, 'pi-sessions');
+        await fsp.mkdir(piSessionsDir, { recursive: true });
         const client = new PiRpcClient({
             executablePath,
             cwd: workspaceDir,
             provider: DASHPLAYER_PROVIDER_ID,
             modelId,
             appendSystemPrompt: systemPromptPath,
-            env,
-            onRecord: (record) => this.handleRpcRecord(sessionId, record),
+            sessionDir: piSessionsDir,
+            agentDir,
+            toolsDir,
+            onRecord: (record, error) => this.handleRpcRecord(sessionId, record, error),
             onStderr: (text) => {
                 this.appendRpcLog(sessionId, { source: 'stderr', text });
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'stderr', text });
@@ -235,11 +238,12 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         rawMessage: string,
         choiceReply?: PiDownloadSendMessageRequest['choiceReply'],
     ): Promise<void> {
-        const session = this.requireActiveSession(sessionId);
         const message = rawMessage.trim();
         if (message.length === 0) {
             return;
         }
+        await refreshProxy();
+        const session = this.requireActiveSession(sessionId);
         if (session.vo.status === 'closed') {
             throw new Error('下载会话已关闭');
         }
@@ -261,6 +265,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         }
 
         const isActive = session.vo.status === 'running' || session.vo.status === 'starting';
+        if (!isActive) session.client = session.client.forNextTurn();
         this.applyAndEmitEvent(sessionId, {
             sessionId,
             kind: 'user_message',
@@ -644,45 +649,8 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         return 'openai-completions';
     }
 
-    /**
-     * 组装子进程环境变量：注入受管配置目录、共享工具与内置 ffmpeg PATH、以及大小写代理变量。
-     */
-    private buildProcessEnv(agentDir: string, toolsDir: string): NodeJS.ProcessEnv {
-        const existingPath = process.env.PATH ?? '';
-        const bundledLibDir = getRuntimeResourcePath('lib');
-        const pathEntries = [toolsDir];
-        if (fs.existsSync(bundledLibDir)) {
-            pathEntries.push(bundledLibDir);
-        }
-        pathEntries.push(...existingPath.split(path.delimiter).filter((item) => item.length > 0));
-        const mergedPath = Array.from(new Set(pathEntries)).join(path.delimiter);
-
-        const env: NodeJS.ProcessEnv = {
-            PI_CODING_AGENT_DIR: agentDir,
-            PATH: mergedPath,
-        };
-
-        const proxyMode = storeGet('proxy.mode');
-        const proxyUrl = storeGet('proxy.url').trim();
-        if (proxyMode === 'custom' && proxyUrl.length > 0) {
-            env.HTTP_PROXY = proxyUrl;
-            env.HTTPS_PROXY = proxyUrl;
-            env.ALL_PROXY = proxyUrl;
-            env.http_proxy = proxyUrl;
-            env.https_proxy = proxyUrl;
-            env.all_proxy = proxyUrl;
-        } else if (proxyMode === 'none') {
-            env.HTTP_PROXY = '';
-            env.HTTPS_PROXY = '';
-            env.ALL_PROXY = '';
-            env.http_proxy = '';
-            env.https_proxy = '';
-            env.all_proxy = '';
-        }
-        return env;
-    }
-
-    private handleRpcRecord(sessionId: string, record: Record<string, unknown>): void {
+    /** 保留原始事件，只在自动重试结束后提交本轮最终状态。 */
+    private handleRpcRecord(sessionId: string, record: Record<string, unknown>, finalError?: string): void {
         this.appendRpcLog(sessionId, record);
         const type = record.type;
 
@@ -700,9 +668,14 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         }
 
         if (type === 'agent_settled') {
-            const aborted = record.aborted === true;
-            this.updateStatus(sessionId, aborted ? 'aborted' : 'idle');
             const session = this.sessions.get(sessionId);
+            if (record.aborted === true) {
+                this.updateStatus(sessionId, 'aborted');
+            } else if (finalError) {
+                this.updateStatus(sessionId, 'error', finalError);
+            } else if (session?.vo.status !== 'error') {
+                this.updateStatus(sessionId, 'idle');
+            }
             if (session) {
                 void this.persistSessionNow(session);
             }
@@ -718,7 +691,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         }
 
         if (type === 'message_update') {
-            const nested = record.assistantMessageEvent as { type?: unknown; delta?: unknown; error?: unknown } | undefined;
+            const nested = record.assistantMessageEvent as { type?: unknown; delta?: unknown } | undefined;
             if (!nested) {
                 return;
             }
@@ -726,9 +699,6 @@ export class PiDownloadServiceImpl implements PiDownloadService {
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'assistant_text_delta', delta: nested.delta });
             } else if (nested.type === 'thinking_delta' && typeof nested.delta === 'string') {
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'assistant_thinking_delta', delta: nested.delta });
-            } else if (nested.type === 'error' && nested.error) {
-                const message = typeof nested.error === 'string' ? nested.error : JSON.stringify(nested.error);
-                this.updateStatus(sessionId, 'error', message);
             }
             return;
         }
@@ -880,12 +850,13 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         this.upsertMediaCard(sessionId, enriched);
     }
 
-    private emitProgressIfChanged(sessionId: string, progress: PiDownloadProgressInfo): void {
+    /** 只推送变化的进度，清空时同时重置去重记录。 */
+    private emitProgressIfChanged(sessionId: string, progress: PiDownloadProgressInfo | null): void {
         const session = this.sessions.get(sessionId);
         if (!session) {
             return;
         }
-        const signature = `${progress.phase}|${progress.percent ?? ''}|${progress.detail ?? ''}`;
+        const signature = progress ? `${progress.phase}|${progress.percent ?? ''}|${progress.detail ?? ''}` : null;
         if (session.lastProgressSignature === signature) {
             return;
         }
@@ -925,7 +896,16 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         void this.persistSessionNow(session);
     }
 
+    /** 状态与进度同时收尾，后续重试时清除上轮失败提示。 */
     private updateStatus(sessionId: string, status: PiDownloadSessionStatus, error?: string): void {
+        const phase = this.sessions.get(sessionId)?.vo.progress?.phase;
+        if (status === 'error') {
+            this.emitProgressIfChanged(sessionId, { phase: 'error', detail: error, percent: null });
+        } else if (status === 'running' && phase === 'error') {
+            this.emitProgressIfChanged(sessionId, { phase: 'checking_env', detail: '正在重新请求模型…', percent: null });
+        } else if ((status === 'idle' || status === 'aborted') && phase && phase !== 'completed' && phase !== 'error') {
+            this.emitProgressIfChanged(sessionId, null);
+        }
         this.applyAndEmitEvent(sessionId, { sessionId, kind: 'status', status, error });
     }
 

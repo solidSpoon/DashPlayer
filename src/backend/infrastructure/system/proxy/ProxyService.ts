@@ -49,7 +49,7 @@ const clearProxyEnv = (): void => {
 
 /**
  * 将配置写入标准代理环境变量（HTTP_PROXY / NO_PROXY 等），
- * 覆盖 axios、node-fetch 等按环境变量取代理的客户端。
+ * 覆盖 按环境变量取代理的客户端和新建子进程。
  */
 const applyProxyEnv = (config: Electron.ProxyConfig): void => {
     clearProxyEnv();
@@ -70,8 +70,9 @@ const applyProxyEnv = (config: Electron.ProxyConfig): void => {
         proxyEnv.socks_proxy = config.proxyRules;
     }
     if (config.proxyBypassRules) {
-        proxyEnv.NO_PROXY = config.proxyBypassRules;
-        proxyEnv.no_proxy = config.proxyBypassRules;
+        const bypass = config.proxyBypassRules.split(/[;,]/).map(rule => rule.trim()).filter(Boolean).join(',');
+        proxyEnv.NO_PROXY = bypass;
+        proxyEnv.no_proxy = bypass;
     }
     for (const [key, value] of Object.entries(proxyEnv)) {
         process.env[key] = value;
@@ -113,6 +114,7 @@ class SelectiveDispatcher extends Dispatcher {
     }
 }
 
+/** 管理主进程的请求代理，已发出的请求沿用原连接。 */
 class NodeProxyController {
     private readonly originalGlobalDispatcher: Dispatcher;
     private proxyDispatcher: Dispatcher | null = null;
@@ -129,11 +131,9 @@ class NodeProxyController {
         if (key === this.currentKey) {
             return;
         }
-        this.currentKey = key;
-        this.matcher = createProxyBypassMatcher(bypassRules);
-
-        this.disposeProxyDispatcher();
         if (!url) {
+            this.disposeProxyDispatcher();
+            this.currentKey = key;
             setGlobalDispatcher(this.originalGlobalDispatcher);
             return;
         }
@@ -142,6 +142,9 @@ class NodeProxyController {
         const proxyDispatcher = endpoint.kind === 'socks'
             ? this.buildSocksDispatcher(endpoint.value)
             : new EnvHttpProxyAgent();
+        this.disposeProxyDispatcher();
+        this.matcher = createProxyBypassMatcher(bypassRules);
+        this.currentKey = key;
         this.proxyDispatcher = proxyDispatcher;
         setGlobalDispatcher(new SelectiveDispatcher(proxyDispatcher, this.originalGlobalDispatcher, this.matcher));
     }
@@ -160,11 +163,12 @@ class NodeProxyController {
         return { kind: 'http', value: url };
     }
 
+    /** 根据协议和凭据创建套接字代理，报错时不拼接带凭据的地址。 */
     private buildSocksDispatcher(url: string): Dispatcher {
         const parsed = new URL(url);
         const port = Number(parsed.port);
         if (!Number.isInteger(port) || port <= 0) {
-            throw new Error(`SOCKS 代理 URL 缺少有效端口: ${url}`);
+            throw new Error('套接字代理地址缺少有效端口');
         }
         return socksDispatcher({
             type: parsed.protocol === 'socks4:' ? 4 : 5,
@@ -192,10 +196,11 @@ let appliedKey: string | null = null;
  * 将给定配置应用到所有网络栈：
  * - Electron session（Chromium / net 请求）
  * - Node 侧全局 fetch（AI SDK / openai SDK）
- * - Node 标准代理环境变量（axios / node-fetch）
+ * - Node 标准代理环境变量（axios 和子进程）
  */
 const applyProxy = async (config: Electron.ProxyConfig): Promise<void> => {
-    logger.info('apply proxy', { mode: config.mode, proxyRules: config.proxyRules, proxyBypassRules: config.proxyBypassRules });
+    // 多个网络栈可能只有部分更新成功，失败后即使切回原配置也要重新应用。
+    appliedKey = null;
     applyProxyEnv(config);
     nodeController.configure(
         config.mode === 'direct' ? undefined : config.proxyRules,
@@ -207,6 +212,7 @@ const applyProxy = async (config: Electron.ProxyConfig): Promise<void> => {
         session.defaultSession.setProxy(config),
     ]);
     appliedKey = proxyConfigKey(config);
+    logger.info('apply proxy', { mode: config.mode, hasBypass: Boolean(config.proxyBypassRules) });
 };
 
 /** 从设置读取最新配置，system 模式下解析具体系统代理。 */
@@ -220,12 +226,13 @@ const snapshotProxyConfig = async (): Promise<Electron.ProxyConfig> => {
         if (systemProxy) {
             return {
                 mode: 'fixed_servers',
-                proxyRules: systemProxy.proxyUrl.toLowerCase(),
+                proxyRules: systemProxy.proxyUrl,
                 proxyBypassRules: systemProxy.noProxy.length > 0 ? systemProxy.noProxy.join(',') : undefined,
             };
         }
     } catch (error) {
-        logger.warn('读取系统代理失败，回退为裸 system 模式', { error });
+        if (appliedKey !== null) throw error;
+        logger.warn('启动时无法读取系统代理，浏览器交由系统处理，等待下一次刷新', { error });
     }
     return config;
 };
@@ -246,12 +253,13 @@ const applyProxyFromSettings = async (): Promise<void> => {
  * 且后续任务基于最新快照（配置未变化时 applyProxyFromSettings 会直接跳过）。
  */
 let proxyApplyQueue: Promise<void> = Promise.resolve();
-const enqueueProxyApply = (): void => {
-    proxyApplyQueue = proxyApplyQueue
-        .then(() => applyProxyFromSettings())
-        .catch((error) => {
-            logger.error('代理应用失败', { error });
-        });
+/** 串行刷新各网络栈。主动发起任务的调用方能收到失败，后续刷新仍可继续。 */
+export const refreshProxy = (): Promise<void> => {
+    const request = proxyApplyQueue.then(applyProxyFromSettings);
+    proxyApplyQueue = request.catch((error) => {
+        logger.error('代理应用失败', { error });
+    });
+    return request;
 };
 
 const stopSystemProxyMonitor = (): void => {
@@ -261,42 +269,41 @@ const stopSystemProxyMonitor = (): void => {
     }
 };
 
+/** 只按用户选择的模式轮询，避免把系统解析出的固定地址误认为手动配置。 */
 const startSystemProxyMonitor = (): void => {
     if (systemProxyInterval) {
         return;
     }
     systemProxyInterval = setInterval(() => {
-        enqueueProxyApply();
+        void refreshProxy();
     }, 60_000);
 };
 
-/**
- * 在应用 ready 之后初始化代理：应用设置中配置的代理，
- * 并依据模式开启系统代理轮询。
- */
-export const initProxy = async (): Promise<void> => {
-    const config = await snapshotProxyConfig();
-    stopSystemProxyMonitor();
-    if (config.mode === 'system') {
-        startSystemProxyMonitor();
-    }
-    await applyProxy(config);
-};
-
-/** 订阅代理设置变更：重新应用代理，并按最新模式启停系统代理轮询。 */
-export const onProxySettingChange = (): void => {
-    const mode = storeGet('proxy.mode') as ProxyMode;
-    if (mode === 'system') {
+/** 代理模式决定是否跟踪系统变化，与当前是否实际存在代理无关。 */
+const syncSystemMonitor = (): void => {
+    if (readProxySettings().mode === 'system') {
         startSystemProxyMonitor();
     } else {
         stopSystemProxyMonitor();
     }
-    enqueueProxyApply();
+};
+
+/** 在业务服务启动前应用首次快照并按设置启动轮询。 */
+export const initProxy = async (): Promise<void> => {
+    syncSystemMonitor();
+    await refreshProxy();
+};
+
+/** 手动切换代理时立即启停监听，并与轮询及任务刷新共用队列。 */
+export const onProxySettingChange = (): void => {
+    syncSystemMonitor();
+    void refreshProxy();
 };
 
 /** 关闭代理监控并恢复 Node 侧直连（应用退出时调用）。 */
 export const disposeProxy = (): void => {
     stopSystemProxyMonitor();
+    appliedKey = null;
     nodeController.dispose();
     clearProxyEnv();
 };

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as system from '../readSystemProxy';
+import { disposeProxy, initProxy, onProxySettingChange, refreshProxy } from '../ProxyService';
 import { parseMacScutil, parseWindowsReg } from '@/backend/infrastructure/system/proxy/readSystemProxy';
 
 describe('macOS scutil 输出解析', () => {
@@ -125,5 +127,71 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     ProxyServer    REG_SZ    http://127.0.0.1:7890
 `;
         expect(parseWindowsReg(output)).toBeNull();
+    });
+});
+
+
+const boundary = vi.hoisted(() => ({
+    mode: 'system',
+    browser: undefined as Electron.ProxyConfig | undefined,
+}));
+
+vi.mock('electron', () => ({
+    app: { setProxy: async () => undefined },
+    session: { defaultSession: { setProxy: async (config: Electron.ProxyConfig) => { boundary.browser = config; } } },
+}));
+
+vi.mock('@/backend/infrastructure/settings/store', () => ({
+    storeGet: (key: string) => ({
+        'proxy.mode': boundary.mode,
+        'proxy.url': 'http://127.0.0.1:8900',
+        'proxy.bypass_rules': 'localhost; *.local',
+    })[key],
+}));
+
+describe('跟随系统代理', () => {
+    const initialEnv = { ...process.env };
+
+    afterEach(() => {
+        disposeProxy();
+        Object.assign(process.env, initialEnv);
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+        boundary.mode = 'system';
+    });
+
+    it('启动时已有代理，系统关闭再开启代理后，网页和新进程都能跟上', async () => {
+        vi.useFakeTimers();
+        const read = vi.spyOn(system, 'readSystemProxy').mockResolvedValue({
+            proxyUrl: 'http://127.0.0.1:6152', noProxy: ['localhost'],
+        });
+        await initProxy();
+        expect(process.env.HTTPS_PROXY).toBe('http://127.0.0.1:6152');
+        read.mockResolvedValue(null);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(boundary.browser).toEqual({ mode: 'system' });
+        expect(process.env.HTTPS_PROXY).toBeUndefined();
+        expect(process.env.no_proxy).toBeUndefined();
+        read.mockResolvedValue({ proxyUrl: 'http://127.0.0.1:8080', noProxy: [] });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(boundary.browser?.proxyRules).toBe('http://127.0.0.1:8080');
+        expect(process.env.http_proxy).toBe('http://127.0.0.1:8080');
+    });
+
+    it('切换到自定义代理后统一直连规则，关闭代理后不残留旧地址', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(system, 'readSystemProxy').mockResolvedValue(null);
+        await initProxy();
+        boundary.mode = 'custom';
+        onProxySettingChange();
+        await refreshProxy();
+        expect(process.env.ALL_PROXY).toBe('http://127.0.0.1:8900');
+        expect(process.env.NO_PROXY).toBe('localhost,*.local');
+        boundary.mode = 'none';
+        onProxySettingChange();
+        await refreshProxy();
+        expect(boundary.browser).toEqual({ mode: 'direct' });
+        expect(process.env.all_proxy).toBeUndefined();
+        expect(process.env.NO_PROXY).toBeUndefined();
     });
 });
