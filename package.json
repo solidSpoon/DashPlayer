@@ -9,6 +9,7 @@
     "generate:dictionary": "node scripts/generate-dictionary.mjs",
     "download": "zx ./scripts/download.mjs",
     "build:mobile": "vite build --config vite.mobile.config.ts",
+    "preview:ui": "node scripts/preview/index.mjs",
     "dev:mobile": "vite build --config vite.mobile.config.ts --watch",
     "start": "yarn run build:mobile && yarn run download && electron-forge start",
     "package": "yarn run build:mobile && yarn run download && electron-forge package",
