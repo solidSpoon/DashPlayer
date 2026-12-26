@@ -31,7 +31,6 @@ import {
 import { CancelByUserError } from '@/backend/utils/errors/errors';
 import { detectMp3BitrateMode } from '@/backend/utils/mp3-bitrate-mode';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
-import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type RendererEvents from '@/backend/services/gateways/renderer/RendererEvents';
 import type FfmpegService from '@/backend/services/FfmpegService';
 import TYPES from '@/backend/ioc/types';
@@ -285,14 +284,6 @@ export default interface PlaybackRepairService {
     clearRepairCache(): Promise<RepairCacheClearResult>;
 
     /**
-     * 批量检查哪些源媒体当前已存在未过期的受管修复缓存。
-     *
-     * @param filePaths 源媒体绝对路径列表。
-     * @returns 命中有效受管缓存的源媒体绝对路径子集。
-     */
-    checkCachedFiles(filePaths: string[]): Promise<string[]>;
-
-    /**
      * 清空队列中已结束的任务记录（保留待检查/待修复/修复中任务，不删除受管修复版文件）。
      */
     clearCompletedTasks(): Promise<void>;
@@ -321,7 +312,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
      *
      * @param rendererEvents 渲染进程事件推送端口。
      * @param ffmpegService FFmpeg 基础能力服务。
-     * @param storageDirectoryProvider 外部路径权限恢复服务。
      * @param fileSystemGateway 文件系统访问入口。
      * @param repairCacheService 受管修复缓存服务。
      * @param playbackCapabilityService 播放能力学习缓存。
@@ -331,7 +321,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
     constructor(
         @inject(TYPES.RendererEvents) private readonly rendererEvents: RendererEvents,
         @inject(TYPES.FfmpegService) private readonly ffmpegService: FfmpegService,
-        @inject(TYPES.StorageDirectoryProvider) private readonly storageDirectoryProvider: StorageDirectoryProvider,
         @inject(TYPES.FileSystemGateway) private readonly fileSystemGateway: FileSystemGateway,
         @inject(TYPES.RepairCacheService) private readonly repairCacheService: RepairCacheService,
         @inject(TYPES.PlaybackCapabilityService) private readonly playbackCapabilityService: PlaybackCapabilityService,
@@ -341,7 +330,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
 
     /** @inheritdoc */
     public async diagnose(filePath: string): Promise<PlaybackRepairDiagnosis> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         await this.assertRepairableSource(filePath);
 
         const [snapshot, cachedOutputPath] = await Promise.all([
@@ -595,7 +583,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
     public async listFolderVideos(folders: string[]): Promise<FolderVideos[]> {
         const result: FolderVideos[] = [];
         for (const folder of folders) {
-            await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(folder);
             const fileNames = await this.fileSystemGateway.listFileNames(folder);
             const videos = fileNames
                 .filter((fileName) => MediaUtil.isMedia(fileName))
@@ -670,18 +657,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
     }
 
     /** @inheritdoc */
-    public async checkCachedFiles(filePaths: string[]): Promise<string[]> {
-        const unique = [...new Set(filePaths)];
-        const cached: string[] = [];
-        for (const filePath of unique) {
-            if (await this.repairCacheService.findFreshOutput(filePath)) {
-                cached.push(filePath);
-            }
-        }
-        return cached;
-    }
-
-    /** @inheritdoc */
     public async clearCompletedTasks(): Promise<void> {
         const tasks = await this.repairTaskRepository.list();
         for (const task of tasks) {
@@ -741,7 +716,6 @@ export class PlaybackRepairServiceImpl implements PlaybackRepairService {
     ): Promise<PlaybackRepairStartResult> {
         const { filePath, forceRecipe, audioStreamIndex } = request;
         try {
-            await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
             await this.assertRepairableSource(filePath);
 
             const snapshot = await this.collectSnapshot(filePath);

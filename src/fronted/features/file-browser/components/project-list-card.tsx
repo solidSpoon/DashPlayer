@@ -1,3 +1,4 @@
+import { useHistoryPreview } from '../useWatchHistory';
 import { FileMenuItems, historyActions } from './FileMenu';
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
@@ -25,10 +26,13 @@ import i18n from '@/fronted/i18n';
 const logger = getRendererLogger('ProjectListCard');
 
 /** 最近观看的封面支持续播、悬停预览和右键管理。 */
-const ProjectListCard = ({ video, onSelected }: {
+const ProjectListCard = ({ video: item, onSelected }: {
     video: WatchHistoryVO;
     onSelected: () => void;
 }) => {
+    const containerRef = React.useRef<HTMLDivElement | null>(null);
+    const inView = useInView(containerRef, undefined, false);
+    const video = useHistoryPreview(item, inView);
     const title = video.isFolder ? video.fileName : PathUtil.parse(video.fileName).name;
     const isAudio = MediaUtil.isAudio(video.fileName);
     const position = !video.isFolder && video.current_position > 0
@@ -37,8 +41,6 @@ const ProjectListCard = ({ video, onSelected }: {
         })
         : '';
     const showDuration = !video.isFolder && video.duration > 0;
-    const containerRef = React.useRef<HTMLDivElement | null>(null);
-    const inView = useInView(containerRef);
 
     // 音频使用专属封面，无需生成视频缩略图。
     const { data: url } = useSWR(

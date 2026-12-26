@@ -1,3 +1,4 @@
+import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import fsp from 'fs/promises';
@@ -99,7 +100,9 @@ export class PiDownloadServiceImpl implements PiDownloadService {
     private readonly logger = getMainLogger('PiDownloadService');
     private readonly sessions = new Map<string, ActiveDownloadSession>();
 
+    /** 注入运行时、下载目录、文件网关和界面通知服务。 */
     constructor(
+        @inject(TYPES.FileSystemGateway) private readonly fileSystemGateway: FileSystemGateway,
         @inject(TYPES.PiRuntimeService) private readonly piRuntimeService: PiRuntimeService,
         @inject(TYPES.StorageDirectoryProvider) private readonly storageDirectoryProvider: StorageDirectoryProvider,
         @inject(TYPES.RendererGateway) private readonly rendererGateway: RendererGateway,
@@ -126,8 +129,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         let videosDir: string;
         if (rawOutputDir && rawOutputDir.trim().length > 0) {
             videosDir = path.resolve(rawOutputDir.trim());
-            await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(videosDir);
-            await fsp.mkdir(videosDir, { recursive: true });
+            await this.fileSystemGateway.ensureDirectory(videosDir);
         } else {
             videosDir = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.VIDEOS);
         }

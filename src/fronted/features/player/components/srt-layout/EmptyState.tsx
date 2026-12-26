@@ -4,7 +4,8 @@ import {useNavigate} from 'react-router-dom';
 import {Play, Film} from 'lucide-react';
 import {Button} from '@/fronted/components/ui/button';
 import {cn} from '@/fronted/lib/utils';
-import {apiPath, SWR_KEY} from '@/fronted/lib/swr-util';
+import { useHistoryPreview, useWatchHistory } from '@/fronted/features/file-browser/useWatchHistory';
+import {SWR_KEY} from '@/fronted/lib/swr-util';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import PathUtil from '@/common/utils/PathUtil';
 import UrlUtil from '@/common/utils/UrlUtil';
@@ -20,19 +21,17 @@ type PlaybackEmptyStateProps = {
     className?: string;
 };
 
+/** 展示最近观看项，未知时长时允许从原进度继续。 */
 const PlaybackEmptyState: React.FC<PlaybackEmptyStateProps> = ({className}) => {
     const { t } = useI18nTranslation('player');
     const navigate = useNavigate();
-    const {data: history} = useSWR<WatchHistoryVO[]>(
-        apiPath('watch-history/list'),
-        playerApi.listWatchHistory
-    );
-    const featured = history?.[0];
+    const { data: history } = useWatchHistory();
+    const featured = useHistoryPreview(history?.[0], true);
     const isAudio = featured ? MediaUtil.isAudio(featured.fileName) : false;
 
-    // Check if video has progress or is near end
+    // 仅在已知有效时长时判断是否接近片尾。
     const hasProgress = featured && featured.current_position !== undefined && featured.current_position > 0;
-    const isNearEnd = featured && featured.duration !== undefined && featured.current_position !== undefined ?
+    const isNearEnd = featured && featured.duration > 0 && featured.current_position !== undefined ?
         (featured.duration - featured.current_position) <= 5 : false;
 
     const {data: thumbnail} = useSWR<string | null>(
@@ -140,7 +139,7 @@ const PlaybackEmptyState: React.FC<PlaybackEmptyStateProps> = ({className}) => {
                         {featured.fileName}
                     </h1>
 
-                    {hasProgress && featured.duration && featured.duration > 0 && (
+                    {hasProgress && featured.duration > 0 && (
                         <div className="space-y-1.5 max-w-md">
                             <div className="flex items-center justify-between text-xs font-mono font-medium text-white/80">
                                 <span>{t('emptyState.continueWatching')}</span>

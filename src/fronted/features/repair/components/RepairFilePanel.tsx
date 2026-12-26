@@ -1,5 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import useSWR from 'swr';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Folder, FolderPlus } from 'lucide-react';
 import ProjectListComp from '@/fronted/features/file-browser/components/project-list-comp';
@@ -9,7 +8,6 @@ import VideoItem2 from '@/fronted/features/file-browser/components/VideoItem2';
 import { Button } from '@/fronted/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import PathUtil from '@/common/utils/PathUtil';
-import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import i18n from '@/fronted/i18n';
 import RepairFileSelector from './RepairFileSelector';
 import RepairFolderSelector from './RepairFolderSelector';
@@ -21,8 +19,6 @@ import { repairApi } from '../repairApi';
 export interface RepairFilePanelProps {
     /** 当前已在右侧队列中的所有媒体绝对路径集合。 */
     queuedFiles: ReadonlySet<string>;
-    /** 缓存变更版本号（任务完成或清理缓存后递增，触发左栏实时重刷「已优化」状态）。 */
-    cacheRevision: number;
     /** 通过本地文件弹窗导入一组单文件。 */
     onImportFiles: (filePaths: string[]) => Promise<void>;
     /** 通过本地目录弹窗或最近列表整文件夹一键入队。 */
@@ -66,34 +62,11 @@ function RecentItemBadge({
  */
 const RepairFilePanel = ({
     queuedFiles,
-    cacheRevision,
     onImportFiles,
     onEnqueueFolders,
     onSelectRecentFile,
 }: RepairFilePanelProps) => {
     const { t } = useTranslation('pages');
-    const [visibleItems, setVisibleItems] = useState<WatchHistoryVO[]>([]);
-
-    const handleItemsChange = useCallback((items: WatchHistoryVO[]) => {
-        setVisibleItems(items);
-    }, []);
-
-    const visibleMediaPaths = useMemo(
-        () => visibleItems
-            .filter((item) => !item.isFolder)
-            .map((item) => PathUtil.join(item.basePath, item.fileName)),
-        [visibleItems],
-    );
-    const visibleKey = useMemo(() => visibleMediaPaths.join('|'), [visibleMediaPaths]);
-
-    const { data: cachedPaths = [] } = useSWR(
-        visibleMediaPaths.length > 0 ? ['repair/check-cached-files', visibleKey, cacheRevision] : null,
-        () => repairApi.checkCachedFiles(visibleMediaPaths),
-        { revalidateOnFocus: false, dedupingInterval: 1000 },
-    );
-
-    const cachedSet = useMemo(() => new Set(cachedPaths), [cachedPaths]);
-
     return (
         <div className="flex-1 flex flex-col h-full min-h-0 gap-3 overflow-hidden">
             {/* 顶部本地导入按钮：用于导入尚未打开过的新媒体文件/文件夹 */}
@@ -113,7 +86,6 @@ const RepairFilePanel = ({
             {/* 最近浏览列表 */}
             <div className="flex-1 min-h-0 overflow-hidden">
                 <ProjectListComp
-                    onItemsChange={handleItemsChange}
                     backEle={(root, currentPath, hc) => (
                         <div className="flex items-center gap-1">
                             <BackNavItem root={root} currentPath={currentPath} onClick={hc} />
@@ -133,7 +105,6 @@ const RepairFilePanel = ({
                     )}
                     videoEle={(pv) => {
                         const filePath = PathUtil.join(pv.basePath, pv.fileName);
-                        const isCached = cachedSet.has(filePath);
                         const isQueued = queuedFiles.has(filePath);
                         const ctxMenus = [
                             {
@@ -148,7 +119,7 @@ const RepairFilePanel = ({
                             <VideoItem2
                                 pv={pv}
                                 ctxMenus={ctxMenus}
-                                badge={<RecentItemBadge isCached={isCached} isQueued={isQueued} />}
+                                badge={isCached => <RecentItemBadge isCached={isCached} isQueued={isQueued} />}
                                 variant={isQueued ? 'lowlight' : 'normal'}
                                 onClick={() => {
                                     void onSelectRecentFile(filePath);
@@ -158,7 +129,6 @@ const RepairFilePanel = ({
                     }}
                     projEle={(p, hc) => {
                         const filePath = PathUtil.join(p.basePath, p.fileName);
-                        const isCached = !p.isFolder && cachedSet.has(filePath);
                         const isQueued = !p.isFolder && queuedFiles.has(filePath);
                         const ctxMenus = p.isFolder
                             ? [
@@ -214,7 +184,7 @@ const RepairFilePanel = ({
                             <ProjItem2
                                 v={p}
                                 ctxMenus={ctxMenus}
-                                badge={!p.isFolder ? <RecentItemBadge isCached={isCached} isQueued={isQueued} /> : undefined}
+                                badge={isCached => !p.isFolder ? <RecentItemBadge isCached={isCached} isQueued={isQueued} /> : undefined}
                                 extraAction={extraAction}
                                 variant={isQueued ? 'lowlight' : 'normal'}
                                 onClick={() => {

@@ -22,6 +22,7 @@ export type WatchHistoryRecord = {
     file_name: string;
     /** 记录所属类型。 */
     project_type: WatchHistoryProjectType;
+    missing: boolean;
     /** 当前播放位置，单位为秒。 */
     current_position: number;
     /** 已关联的字幕文件路径；未关联时为 null。 */
@@ -47,17 +48,25 @@ export type WatchHistoryUpdatePatch = Partial<
     Pick<WatchHistoryRecord, 'current_position' | 'srt_file' | 'updated_at'>
 >;
 
-/**
- * 按目录和文件名去重后的观看历史路径。
- */
-export type WatchHistoryDistinctBasePathFileName = {
-    /** 视频所在目录。 */
-    base_path: string;
-    /** 视频文件名。 */
-    file_name: string;
+/** 列表一次查询带出偏好和上次成功探测的时长。 */
+export type HistoryListRow = WatchHistoryRecord & {
+    seconds: number | null;
+    podcastModeUserSet: boolean | null;
+    podcastModeManual: boolean | null;
 };
 
+/** 观看历史和文件可用性索引。 */
 export default interface WatchHistoryRepository {
+    /** 空目录表示首页，每个目录只返回最近可用的一项。 */
+    listRows(folder: string): HistoryListRow[];
+    /** 列出所有独立文件和已登记目录，供同步时检查可用性。 */
+    sources(): { files: WatchHistoryRecord[]; folders: string[] };
+    /** 隐藏指定目录下的目录记录，保留独立添加的文件和原观看进度。 */
+    hideFolder(folder: string): void;
+    /** 批量写入新记录并更新缺失状态，保留已有进度和排序。 */
+    reconcile(added: WatchHistoryInsert[], missing: string[], restored: string[]): void;
+    /** 批量更新用户明确打开的记录。 */
+    touch(ids: string[], time: string): void;
     findById(id: string): Promise<WatchHistoryRecord | null>;
     findByBasePathFileName(basePath: string, fileName: string): Promise<WatchHistoryRecord[]>;
     findByBasePathFileNameType(
@@ -65,27 +74,12 @@ export default interface WatchHistoryRepository {
         fileName: string,
         type: WatchHistoryProjectType,
     ): Promise<WatchHistoryRecord[]>;
-    findOneByBasePathFileNameType(
-        basePath: string,
-        fileName: string,
-        type: WatchHistoryProjectType,
-    ): Promise<WatchHistoryRecord | null>;
     listByBasePathAndProjectTypeOrderedByFileName(
         basePath: string,
         type: WatchHistoryProjectType,
     ): Promise<WatchHistoryRecord[]>;
-    listByBasePathAndProjectTypeOrderedByUpdatedAtDesc(
-        basePath: string,
-        type: WatchHistoryProjectType,
-    ): Promise<WatchHistoryRecord[]>;
-    listByProjectType(type: WatchHistoryProjectType): Promise<WatchHistoryRecord[]>;
-    listDistinctFoldersByProjectType(type: WatchHistoryProjectType): Promise<string[]>;
     existsByBasePathAndProjectType(basePath: string, type: WatchHistoryProjectType): Promise<boolean>;
-    insert(values: WatchHistoryInsert): Promise<WatchHistoryRecord>;
-    updateById(id: string, patch: WatchHistoryUpdatePatch): Promise<void>;
     updateByBasePathFileName(basePath: string, fileName: string, patch: WatchHistoryUpdatePatch): Promise<void>;
     deleteById(id: string): Promise<void>;
-    deleteByBasePathFileName(basePath: string, fileName: string): Promise<void>;
-    listDistinctBasePathFileName(): Promise<WatchHistoryDistinctBasePathFileName[]>;
     findBySrtFile(srtFile: string): Promise<WatchHistoryRecord[]>;
 }

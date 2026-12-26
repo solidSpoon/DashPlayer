@@ -50,7 +50,6 @@ const TRIM_VIDEO_PRESETS: Record<
     },
 };
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
-import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 
 export default interface FfmpegService {
     splitVideo({
@@ -245,9 +244,6 @@ export class FfmpegServiceImpl implements FfmpegService {
     @inject(TYPES.FfmpegGateway)
     private ffmpegGateway!: FfmpegGateway;
 
-    @inject(TYPES.StorageDirectoryProvider)
-    private storageDirectoryProvider!: StorageDirectoryProvider;
-
     @inject(TYPES.FileSystemGateway)
     private fileSystemGateway!: FileSystemGateway;
 
@@ -268,8 +264,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         endSecond: number,
         outputFile: string,
     }): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputFile);
         await this.ffmpegGateway.splitVideo({
             inputFile,
             startSecond,
@@ -291,8 +285,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         times: number[],
         outputFolder: string,
     }): Promise<VideoSegment[]> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputFolder);
         // 每次使用独立前缀，避免失败任务留下的旧分段混入本次结果。
         const outputPattern = path.join(outputFolder, `split-${randomUUID()}_%03d${path.extname(inputFile)}`);
 
@@ -310,7 +302,6 @@ export class FfmpegServiceImpl implements FfmpegService {
      */
     @WithSemaphore('ffprobe')
     public async duration(filePath: string): Promise<number> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         return await this.ffmpegGateway.duration(filePath);
     }
 
@@ -319,7 +310,6 @@ export class FfmpegServiceImpl implements FfmpegService {
      */
     @WithSemaphore('ffprobe')
     public async getVideoInfo(filePath: string): Promise<VideoInfo> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         return await this.ffmpegGateway.getVideoInfo(filePath);
     }
 
@@ -344,8 +334,6 @@ export class FfmpegServiceImpl implements FfmpegService {
             format?: 'jpg' | 'png';
         },
     }): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputFolder);
         await this.fileSystemGateway.ensureDirectory(outputFolder);
 
         // 时长由方法自行探测，截图点钳制到视频结尾前，避免超出时长后 ffmpeg 静默产出空图。
@@ -410,8 +398,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         onProgress?: (progress: number) => void,
         registerCancel?: (cancel: () => void) => void,
     }): Promise<string> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputFile);
 
         await this.runCancelableTask(job, registerCancel, async (onCancelable) => {
             await this.ffmpegGateway.repair(
@@ -453,8 +439,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         registerCancel?: (cancel: () => void) => void,
     }): Promise<boolean> {
         const finalOutputFile = outputFile ?? inputFile.replace(path.extname(inputFile), '.srt');
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(finalOutputFile);
 
         let extracted = false;
         await this.runCancelableTask(job, registerCancel, async (onCancelable) => {
@@ -495,8 +479,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         registerCancel?: (cancel: () => void) => void,
         profile: TrimVideoProfile = 'standard',
     ): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
         const taskJob = job ?? `trim:${outputPath}`;
         const preset = TRIM_VIDEO_PRESETS[profile];
         await this.runCancelableTask(taskJob, registerCancel, async (onCancelable) => {
@@ -515,8 +497,6 @@ export class FfmpegServiceImpl implements FfmpegService {
      */
     @WithSemaphore('ffmpeg')
     public async convertToWav(inputPath: string, outputPath: string): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
         await this.ffmpegGateway.convertToWav({
             inputFile: inputPath,
             outputFile: outputPath,
@@ -537,8 +517,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         job?: string,
         registerCancel?: (cancel: () => void) => void,
     ): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(inputPath);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(outputPath);
         const taskJob = job ?? `trim-audio:${outputPath}`;
         await this.runCancelableTask(taskJob, registerCancel, async (onCancelable) => {
             await this.ffmpegGateway.trimAudio({
@@ -557,8 +535,6 @@ export class FfmpegServiceImpl implements FfmpegService {
      */
     @WithSemaphore('ffmpeg')
     public async processRecording(args: { inputFile: string; outputFile: string; job?: string }): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(args.inputFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(args.outputFile);
         await this.ffmpegGateway.processRecording({
             inputFile: args.inputFile,
             outputFile: args.outputFile,
@@ -576,8 +552,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         job?: string;
         onProgress?: (progress: number) => void;
     }): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(args.videoFile);
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(args.outputFile);
         await this.ffmpegGateway.mixDubbedAudio({
             videoFile: args.videoFile,
             outputFile: args.outputFile,
@@ -599,7 +573,6 @@ export class FfmpegServiceImpl implements FfmpegService {
         job: string;
         registerCancel?: (cancel: () => void) => void;
     }): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(args.inputFile);
         await this.fileSystemGateway.ensureDirectory(path.dirname(args.outputFile));
         await this.runCancelableTask(args.job, args.registerCancel, async (onCancelable) => {
             await this.ffmpegGateway.extractAudioPcm({

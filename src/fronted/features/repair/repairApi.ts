@@ -117,13 +117,6 @@ export const repairApi = {
     clearCache: () => backendClient.call('repair/clear-cache'),
 
     /**
-     * 批量查询哪些源媒体已有有效受管修复缓存。
-     *
-     * @param filePaths 源媒体绝对路径列表。
-     */
-    checkCachedFiles: (filePaths: string[]) => backendClient.call('repair/check-cached-files', filePaths),
-
-    /**
      * 清空已结束的任务记录（不删除磁盘上的修复版）。
      */
     clearCompleted: () => backendClient.call('repair/clear-completed'),

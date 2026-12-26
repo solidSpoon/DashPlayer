@@ -23,11 +23,13 @@ import type FileSystemGateway from '@/backend/services/gateways/storage/FileSyst
 import type SubtitleService from '@/backend/services/SubtitleService';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 
+/** 观看记录、索引刷新和播放详情查询。 */
 interface WatchHistoryService {
     list(basePath: string): Promise<WatchHistoryVO[]>;
-    listBasic(basePath: string): Promise<WatchHistoryVO[]>;
+    refresh(basePath: string): Promise<void>;
+    preview(id: string): Promise<Pick<WatchHistoryVO, 'duration' | 'playbackPath'> | null>;
 
-    detail(folder: string): Promise<WatchHistoryVO | null>;
+    folder(id: string): Promise<string>;
 
     /**
      * 获取播放页启动所需的轻量详情。
@@ -103,9 +105,6 @@ interface WatchHistoryService {
 export default WatchHistoryService;
 
 
-/** 将一条观看历史记录转换为展示数据。 */
-type WatchHistoryItemBuilder = (history: WatchHistoryRecord) => Promise<WatchHistoryVO | null>;
-
 /**
  * 编排观看历史相关的用户动作。
  *
@@ -121,7 +120,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     /**
      * 创建观看历史用例服务。
      *
-     * @param storageDirectoryProvider 存储目录与访问权限提供器。
+     * @param storageDirectoryProvider 应用存储目录提供器。
      * @param mediaService 媒体信息服务。
      * @param rendererGateway renderer 事件发送器。
      * @param watchHistoryRepository 观看历史仓储。
@@ -133,7 +132,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         @inject(TYPES.StorageDirectoryProvider)
         private readonly storageDirectoryProvider: StorageDirectoryProvider,
         @inject(TYPES.MediaService)
-        mediaService: MediaService,
+        private readonly mediaService: MediaService,
         @inject(TYPES.RendererGateway)
         private readonly rendererGateway: RendererGateway,
         @inject(TYPES.WatchHistoryRepository)
@@ -149,102 +148,14 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     ) {
         this.watchHistoryLibrary = new WatchHistoryLibrary(
             watchHistoryRepository,
-            watchHistoryExtRepository,
             storageDirectoryProvider,
             fileSystemGateway,
         );
         this.watchHistoryViewBuilder = new WatchHistoryViewBuilder(
             mediaService,
             watchHistoryExtRepository,
-            storageDirectoryProvider,
             fileSystemGateway,
         );
-    }
-
-    /**
-     * 读取观看历史列表。
-     *
-     * 目录路径和根列表共用查询、构建、合并、排序流程；完整列表与 basic
-     * 列表只在单条记录的构建方式上不同。
-     *
-     * @param basePath 目录路径或目录记录 ID；空字符串表示读取根列表。
-     * @param buildItem 单条记录的展示数据构建方式。
-     * @param refreshFolder 是否在读取前扫描并刷新指定目录。
-     * @returns 按当前目录或更新时间排序的观看历史列表。
-     */
-    private async listItems(
-        basePath: string,
-        buildItem: WatchHistoryItemBuilder,
-        refreshFolder: boolean,
-    ): Promise<WatchHistoryVO[]> {
-        if (StrUtil.isNotBlank(basePath)) {
-            const folderPath = await this.resolveFolderPath(basePath);
-            if (!folderPath) {
-                return [];
-            }
-            if (refreshFolder) {
-                await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(folderPath);
-                if (!await this.fileSystemGateway.directoryExists(folderPath)) {
-                    return [];
-                }
-                await this.watchHistoryLibrary.scanFolder(folderPath);
-            }
-
-            const records = await this.watchHistoryRepository.listByBasePathAndProjectTypeOrderedByFileName(
-                folderPath,
-                WatchHistoryProjectType.DIRECTORY,
-            );
-            if (CollUtil.isEmpty(records)) {
-                return [];
-            }
-
-            const items = await this.buildItems(records, buildItem);
-            items.sort((a, b) => a.fileName.localeCompare(b.fileName));
-            return items;
-        }
-
-        const files = await this.watchHistoryRepository.listByProjectType(WatchHistoryProjectType.FILE);
-        const fileItems = await this.buildItems(files, buildItem);
-
-        const folders = await this.watchHistoryRepository.listDistinctFoldersByProjectType(
-            WatchHistoryProjectType.DIRECTORY,
-        );
-        const folderItems: WatchHistoryVO[] = [];
-        for (const folder of folders) {
-            const folderHistories = await this.watchHistoryRepository
-                .listByBasePathAndProjectTypeOrderedByUpdatedAtDesc(
-                    folder,
-                    WatchHistoryProjectType.DIRECTORY,
-                );
-            const item = await this.buildFolderItem(folderHistories, buildItem);
-            if (item) {
-                folderItems.push(item);
-            }
-        }
-
-        const merged = [...fileItems, ...folderItems];
-        merged.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-        return merged;
-    }
-
-    /**
-     * 从目录中最近更新的有效视频构建目录展示项。
-     *
-     * @param histories 按更新时间倒序排列的目录视频记录。
-     * @param buildItem 单条视频记录的构建方式。
-     * @returns 目录展示项；没有可展示的视频时返回 `null`。
-     */
-    private async buildFolderItem(
-        histories: WatchHistoryRecord[],
-        buildItem: WatchHistoryItemBuilder,
-    ): Promise<WatchHistoryVO | null> {
-        for (const history of histories) {
-            const item = await buildItem(history);
-            if (item) {
-                return { ...item, isFolder: true };
-            }
-        }
-        return null;
     }
 
     /**
@@ -276,27 +187,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
     }
 
     /**
-     * 按顺序构建文件记录，忽略已经不存在的文件。
-     *
-     * @param histories 待构建的数据库记录。
-     * @param buildItem 单条记录的构建方式。
-     * @returns 成功构建的展示项。
-     */
-    private async buildItems(
-        histories: WatchHistoryRecord[],
-        buildItem: WatchHistoryItemBuilder,
-    ): Promise<WatchHistoryVO[]> {
-        const items: WatchHistoryVO[] = [];
-        for (const history of histories) {
-            const item = await buildItem(history);
-            if (item) {
-                items.push(item);
-            }
-        }
-        return items;
-    }
-
-    /**
      * 为观看历史展示项附带有效受管修复路径 `playbackPath`；无有效修复版时原样返回。
      *
      * @param item 观看历史展示数据。
@@ -311,36 +201,65 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         };
     }
 
-    /**
-     * 读取包含时长和字幕匹配结果的完整观看历史列表，并附带有效的修复版路径。
-     *
-     * @param basePath 目录路径或目录记录 ID；空字符串表示根列表。
-     * @returns 完整观看历史展示数据。
-     */
+    /** 仅查询数据库。空路径读取首页，目录路径或记录标识必须已登记。 */
     public async list(basePath: string): Promise<WatchHistoryVO[]> {
-        await this.watchHistoryLibrary.sync();
-        return this.listItems(
-            basePath,
-            async (history) => {
-                const item = await this.watchHistoryViewBuilder.buildFull(history);
-                return item ? this.attachPlaybackPath(item) : null;
-            },
-            true,
-        );
+        const folder = StrUtil.isBlank(basePath) ? '' : await this.resolveFolderPath(basePath);
+        if (folder === null) {
+            return [];
+        }
+        const rows = this.watchHistoryRepository.listRows(folder);
+        if (folder) {
+            rows.sort((a, b) => a.file_name.localeCompare(b.file_name));
+        }
+        return rows.map(row => ({
+            id: row.id,
+            basePath: row.base_path,
+            fileName: row.file_name,
+            isFolder: !folder && row.project_type === WatchHistoryProjectType.DIRECTORY,
+            updatedAt: TimeUtil.isoToDate(row.updated_at),
+            duration: row.seconds ?? 0,
+            current_position: row.current_position,
+            srtFile: row.srt_file ?? '',
+            playing: false,
+            podcastModeUserSet: row.podcastModeUserSet,
+            podcastModeManual: row.podcastModeManual,
+        }));
     }
 
-    /**
-     * 读取用于页面首屏展示的轻量观看历史列表。
-     *
-     * @param basePath 目录路径或目录记录 ID；空字符串表示根列表。
-     * @returns 不读取时长和字幕匹配结果的观看历史展示数据。
-     */
-    public async listBasic(basePath: string): Promise<WatchHistoryVO[]> {
-        return this.listItems(
-            basePath,
-            (history) => this.watchHistoryViewBuilder.buildBasic(history),
-            false,
-        );
+    private syncing?: Promise<void>;
+
+    /** 展开目录只刷新目标，首页与启动任务重叠时共用同一次同步。 */
+    public async refresh(basePath: string): Promise<void> {
+        if (StrUtil.isNotBlank(basePath)) {
+            const folder = await this.resolveFolderPath(basePath);
+            if (folder) {
+                await this.watchHistoryLibrary.refreshFolder(folder);
+            }
+            return;
+        }
+        if (this.syncing) {
+            return this.syncing;
+        }
+        this.syncing = this.watchHistoryLibrary.sync();
+        try {
+            await this.syncing;
+        } finally {
+            this.syncing = undefined;
+        }
+    }
+
+    /** 按记录标识校验可见媒体的时长和修复路径，不匹配字幕或启动播放。 */
+    public async preview(id: string): Promise<Pick<WatchHistoryVO, 'duration' | 'playbackPath'> | null> {
+        const record = await this.watchHistoryRepository.findById(id);
+        if (!record) {
+            return null;
+        }
+        const file = path.join(record.base_path, record.file_name);
+        const [duration, playbackPath] = await Promise.all([
+            this.mediaService.duration(file),
+            this.repairCacheService.findFreshOutput(file),
+        ]);
+        return { duration, playbackPath: playbackPath ?? undefined };
     }
 
     /**
@@ -365,33 +284,16 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @param srtPath 字幕路径；传入 `same` 时使用同名 SRT。
      */
     public async attachSrt(videoPath: string, srtPath: string | 'same'): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(videoPath);
         if (srtPath === 'same') {
             srtPath = path.join(path.dirname(videoPath), path.basename(videoPath, path.extname(videoPath)) + '.srt');
         }
         return this.attachSrtInner(videoPath, srtPath);
     }
 
-    /**
-     * 读取单条观看历史详情，并在存在受管修复缓存时附带 `playbackPath`。
-     *
-     * @param id 观看历史记录 ID。
-     * @returns 详情展示数据；记录或源文件不存在时返回 `null`。
-     */
-    public async detail(id: string): Promise<WatchHistoryVO | null> {
+    /** 侧栏只需记录所属目录，独立文件和已移除的记录展示根列表。 */
+    public async folder(id: string): Promise<string> {
         const record = await this.watchHistoryRepository.findById(id);
-        if (!record) {
-            return null;
-        }
-
-        const item = await this.watchHistoryViewBuilder.buildFull(record);
-        if (!item) {
-            return null;
-        }
-        return {
-            ...(await this.attachPlaybackPath(item)),
-            isFolder: record.project_type === WatchHistoryProjectType.DIRECTORY,
-        };
+        return record?.project_type === WatchHistoryProjectType.DIRECTORY ? record.base_path : '';
     }
 
     /**
@@ -479,7 +381,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
 
         const sourcePath = path.join(record.base_path, record.file_name);
         const filePath = await this.repairCacheService.findFreshOutput(sourcePath) ?? sourcePath;
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
         if (!await this.fileSystemGateway.fileExists(filePath)) {
             throw new Error(`视频文件不存在：${filePath}`);
         }
@@ -506,8 +407,8 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         } else {
             toDeleteIds.push(record.id);
         }
-        await Promise.all(toDeleteIds.map(id => this.deleteById(id)));
         const libraryPath = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.VIDEOS);
+        await Promise.all(toDeleteIds.map(id => this.deleteById(id, libraryPath)));
         await this.fileSystemGateway.removeEmptySubdirectories(libraryPath);
     }
 
@@ -534,7 +435,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @param srtPath 字幕文件路径。
      */
     private async attachSrtInner(videoPath: string, srtPath: string): Promise<void> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(videoPath);
         if (!await this.fileSystemGateway.fileExists(videoPath)) {
             return;
         }
@@ -547,7 +447,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             srtPath = path.join(folder, srtPath);
         }
 
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(srtPath);
         if (!await this.fileSystemGateway.fileExists(srtPath)) {
             return;
         }
@@ -570,7 +469,6 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * @returns 按匹配度排序的字幕路径。
      */
     public async suggestSrt(file: string): Promise<string[]> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(file);
         const folder = path.dirname(file);
         const files = await this.fileSystemGateway.listFileNames(folder);
         const srtInFolder = files.filter(file => MediaUtil.isSubtitle(file))
@@ -585,8 +483,7 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
      * 迁移完成后由控制器解析触发；后台任务失败时记录错误，避免产生未处理拒绝。
      */
     public init(): void {
-        this.watchHistoryLibrary.cleanDeletedRecords()
-            .then(() => this.watchHistoryLibrary.sync())
+        this.refresh('')
             .catch((error: unknown) => {
                 this.logger.error('watch history startup sync failed', { error });
             });
@@ -594,20 +491,17 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
 
     /**
      * 删除单条观看记录，并按规则删除视频库中的无引用文件。
+     * @param libraryPath 允许删除源文件的应用视频库根目录。
      *
      * @param id 观看历史记录 ID。
      */
-    private async deleteById(id: string): Promise<void> {
-        const libraryPath = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.VIDEOS);
+    private async deleteById(id: string, libraryPath: string): Promise<void> {
         const record = await this.watchHistoryRepository.findById(id);
         if (!record) {
             return;
         }
-        // 如果是 libraryPath 或子文件夹下的文件
-        // 删除文件
         const filePath = path.join(record.base_path, record.file_name);
-        if (filePath.startsWith(libraryPath)) {
-            await this.fileSystemGateway.removeFileIfExists(filePath);
+        if (await this.fileSystemGateway.removeFileWithinDirectory(libraryPath, filePath)) {
             this.rendererGateway.fireAndForget('ui/show-toast', {
                 message: '该文件位于视频库中，已为您删除原文件',
                 variant: 'info',
@@ -616,10 +510,10 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
         await this.watchHistoryRepository.deleteById(id);
         await this.watchHistoryExtRepository.deleteByWatchHistoryId(id);
         // 删除字幕文件
-        if (record.srt_file && record.srt_file.startsWith(libraryPath)) {
+        if (record.srt_file) {
             const srtExists = await this.watchHistoryRepository.findBySrtFile(record.srt_file);
             if (CollUtil.isEmpty(srtExists)) {
-                await this.fileSystemGateway.removeFileIfExists(record.srt_file);
+                await this.fileSystemGateway.removeFileWithinDirectory(libraryPath, record.srt_file);
             }
         }
     }
@@ -637,10 +531,10 @@ export class WatchHistoryServiceImpl implements WatchHistoryService {
             return null;
         }
 
-        const folderVideos = await this.watchHistoryRepository.listByBasePathAndProjectTypeOrderedByFileName(
+        const folderVideos = (await this.watchHistoryRepository.listByBasePathAndProjectTypeOrderedByFileName(
             currentRecord.base_path,
             WatchHistoryProjectType.DIRECTORY,
-        );
+        )).filter(record => !record.missing);
 
         if (CollUtil.isEmpty(folderVideos)) {
             return null;

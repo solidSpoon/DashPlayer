@@ -64,7 +64,10 @@ class FixedStorageDirectoryProvider implements StorageDirectoryProvider {
         return this.rootPath;
     }
 
-    public async ensurePathAccessPermissionIfExists(): Promise<void> {}
+    /** 返回测试根目录，不创建磁盘文件。 */
+    public resolveDirectory(): string {
+        return this.rootPath;
+    }
 
     public async getRootStatus(): Promise<never> {
         throw new Error('测试替身不提供目录状态');

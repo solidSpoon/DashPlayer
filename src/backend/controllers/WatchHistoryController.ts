@@ -37,14 +37,6 @@ export default class WatchHistoryController implements Controller {
         return this.watchHistoryService.list(p);
     }
 
-    public async listBasic(p: string): Promise<WatchHistoryVO[]> {
-        return this.watchHistoryService.listBasic(p);
-    }
-
-    public async detail(id: string): Promise<WatchHistoryVO | null> {
-        return this.watchHistoryService.detail(id);
-    }
-
     /**
      * 获取不执行媒体探测和字幕扫描的播放启动详情。
      *
@@ -75,14 +67,16 @@ export default class WatchHistoryController implements Controller {
         return this.watchHistoryService.setPodcastModePreference(videoId, podcastMode);
     }
 
+    /** 注册观看列表、按需预览与播放操作。 */
     registerRoutes(): void {
         registerRoute('watch-history/list', (p) => this.list(p));
-        registerRoute('watch-history/list/basic', (p) => this.listBasic(p));
+        registerRoute('watch-history/refresh', (p) => this.watchHistoryService.refresh(p));
+        registerRoute('watch-history/preview', (id) => this.watchHistoryService.preview(id));
         registerRoute('watch-history/progress/update', (p) => this.updateProgress(p));
         registerRoute('watch-history/create', (p) => this.create(p));
         registerRoute('watch-history/create/from-library', (p) => this.create(p, true));
         registerRoute('watch-history/group-delete', (p) => this.groupDelete(p));
-        registerRoute('watch-history/detail', (p) => this.detail(p));
+        registerRoute('watch-history/folder', (id) => this.watchHistoryService.folder(id));
         registerRoute('watch-history/player-detail', (p) => this.playerDetail(p));
         registerRoute('watch-history/player-subtitle', (p) => this.playerSubtitle(p));
         registerRoute('watch-history/attach-srt', (p) => this.attachSrt(p));

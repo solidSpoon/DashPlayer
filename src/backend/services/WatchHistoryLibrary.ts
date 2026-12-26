@@ -1,8 +1,8 @@
 import path from 'path';
+import { getMainLogger } from '@/backend/infrastructure/logger';
 
 import type WatchHistoryRepository from '@/backend/services/repositories/WatchHistoryRepository';
-import { WatchHistoryProjectType } from '@/backend/services/repositories/WatchHistoryRepository';
-import type WatchHistoryExtRepository from '@/backend/services/repositories/WatchHistoryExtRepository';
+import { WatchHistoryProjectType, type WatchHistoryRecord, type WatchHistoryInsert } from '@/backend/services/repositories/WatchHistoryRepository';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { StorageDirectoryTarget } from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import { ObjUtil } from '@/backend/utils/ObjUtil';
@@ -10,23 +10,48 @@ import MediaUtil from '@/common/utils/MediaUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 
+/** 只隔离路径不可用和设备离线错误，资源耗尽、配置和数据库错误仍须上报。 */
+const unavailableCodes = new Set([
+    'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ELOOP', 'EIO', 'ENODEV', 'ENXIO', 'ESTALE',
+    'ETIMEDOUT', 'ENETDOWN', 'ENETUNREACH', 'EHOSTDOWN', 'EHOSTUNREACH', 'ENOTCONN',
+    'ECONNRESET', 'ECONNREFUSED', 'ENOLINK',
+]);
+
 /**
  * 负责扫描媒体文件并维护观看历史数据库记录。
  *
  * 该类只处理“磁盘文件与数据库记录如何同步”，不负责展示数据构建或 IPC 编排。
  */
 export default class WatchHistoryLibrary {
+    private readonly logger = getMainLogger('WatchHistoryLibrary');
+
+    /** 仅缓存成功枚举过的目录。访问失败后，即使修改时间不变也要重新扫描。 */
+    private readonly indexedFolders = new Map<string, number>();
+    private readonly scans = new Map<string, Promise<string[]>>();
+
+    /** 仅供历史刷新使用。单个来源暂不可读时记下原因，主动导入仍直接报告错误。 */
+    private async readSource<T>(source: string, read: () => Promise<T>): Promise<T | null> {
+        try {
+            return await read();
+        } catch (error) {
+            if (!error || typeof error !== 'object' || !('code' in error)
+                || typeof error.code !== 'string' || !unavailableCodes.has(error.code)) {
+                throw error;
+            }
+            this.logger.warn('观看历史来源暂时不可访问', { source, code: error.code, error });
+            return null;
+        }
+    }
+
     /**
      * 创建媒体库同步器。
      *
      * @param watchHistoryRepository 观看历史仓储。
-     * @param watchHistoryExtRepository 观看历史扩展信息仓储。
-     * @param storageDirectoryProvider 存储目录与访问权限提供器。
+     * @param storageDirectoryProvider 应用存储目录提供器。
      * @param fileSystemGateway 文件系统访问入口。
      */
     public constructor(
         private readonly watchHistoryRepository: WatchHistoryRepository,
-        private readonly watchHistoryExtRepository: WatchHistoryExtRepository,
         private readonly storageDirectoryProvider: StorageDirectoryProvider,
         private readonly fileSystemGateway: FileSystemGateway,
     ) {
@@ -39,143 +64,132 @@ export default class WatchHistoryLibrary {
      * @returns 新建或已存在的观看记录 ID。
      */
     public async create(filePaths: string[]): Promise<string[]> {
-        const existingPaths: string[] = [];
-        for (const filePath of filePaths) {
-            await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
-            if (!await this.fileSystemGateway.pathIsMissing(filePath)) {
-                existingPaths.push(filePath);
-            }
-        }
-
         const ids: string[] = [];
-        for (const filePath of existingPaths) {
-            if (await this.fileSystemGateway.directoryExists(filePath)) {
-                ids.push(...await this.scanFolder(filePath));
+        for (const filePath of filePaths) {
+            const status = await this.fileSystemGateway.stat(filePath);
+            if (status?.kind === 'directory') {
+                const names = await this.listFolder(filePath);
+                ids.push(...await this.indexFolder(filePath, names, status.mtimeMs));
                 continue;
             }
-            if (MediaUtil.isMedia(filePath) && await this.fileSystemGateway.fileExists(filePath)) {
-                ids.push(...await this.ensureRecord(filePath));
+            if (status?.kind !== 'file' || !MediaUtil.isMedia(filePath)) {
+                continue;
             }
+            const folder = path.dirname(filePath);
+            const name = path.basename(filePath);
+            const type = WatchHistoryProjectType.FILE;
+            const records = await this.watchHistoryRepository.findByBasePathFileNameType(folder, name, type);
+            ids.push(...this.indexFiles(folder, [name], type, records));
         }
 
-        for (const id of ids) {
-            await this.watchHistoryRepository.updateById(id, {
-                updated_at: TimeUtil.timeUtc(),
-            });
-        }
+        this.watchHistoryRepository.touch(ids, TimeUtil.timeUtc());
         return ids;
     }
 
-    /**
-     * 扫描文件夹并补建其中的视频观看记录。
-     *
-     * @param folder 待扫描的文件夹。
-     * @returns 新建或已存在的观看记录 ID。
-     */
-    public async scanFolder(folder: string): Promise<string[]> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(folder);
-        if (!await this.fileSystemGateway.directoryExists(folder)) {
-            return [];
+    /** 同一目录的并发请求共用一次实际枚举，失败后不保留旧请求。 */
+    private async listFolder(folder: string): Promise<string[]> {
+        const pending = this.scans.get(folder);
+        if (pending) {
+            return pending;
         }
-
-        const videoPaths = (await this.fileSystemGateway.listFileNames(folder))
-            .filter((fileName) => MediaUtil.isMedia(fileName))
-            .map((fileName) => path.join(folder, fileName));
-
-        const ids: string[] = [];
-        for (const videoPath of videoPaths) {
-            ids.push(...await this.ensureRecord(videoPath, WatchHistoryProjectType.DIRECTORY));
+        const scan = this.fileSystemGateway.listFileNames(folder);
+        this.scans.set(folder, scan);
+        try {
+            return await scan;
+        } finally {
+            this.scans.delete(folder);
         }
-        return ids;
     }
 
-    /**
-     * 确保指定视频存在对应的观看记录。
-     *
-     * @param videoPath 视频文件路径。
-     * @param projectType 独立文件或目录内文件。
-     * @returns 新建或已存在的观看记录 ID。
-     */
-    public async ensureRecord(
-        videoPath: string,
-        projectType: WatchHistoryProjectType = WatchHistoryProjectType.FILE,
-    ): Promise<string[]> {
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(videoPath);
-        if (!await this.fileSystemGateway.fileExists(videoPath)) {
-            return [];
-        }
-
-        const folder = path.dirname(videoPath);
-        const fileName = path.basename(videoPath);
-        const records = await this.watchHistoryRepository.findByBasePathFileNameType(
-            folder,
-            fileName,
-            projectType,
-        );
-        if (records.length > 0) {
-            return records.map((record) => record.id);
-        }
-
-        const record = await this.watchHistoryRepository.insert({
-            id: this.mapId(folder, fileName, projectType),
-            base_path: folder,
-            file_name: fileName,
-            project_type: projectType,
-            current_position: 0,
-        });
-        return [record.id];
-    }
-
-    /**
-     * 扫描视频库根目录和一级子目录，补建缺失的观看记录。
-     */
-    public async sync(): Promise<void> {
-        const libraryPath = await this.storageDirectoryProvider.provideDirectory(
-            StorageDirectoryTarget.VIDEOS,
-        );
-        if (!await this.fileSystemGateway.directoryExists(libraryPath)) {
+    /** 首页只扫描变更的目录，进入目录时强制刷新。目录不可读时隐藏该目录的记录。 */
+    public async refreshFolder(folder: string, onlyChanged = false): Promise<void> {
+        const modified = await this.readSource(folder, () => this.fileSystemGateway.directoryMtimeMs(folder));
+        if (onlyChanged && modified !== null && modified === this.indexedFolders.get(folder)) {
             return;
         }
-
-        const fileNames = await this.fileSystemGateway.listFileNames(libraryPath);
-        const videoPaths = fileNames
-            .filter((fileName) => MediaUtil.isMedia(fileName))
-            .map((fileName) => path.join(libraryPath, fileName));
-        for (const videoPath of videoPaths) {
-            await this.ensureRecord(videoPath);
+        const names = modified === null ? null : await this.readSource(folder, () => this.listFolder(folder));
+        if (names === null || modified === null) {
+            this.indexedFolders.delete(folder);
+            this.watchHistoryRepository.hideFolder(folder);
+            return;
         }
-
-        const folders = (await this.fileSystemGateway.listDirectoryNames(libraryPath))
-            .map((directoryName) => path.join(libraryPath, directoryName));
-        for (const folder of folders) {
-            await this.scanFolder(folder);
-        }
+        await this.indexFolder(folder, names, modified);
     }
 
-    /**
-     * 删除源文件已经明确不存在的观看记录。
-     *
-     * 权限不足等无法确认文件状态的情况不会删除记录。
-     */
-    public async cleanDeletedRecords(): Promise<void> {
-        const files = await this.watchHistoryRepository.listDistinctBasePathFileName();
-        const deletedFiles: typeof files = [];
-        for (const file of files) {
-            if (await this.fileSystemGateway.pathIsMissing(path.join(file.base_path, file.file_name))) {
-                deletedFiles.push(file);
+    /** 仅在目录扫描和索引写入都成功后记录修改时间，返回当前媒体标识。 */
+    private async indexFolder(folder: string, names: string[], modified: number): Promise<string[]> {
+        const records = await this.watchHistoryRepository.listByBasePathAndProjectTypeOrderedByFileName(
+            folder, WatchHistoryProjectType.DIRECTORY,
+        );
+        const ids = this.indexFiles(folder, names, WatchHistoryProjectType.DIRECTORY, records);
+        this.indexedFolders.set(folder, modified);
+        return ids;
+    }
+
+    /** 将一次目录快照与已有索引比对，返回当前媒体的记录标识，保留历史记录原有标识。 */
+    private indexFiles(folder: string, names: string[], type: WatchHistoryProjectType, records: WatchHistoryRecord[]): string[] {
+        const existing = new Map(records.map(record => [record.file_name, record]));
+        const present = new Set(names.filter(name => MediaUtil.isMedia(name)));
+        const added: WatchHistoryInsert[] = [];
+        const ids: string[] = [];
+        for (const name of present) {
+            const record = existing.get(name);
+            if (record) {
+                ids.push(record.id);
+            } else {
+                const id = this.mapId(folder, name, type);
+                added.push({ id, base_path: folder, file_name: name, project_type: type, current_position: 0 });
+                ids.push(id);
             }
+        }
+        this.watchHistoryRepository.reconcile(added,
+            records.filter(r => !r.missing && !present.has(r.file_name)).map(r => r.id),
+            records.filter(r => r.missing && present.has(r.file_name)).map(r => r.id),
+        );
+        return ids;
+    }
+
+    /** 分别刷新应用视频库、已登记目录和独立文件，单个来源不可用不影响其他来源。 */
+    public async sync(): Promise<void> {
+        const root = this.storageDirectoryProvider.resolveDirectory(StorageDirectoryTarget.VIDEOS);
+        const entries = await this.readSource(root, async () => {
+            await this.fileSystemGateway.ensureDirectory(root);
+            return this.fileSystemGateway.listEntries(root);
+        });
+        const { files, folders } = this.watchHistoryRepository.sources();
+        const paths = new Set(folders);
+        const rootFiles = files.filter(record => record.base_path === root);
+        if (entries) {
+            this.indexFiles(root, entries.files, WatchHistoryProjectType.FILE, rootFiles);
+            for (const name of entries.folders) {
+                paths.add(path.join(root, name));
+            }
+        } else {
+            this.watchHistoryRepository.reconcile([], rootFiles.filter(r => !r.missing).map(r => r.id), []);
+        }
+        for (const folder of this.indexedFolders.keys()) {
+            if (!paths.has(folder)) {
+                this.indexedFolders.delete(folder);
+            }
+        }
+        for (const folder of paths) {
+            await this.refreshFolder(folder, true);
         }
 
-        for (const { base_path, file_name } of deletedFiles) {
-            const records = await this.watchHistoryRepository.findByBasePathFileName(
-                base_path,
-                file_name,
-            );
-            for (const record of records) {
-                await this.watchHistoryExtRepository.deleteByWatchHistoryId(record.id);
+        const missing: string[] = [];
+        const restored: string[] = [];
+        for (const record of files) {
+            if (record.base_path === root) {
+                continue;
             }
-            await this.watchHistoryRepository.deleteByBasePathFileName(base_path, file_name);
+            const file = path.join(record.base_path, record.file_name);
+            const status = await this.readSource(file, () => this.fileSystemGateway.stat(file));
+            const available = status?.kind === 'file';
+            if (record.missing === available) {
+                (available ? restored : missing).push(record.id);
+            }
         }
+        this.watchHistoryRepository.reconcile([], missing, restored);
     }
 
     /**

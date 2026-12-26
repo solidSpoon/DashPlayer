@@ -13,27 +13,17 @@ export const fileBrowserApi = {
      */
     changeWindowSize: (state: 'home' | 'player') => backendClient.call('system/window-size/change', state),
 
-    /**
-     * 查询首页展示的近期观看记录。
-     *
-     * @returns 基础观看记录列表。
-     */
-    listBasicWatchHistory: () => backendClient.call('watch-history/list/basic'),
+    /** 查询已登记目录的索引，空路径表示首页。 */
+    listWatchHistory: (folder: string) => backendClient.call('watch-history/list', folder),
 
-    /**
-     * 查询完整观看记录。
-     *
-     * @returns 完整观看记录列表。
-     */
-    listWatchHistory: () => backendClient.call('watch-history/list'),
+    /** 刷新指定目录的磁盘变更。 */
+    refreshWatchHistory: (folder: string) => backendClient.call('watch-history/refresh', folder),
 
-    /**
-     * 查询指定视频的观看记录详情。
-     *
-     * @param videoId 视频标识。
-     * @returns 观看记录详情。
-     */
-    getWatchHistoryDetail: (videoId: string) => backendClient.call('watch-history/detail', videoId),
+    /** 仅补齐可见项的时长和预览路径。 */
+    previewWatchHistory: (id: string) => backendClient.call('watch-history/preview', id),
+
+    /** 从记录定位侧栏目录，无需探测媒体或扫描字幕。 */
+    getWatchHistoryFolder: (id: string) => backendClient.call('watch-history/folder', id),
 
     /**
      * 创建观看记录。
@@ -94,21 +84,4 @@ export const fileBrowserApi = {
      * @returns 缩略图路径。
      */
     getThumbnail: (filePath: string, time: number) => requestVideoThumbnail({ filePath, time }),
-
-    /**
-     * 查询指定路径下的基础观看记录。
-     *
-     * @param basePath 基础目录路径。
-     * @returns 基础观看记录列表。
-     */
-    listBasicWatchHistoryByPath: (basePath: string) => backendClient.call('watch-history/list/basic', basePath),
-
-    /**
-     * 查询指定路径下的完整观看记录。
-     *
-     * @param basePath 基础目录路径。
-     * @returns 完整观看记录列表。
-     */
-    listWatchHistoryByPath: (basePath: string) => backendClient.call('watch-history/list', basePath),
-
 };

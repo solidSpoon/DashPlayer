@@ -110,13 +110,6 @@ export const playerApi = {
         backendClient.call('watch-history/player-subtitle', videoId),
 
     /**
-     * 查询完整观看记录。
-     *
-     * @returns 完整观看记录列表。
-     */
-    listWatchHistory: () => backendClient.call('watch-history/list'),
-
-    /**
      * 设置窗口按钮可见性。
      *
      * @param visible 是否显示窗口按钮。

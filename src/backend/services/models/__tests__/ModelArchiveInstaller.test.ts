@@ -47,8 +47,9 @@ class FixedStorageDirectoryProvider implements StorageDirectoryProvider {
         return this.rootPath;
     }
 
-    public async ensurePathAccessPermissionIfExists(): Promise<void> {
-        // 测试场景不模拟权限恢复
+    /** 返回测试根目录，不创建磁盘文件。 */
+    public resolveDirectory(): string {
+        return this.rootPath;
     }
 
     public async getRootStatus(): Promise<never> {

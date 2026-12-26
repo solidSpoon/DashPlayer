@@ -1,3 +1,4 @@
+import { useHistoryPreview } from '../useWatchHistory';
 import { FileMenuItems, type FileActionItem } from './FileMenu';
 import type { BrowserItemVariant } from '@/fronted/features/file-browser/components/VideoItem2';
 import React from 'react';
@@ -27,21 +28,23 @@ import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import useInView from '@/fronted/hooks/useInView';
 
 /** 展示最近浏览的文件或目录，右侧保留业务状态与快捷操作。 */
-const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraAction }: {
+const ProjItem2 = ({ v: item, onClick, ctxMenus, variant = 'normal', badge, extraAction }: {
     v: WatchHistoryVO;
     variant?: BrowserItemVariant;
     onClick?: () => void,
     ctxMenus: FileActionItem[],
-    /** 标题行右侧的状态徽章（如「已优化」）。 */
-    badge?: React.ReactNode;
+    /** 根据本行预览是否命中修复版渲染状态徽章。 */
+    badge?: (repaired: boolean) => React.ReactNode;
     /** 行尾三点菜单前的快捷操作插槽（如「整文件夹加入检查」）。 */
     extraAction?: React.ReactNode;
 }) => {
+    const containerRef = React.useRef<HTMLDivElement | null>(null);
+    const inView = useInView(containerRef, undefined, false);
+    const v = useHistoryPreview(item, inView && !item.isFolder);
     const { t } = useTranslation('common');
     const [contextMenu, setContextMenu] = React.useState(false);
     const [hover, setHover] = React.useState(false);
-    const containerRef = React.useRef<HTMLDivElement | null>(null);
-    const inView = useInView(containerRef);
+
     const isFolder = v.isFolder;
     const isAudio = !isFolder && MediaUtil.isAudio(v?.fileName);
     const isVideo = !isFolder && MediaUtil.isVideo(v?.fileName);
@@ -143,7 +146,7 @@ const ProjItem2 = ({ v, onClick, ctxMenus, variant = 'normal', badge, extraActio
                                             >
                                                 {isFolder ? PathUtil.parse(v.basePath).base : v.fileName}
                                             </div>
-                                            {badge}
+                                            {badge?.(Boolean(v.playbackPath))}
                                         </div>
                                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ui-meta tabular-nums">
                                             {v?.updatedAt && (

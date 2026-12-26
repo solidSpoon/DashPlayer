@@ -3,13 +3,82 @@ import path from 'path';
 import jschardet from 'jschardet';
 import iconv from 'iconv-lite';
 import { injectable } from 'inversify';
+import type { PathStatus } from '@/backend/services/gateways/storage/FileSystemGateway';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
+
+/** 按完整路径分段判断子路径，排除根本身、父目录和跨盘路径。 */
+function isDescendant(root: string, file: string): boolean {
+    const relative = path.relative(root, file);
+    return relative !== '' && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
 
 /**
  * 基于 Node.js 文件系统 API 的文件访问实现。
  */
 @injectable()
 export default class FileSystemGatewayImpl implements FileSystemGateway {
+    /** 只把文件或父目录缺失视为不存在，其他错误保留给调用方处理。 */
+    public async stat(target: string): Promise<PathStatus | null> {
+        try {
+            const stat = await fs.stat(target);
+            return {
+                kind: stat.isFile() ? 'file' : stat.isDirectory() ? 'directory' : 'other',
+                size: stat.size,
+                mtimeMs: stat.mtimeMs,
+            };
+        } catch (error) {
+            if (this.isMissingPathError(error)) {
+                return null;
+            }
+            throw error;
+        }
+    }
+
+    /** 检查路径边界和真实父目录，避免误删同前缀目录或经符号链接指向的外部文件。 */
+    public async removeFileWithinDirectory(root: string, file: string): Promise<boolean> {
+        if (!isDescendant(root, file)) {
+            return false;
+        }
+        try {
+            const [base, parent] = await Promise.all([fs.realpath(root), fs.realpath(path.dirname(file))]);
+            const target = path.join(parent, path.basename(file));
+            if (!isDescendant(base, target) || !(await fs.lstat(target)).isFile()) {
+                return false;
+            }
+            await fs.unlink(target);
+            return true;
+        } catch (error) {
+            if (this.isMissingPathError(error)) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
+    /** 读取文件大小和修改时间，缺失时抛错。 */
+    public async fileVersion(filePath: string) {
+        const stat = await fs.stat(filePath);
+        if (!stat.isFile()) {
+            throw new Error(`目标路径不是文件：${filePath}`);
+        }
+        return { size: stat.size, mtimeMs: stat.mtimeMs };
+    }
+
+    /** 获取目录修改时间，目标缺失或已变成普通文件时返回空值。 */
+    public async directoryMtimeMs(folder: string): Promise<number | null> {
+        const stat = await this.stat(folder);
+        return stat?.kind === 'directory' ? stat.mtimeMs : null;
+    }
+
+    /** 返回同一次目录枚举中的文件和子目录。 */
+    public async listEntries(folder: string) {
+        const entries = await fs.readdir(folder, { withFileTypes: true });
+        return {
+            files: entries.filter(entry => entry.isFile()).map(entry => entry.name),
+            folders: entries.filter(entry => entry.isDirectory()).map(entry => entry.name),
+        };
+    }
+
     /**
      * 确保目录存在。
      * @param directoryPath 目录绝对路径。
@@ -24,18 +93,11 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
      * @returns 普通文件存在时返回 `true`。
      */
     public async fileExists(filePath: string): Promise<boolean> {
-        try {
-            const stat = await fs.stat(filePath);
-            if (!stat.isFile()) {
-                throw new Error(`目标路径不是文件：${filePath}`);
-            }
-            return true;
-        } catch (error) {
-            if (this.isMissingPathError(error)) {
-                return false;
-            }
-            throw error;
+        const stat = await this.stat(filePath);
+        if (stat && stat.kind !== 'file') {
+            throw new Error(`目标路径不是文件：${filePath}`);
         }
+        return stat !== null;
     }
 
     /**
@@ -44,41 +106,12 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
      * @returns 目录存在时返回 `true`。
      */
     public async directoryExists(directoryPath: string): Promise<boolean> {
-        try {
-            const stat = await fs.stat(directoryPath);
-            return stat.isDirectory();
-        } catch (error) {
-            if (this.isMissingPathError(error)) {
-                return false;
-            }
-            throw error;
-        }
+        return await this.directoryMtimeMs(directoryPath) !== null;
     }
 
-    /**
-     * 获取文件大小。
-     * @param filePath 文件绝对路径。
-     * @returns 文件大小，单位为字节。
-     */
+    /** 返回普通文件的字节数，缺失或类型错误时抛错。 */
     public async getFileSize(filePath: string): Promise<number> {
-        const stat = await fs.stat(filePath);
-        if (!stat.isFile()) {
-            throw new Error(`目标路径不是文件：${filePath}`);
-        }
-        return stat.size;
-    }
-
-    /**
-     * 获取普通文件最后修改时间戳。
-     * @param filePath 文件绝对路径。
-     * @returns 最后修改时间戳，单位为毫秒。
-     */
-    public async getFileMtimeMs(filePath: string): Promise<number> {
-        const stat = await fs.stat(filePath);
-        if (!stat.isFile()) {
-            throw new Error(`目标路径不是文件：${filePath}`);
-        }
-        return stat.mtimeMs;
+        return (await this.fileVersion(filePath)).size;
     }
 
     /**
@@ -272,15 +305,7 @@ export default class FileSystemGatewayImpl implements FileSystemGateway {
      * @returns 路径明确不存在时返回 `true`。
      */
     public async pathIsMissing(targetPath: string): Promise<boolean> {
-        try {
-            await fs.stat(targetPath);
-            return false;
-        } catch (error) {
-            if (this.isMissingPathError(error)) {
-                return true;
-            }
-            throw error;
-        }
+        return await this.stat(targetPath) === null;
     }
 
     /**

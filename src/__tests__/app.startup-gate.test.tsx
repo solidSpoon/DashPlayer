@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
+import { SWRConfig } from 'swr';
 import { render, screen } from '@testing-library/react';
 import { App } from '../app';
 
@@ -10,11 +11,12 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@/fronted/i18n', () => ({
+    default: { t: (key: string) => key },
     applyLanguageSetting: vi.fn().mockResolvedValue(undefined),
 }));
 
 /** 后端 IPC 调用替身；测试按路径指定启动门槛的返回值。 */
-const electronCall = window.electron.call as unknown as ReturnType<typeof vi.fn>;
+const electronCall = window.electron.call as unknown as ReturnType<typeof vi.fn<(path: string) => Promise<unknown>>>;
 
 /** 按路径给启动门槛用到的 IPC 调用配置返回值。 */
 function stubStartupState(options: {
@@ -40,7 +42,7 @@ function stubStartupState(options: {
                     : { failed: false, phase: null, migrationId: null, description: null, errorMessage: null }
             );
         }
-        if (path === 'watch-history/list/basic' || path === 'watch-history/list') {
+        if (path === 'watch-history/list') {
             return Promise.resolve([]);
         }
         return Promise.resolve({});
@@ -70,6 +72,34 @@ describe('应用启动门槛', () => {
         expect(screen.getByRole('button', { name: 'joinStar' })).toBeDefined();
         expect(screen.queryByText('DashPlayer')).toBeNull();
         expect(screen.queryByText('steps.storage.heroTitle')).toBeNull();
+    });
+
+    it('目录同步期间先显示已有记录，完成后自动展示新增视频', async () => {
+        stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false });
+        const startup = electronCall.getMockImplementation()!;
+        const refresh = Promise.withResolvers<void>();
+        const item = {
+            basePath: '/media', fileName: '第一集.mp4', id: 'one', isFolder: false,
+            updatedAt: new Date(), duration: 90, current_position: 0, srtFile: '',
+            playing: false, podcastModeUserSet: null, podcastModeManual: null,
+        };
+        const rows = [item];
+        electronCall.mockImplementation((path: string) => {
+            if (path === 'watch-history/list') {
+                return Promise.resolve([...rows]);
+            }
+            if (path === 'watch-history/refresh') {
+                return refresh.promise;
+            }
+            return startup(path);
+        });
+        render(<SWRConfig value={{ provider: () => new Map() }}><App /></SWRConfig>);
+        expect(await screen.findByText('第一集')).toBeDefined();
+        expect(screen.queryByText('第二集')).toBeNull();
+        rows.push({ ...item, id: 'two', fileName: '第二集.mp4' });
+        refresh.resolve();
+        expect(await screen.findByText('第二集')).toBeDefined();
+        expect(screen.getByText('第一集')).toBeDefined();
     });
 
     it('迁移失败时优先进入启动恢复页，不再进入引导页', async () => {

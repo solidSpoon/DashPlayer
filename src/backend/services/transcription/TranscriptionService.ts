@@ -377,7 +377,6 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
         let tempFolder: string | null = null;
 
         try {
-            await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(filePath);
             if (signal.aborted) {
                 throw new CancelByUserError('Transcription cancelled by user');
             }
@@ -562,7 +561,6 @@ export class LocalTranscriptionServiceImpl implements TranscriptionService {
 
         const finalSrt = serializeSrt(lines, { reindex: true });
         const srtFileName = filePath.replace(/\.[^/.]+$/, '') + '.srt';
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(srtFileName);
         await this.fileSystemGateway.writeTextFile(srtFileName, finalSrt);
 
         // 先撤回会话快照再宣布完成：前端收到 DONE 后会按真实 SRT 重建上下文，

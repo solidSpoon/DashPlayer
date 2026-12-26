@@ -143,15 +143,6 @@ export default class PlaybackRepairController implements Controller {
     }
 
     /**
-     * 批量查询哪些源媒体当前拥有有效受管修复缓存。
-     *
-     * @param filePaths 源媒体绝对路径列表。
-     */
-    public async checkCachedFiles(filePaths: string[]): Promise<string[]> {
-        return this.playbackRepairService.checkCachedFiles(filePaths);
-    }
-
-    /**
      * 清空队列中已结束的任务记录（不动磁盘上的受管修复版）。
      */
     public async clearCompleted(): Promise<void> {
@@ -182,7 +173,6 @@ export default class PlaybackRepairController implements Controller {
         registerRoute('repair/record-playback-evidence', (p) => this.recordPlaybackEvidence(p));
         registerRoute('repair/cache-summary', () => this.cacheSummary());
         registerRoute('repair/clear-cache', () => this.clearCache());
-        registerRoute('repair/check-cached-files', (p) => this.checkCachedFiles(p));
         registerRoute('repair/clear-completed', () => this.clearCompleted());
         registerRoute('repair/list-repaired', () => this.listRepaired());
     }

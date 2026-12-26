@@ -5,8 +5,7 @@ import useLayout from '@/fronted/hooks/useLayout';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListCard from '@/fronted/features/file-browser/components/project-list-card';
 import { Button } from '@/fronted/components/ui/button';
-import useSWR from 'swr';
-import { apiPath } from '@/fronted/lib/swr-util';
+import { useWatchHistory } from './useWatchHistory';
 import ProjectListItem from '@/fronted/features/file-browser/components/project-list-item';
 import BrandDuet from '@/fronted/components/layout/BrandDuet';
 import idleStar from '../../../../assets/brand/star/idle.png';
@@ -26,13 +25,10 @@ import {
 } from 'lucide-react';
 import FolderSelector, { FolderSelectAction } from '@/fronted/features/file-browser/components/FolderSelector';
 import FileSelector, { FileAction } from '@/fronted/features/file-browser/components/FileSelector';
-import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
-const logger = getRendererLogger('HomePage');
-
-/** 启动页提供本地打开、链接下载和历史续播。先展示基础记录，空闲时再补齐完整信息。 */
+/** 启动页提供本地打开、链接下载和历史续播。先展示索引，可见项再补齐预览。 */
 const HomePage = () => {
     const { t } = useI18nTranslation('nav');
     const { t: tc } = useI18nTranslation('common');
@@ -46,14 +42,7 @@ const HomePage = () => {
         navigate(`/player/${vId}`);
     }
 
-    const basic = useSWR(apiPath('watch-history/list/basic'), fileBrowserApi.listBasicWatchHistory);
-    const [loadFull, setLoadFull] = React.useState(false);
-    const full = useSWR(loadFull ? apiPath('watch-history/list') : null, fileBrowserApi.listWatchHistory, {
-        onError: (error) => logger.warn('failed to load full watch history list', {
-            error: error instanceof Error ? error.message : String(error),
-        }),
-    });
-    const history = full.data ?? basic.data;
+    const { data: history, error: failed } = useWatchHistory();
     const clear = useFile((s) => s.clear);
     const [num, setNum] = React.useState(4);
     const [downloadUrl, setDownloadUrl] = React.useState('');
@@ -77,11 +66,6 @@ const HomePage = () => {
         clear();
     }, [clear]);
 
-    useEffect(() => {
-        const idleId = window.requestIdleCallback(() => setLoadFull(true), { timeout: 1500 });
-        return () => window.cancelIdleCallback(idleId);
-    }, []);
-
     const navItems = [
         { title: t('savedMoments'), path: '/favorite', icon: Star },
         { title: t('vocabularyStudio'), path: '/vocabulary', icon: BookOpen },
@@ -93,7 +77,6 @@ const HomePage = () => {
     ];
 
     const empty = history?.length === 0;
-    const failed = full.error || (!history && basic.error);
 
     return (
         <div className="launch-screen">
