@@ -1,3 +1,4 @@
+import { CancelByUserError } from '@/backend/utils/errors/errors';
 import axios, { isAxiosError } from 'axios';
 import { createHash } from 'crypto';
 import fs from 'fs';
@@ -150,7 +151,7 @@ export class ModelArchiveInstaller {
     }
 
     /**
-     * 执行一次模型下载、校验与目录切换。
+     * 执行一次模型下载、校验与目录切换。主动取消时统一抛出用户取消异常。
      * @returns 下载操作结果。
      */
     private async performDownload(): Promise<{ success: boolean; message: string }> {
@@ -207,10 +208,10 @@ export class ModelArchiveInstaller {
         } catch (error) {
             if (controller.signal.aborted) {
                 this.logger.warn('model download cancelled', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt });
-            } else {
-                this.logger.error('model download failed', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt, error });
-                // 保留归档和工作目录，用户可手动补齐后再次点击下载，继续断点续传或直接安装。
+                throw new CancelByUserError(this.options.cancelledMessage);
             }
+            this.logger.error('model download failed', { model: this.options.modelDisplayName, durationMs: Date.now() - startedAt, error });
+            // 保留归档和工作目录，用户可手动补齐后再次点击下载，继续断点续传或直接安装。
             throw error;
         } finally {
             // 安装成功后清理工作目录（解压产物已安装到模型目录）；取消时保留半成品归档供断点续传。
