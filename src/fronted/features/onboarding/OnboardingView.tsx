@@ -1,3 +1,4 @@
+import { TTS_FILES } from '@/common/contracts/local-tts';
 import React, { useEffect, useState } from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { create as createConfetti } from 'canvas-confetti';
@@ -23,7 +24,7 @@ import { settingsApi } from '@/fronted/features/settings/settingsApi';
 import { markOnboardingCompleted } from '@/fronted/features/onboarding/onboardingApi';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import toast from 'react-hot-toast';
 
 export const CURRENT_ONBOARDING_VERSION = '1';
@@ -197,9 +198,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
     const [choosingStorage, setChoosingStorage] = useState(false);
 
     // 资源包内三项资源的状态（识别一项固定检测 whisper.cpp 核显引擎，GPU 优先）
-    const [ttsStatus, setTtsStatus] = useState<ModelInstallationStatusVO | null>(null);
+    const [ttsStatus, setTtsStatus] = useState<FileModelStatus | null>(null);
     const [transcriptionStatus, setTranscriptionStatus] = useState<ModelInstallationStatusVO | null>(null);
-    const [localMtStatus, setLocalMtStatus] = useState<LocalMtStatus | null>(null);
+    const [localMtStatus, setLocalMtStatus] = useState<FileModelStatus | null>(null);
 
     // 下载过程
     const [downloadingBundle, setDownloadingBundle] = useState(false);
@@ -222,7 +223,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
         try {
             const [storageStatus, tts, transcription, localMt] = await Promise.all([
                 settingsApi.getStorageStatus().catch(() => null),
-                settingsApi.getSherpaTtsModelStatus().catch(() => null),
+                settingsApi.getTtsModelStatus().catch(() => null),
                 settingsApi.getWhisperCppModelStatus().catch(() => null),
                 settingsApi.getLocalMtStatus().catch(() => null),
             ]);
@@ -286,7 +287,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
 
     // 订阅主进程推送的下载进度（initRendererApis 会把 IPC 事件转成不带前缀的 window 事件）
     useEffect(() => {
-        const handleArchiveProgress = (event: Event) => {
+        const handleProgress = (event: Event) => {
             const detail = (event as CustomEvent<{
                 downloaded: number;
                 total: number;
@@ -298,26 +299,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
             }
             if (detail.phase === 'idle') void refreshAllStatuses();
         };
-        const handleLocalMtProgress = (event: Event) => {
-            const detail = (event as CustomEvent<{
-                downloaded: number;
-                total: number;
-                phase: LocalMtStatus['phase'];
-            }>).detail;
-            setActivePhase(detail.phase);
-            if (detail.phase === 'downloading' && detail.total > 0) {
-                trackProgress(detail.downloaded, detail.total);
-            }
-            if (detail.phase === 'idle') void refreshAllStatuses();
-        };
-
-        window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-        window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
+        window.addEventListener('tts-model-download-progress', handleProgress);
+        window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
+        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
-            window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
+            window.removeEventListener('tts-model-download-progress', handleProgress);
+            window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
+            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [refreshAllStatuses, trackProgress]);
 
@@ -374,9 +362,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
             title: t('steps.models.ttsTitle'),
             ready: ttsStatus?.ready ?? false,
             urls: ttsStatus?.downloadUrls ?? null,
-            targetPath: ttsStatus?.archivePath ?? null,
-            run: async () => { await settingsApi.downloadSherpaTtsModel(); },
-            cancel: async () => { await settingsApi.cancelSherpaTtsModelDownload(); },
+            targetPath: ttsStatus?.modelPath ?? null,
+            run: async () => { await settingsApi.downloadTtsModel(); },
+            cancel: async () => { await settingsApi.cancelTtsModelDownload(); },
         },
         {
             // 字幕识别统一走 whisper.cpp（支持核显加速与 CPU 自动回退）。
@@ -724,6 +712,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
                             {bundleEntries.map((entry) => (
                                 <div key={entry.key} className="space-y-4 rounded-2xl border border-border/70 bg-card/80 p-5">
                                     <div className="text-sm font-semibold text-foreground">{entry.title}</div>
+                                    {entry.key === 'tts' && <div className="break-all font-mono text-xs select-text">{TTS_FILES.map(file => file.path).join(', ')}</div>}
 
                                     <div className="space-y-2">
                                         <div className="text-xs text-muted-foreground">{t('steps.manual.addressLabel')}</div>
@@ -761,7 +750,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted }) =
                                                         <Copy className="mr-1 w-3 h-3" />
                                                         {t('steps.models.copyPath')}
                                                     </Button>
-                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void openFolder(entry.targetPath as string); }}>
+                                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => { void openFolder(entry.key === 'tts' ? entry.targetPath + '/' + TTS_FILES[0].path : entry.targetPath as string); }}>
                                                         <FolderOpen className="mr-1 w-3 h-3" />
                                                         {t('steps.models.openFolder')}
                                                     </Button>

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import type LocalMtService from '@/backend/services/LocalMtService';
+import type LocalTtsService from '@/backend/services/LocalTtsService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { app, BrowserWindow, dialog, type Session } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
@@ -296,6 +297,9 @@ app.on('window-all-closed', () => {
             void container.get<LocalMtService>(TYPES.LocalMtService).unload().catch((error) => {
                 logger.warn('local MT unload on window close failed', { error });
             });
+            void container.get<LocalTtsService>(TYPES.LocalTtsService).unload().catch((error) => {
+                logger.warn('local TTS unload on window close failed', { error });
+            });
         } catch (error) {
             logger.warn('window-all-closed cleanup failed', { error });
         }
@@ -384,6 +388,10 @@ app.on('before-quit', (event) => {
             .catch((error) => {
                 logger.error('local MT shutdown failed', { error });
             });
+        const localTtsShutdown = container.get<LocalTtsService>(TYPES.LocalTtsService).shutdown()
+            .catch((error) => {
+                logger.error('local TTS shutdown failed', { error });
+            });
         const mobileAccessShutdown = container.get<MobileAccessService>(TYPES.MobileAccessService).shutdown()
             .catch((error) => {
                 logger.error('mobile access shutdown failed', { error });
@@ -406,6 +414,7 @@ app.on('before-quit', (event) => {
         void Promise.race([
             Promise.allSettled([
                 localMtShutdown,
+                localTtsShutdown,
                 mobileAccessShutdown,
                 piDownloadShutdown,
                 piLearningShutdown,

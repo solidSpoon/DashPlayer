@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import WordPop from './word-pop';
-import { playWord, getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
+import { getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
 import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import type { Sentence } from '@/common/types/SentenceC';
 import Style from '@/fronted/styles/style';
@@ -290,8 +290,6 @@ const Word = ({sentence, token, pop, requestPop, show, hoverOnMove, alwaysDark, 
 
     /**
      * 单击单词时播放发音；若用户刚通过拖拽产生选区，则跳过播放。
-     *
-     * 发音链路：本地 sherpa TTS 优先，不可用时回退浏览器语音。
      */
     const playWordAudio = async () => {
         if (playLoading) return;
@@ -299,11 +297,7 @@ const Word = ({sentence, token, pop, requestPop, show, hoverOnMove, alwaysDark, 
         setPlayLoading(true);
         try {
             const ttsUrl = await getTtsUrl(word);
-            if (ttsUrl) {
-                await playAudioUrl(ttsUrl);
-            } else {
-                await playWord(word);
-            }
+            await playAudioUrl(ttsUrl);
         } catch (error) {
             logger.error('failed to play pronunciation', { error: error instanceof Error ? error.message : error });
         } finally {

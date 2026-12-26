@@ -98,12 +98,9 @@ import { LocalTranscriptionServiceImpl, type TranscriptionService } from '@/back
 import { WhisperCppCli } from '@/backend/infrastructure/media/whispercpp/WhisperCppCli';
 import type SpeechRecognitionGateway from '@/backend/services/gateways/media/SpeechRecognitionGateway';
 import WhisperCppGatewayImpl from '@/backend/infrastructure/media/whispercpp/WhisperCppGatewayImpl';
-import { SherpaOnnxTtsCli } from '@/backend/infrastructure/media/sherpa/SherpaOnnxTtsCli';
-import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
-import { SherpaTtsModelServiceImpl } from '@/backend/services/SherpaTtsModelService';
 import type LocalTtsService from '@/backend/services/LocalTtsService';
-import { LocalTtsServiceImpl } from '@/backend/services/LocalTtsService';
-import { SherpaTtsModelController } from '@/backend/controllers/SherpaTtsModelController';
+import { LocalTtsRuntime } from '@/backend/infrastructure/ai/LocalTtsRuntime';
+import { TtsModelController } from '@/backend/controllers/TtsModelController';
 import { type WordMatchService, WordMatchServiceImpl } from '@/backend/services/WordMatchService';
 import VocabularyController from '@/backend/controllers/VocabularyController';
 import type VocabularyService from '@/backend/services/VocabularyService';
@@ -190,7 +187,7 @@ container.bind<PiRuntimeService>(TYPES.PiRuntimeService).to(PiRuntimeServiceImpl
 container.bind<PiDownloadService>(TYPES.PiDownloadService).to(PiDownloadServiceImpl).inSingletonScope();
 container.bind<PiLearningService>(TYPES.PiLearningService).to(PiLearningServiceImpl).inSingletonScope();
 container.bind<ResourceFallbackService>(TYPES.ResourceFallbackService).to(ResourceFallbackServiceImpl).inSingletonScope();
-container.bind<Controller>(TYPES.Controller).to(SherpaTtsModelController).inSingletonScope();
+container.bind<Controller>(TYPES.Controller).to(TtsModelController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(VocabularyController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(VideoLearningApiController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(DubbingController).inSingletonScope();
@@ -208,9 +205,7 @@ container.bind<AiFuncService>(TYPES.AiFuncService).to(AiFuncServiceImpl).inSingl
 container.bind<WhisperCppCli>(TYPES.WhisperCppCli).to(WhisperCppCli).inSingletonScope();
 container.bind<SpeechRecognitionGateway>(TYPES.SpeechRecognitionGateway).to(WhisperCppGatewayImpl).inSingletonScope();
 container.bind<WhisperCppModelService>(TYPES.WhisperCppModelService).to(WhisperCppModelServiceImpl).inSingletonScope();
-container.bind<SherpaOnnxTtsCli>(TYPES.SherpaOnnxTtsCli).to(SherpaOnnxTtsCli).inSingletonScope();
-container.bind<SherpaTtsModelService>(TYPES.SherpaTtsModelService).to(SherpaTtsModelServiceImpl).inSingletonScope();
-container.bind<LocalTtsService>(TYPES.LocalTtsService).to(LocalTtsServiceImpl).inSingletonScope();
+container.bind<LocalTtsService>(TYPES.LocalTtsService).to(LocalTtsRuntime).inSingletonScope();
 container.bind<WordsRepository>(TYPES.WordsRepository).to(WordsRepositoryImpl).inSingletonScope();
 container.bind<DpTaskRepository>(TYPES.DpTaskRepository).to(DpTaskRepositoryImpl).inSingletonScope();
 container.bind<TranscriptionTaskRepository>(TYPES.TranscriptionTaskRepository).to(TranscriptionTaskRepositoryImpl).inSingletonScope();

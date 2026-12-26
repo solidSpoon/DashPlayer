@@ -417,9 +417,6 @@
         },
         "transcription": {
             "whisperCppModelFile": "Parakeet TDT 0.6B v3 (GGUF q8_0, ~640 MB)"
-        },
-        "localTts": {
-            "modelFile": "Piper en_US Amy Low (~18 MB)"
         }
     },
     "resources": {
@@ -444,6 +441,11 @@
             "extracting": "Extracting and installing…"
         },
         "pack": {
+            "voice": "Reading voice",
+            "male": "Male",
+            "female": "Female",
+            "preview": "Preview",
+            "needDownload": "Download offline resources to preview",
             "title": "Offline resources",
             "description": "Use pronunciation, transcription and English-to-Chinese translation offline.",
             "sizeHint": "about 1 GB",

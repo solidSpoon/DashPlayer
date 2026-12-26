@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { OnboardingView, CURRENT_ONBOARDING_VERSION } from '../OnboardingView';
 import { markOnboardingCompleted } from '../onboardingApi';
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 
 vi.mock('@/fronted/features/onboarding/onboardingApi', () => ({
     markOnboardingCompleted: vi.fn(),
@@ -17,11 +17,11 @@ vi.mock('@/fronted/features/settings/settingsApi', () => ({
         saveStorage: vi.fn(),
         openUrl: vi.fn(),
         openFolderForFile: vi.fn(),
-        getSherpaTtsModelStatus: vi.fn(),
+        getTtsModelStatus: vi.fn(),
         getWhisperCppModelStatus: vi.fn(),
-        downloadSherpaTtsModel: vi.fn(),
+        downloadTtsModel: vi.fn(),
         downloadWhisperCppModel: vi.fn(),
-        cancelSherpaTtsModelDownload: vi.fn(),
+        cancelTtsModelDownload: vi.fn(),
         cancelWhisperCppModelDownload: vi.fn(),
         getLocalMtStatus: vi.fn(),
         downloadLocalMt: vi.fn(),
@@ -56,15 +56,15 @@ const NOT_READY = {
 /** 已下载就绪的模型状态。 */
 const READY = { ...NOT_READY, ready: true };
 
-/** 未下载完成的轻量翻译模型状态。 */
-function localMtStatus(ready: boolean): LocalMtStatus {
+/** 构造多文件资源的安装状态，区分发音与翻译目录。 */
+function fileStatus(ready: boolean, directory = 'opus-mt-en-zh'): FileModelStatus {
     return {
         ready,
         phase: 'idle',
         downloaded: ready ? 1 : 0,
         total: 1,
-        modelPath: '/path/opus-mt-en-zh',
-        downloadUrls: ['https://example.com/opus-mt-en-zh'],
+        modelPath: '/path/' + directory,
+        downloadUrls: ['https://example.com/' + directory],
         error: null,
     };
 }
@@ -84,9 +84,9 @@ describe('OnboardingView Component', () => {
             code: 'ok',
             message: '',
         });
-        vi.mocked(settingsApi.getSherpaTtsModelStatus).mockResolvedValue(NOT_READY);
+        vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(false, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(NOT_READY);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(localMtStatus(false));
+        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(false));
         vi.mocked(settingsApi.getEngineSelection).mockResolvedValue({
             openai: {
                 enableSentenceLearning: false,
@@ -118,7 +118,7 @@ describe('OnboardingView Component', () => {
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
         expect(screen.getByText('steps.download.action')).toBeDefined();
         await waitFor(() => {
-            expect(settingsApi.getSherpaTtsModelStatus).toHaveBeenCalled();
+            expect(settingsApi.getTtsModelStatus).toHaveBeenCalled();
             expect(settingsApi.getWhisperCppModelStatus).toHaveBeenCalled();
             expect(settingsApi.getLocalMtStatus).toHaveBeenCalled();
         });
@@ -128,7 +128,7 @@ describe('OnboardingView Component', () => {
         // 模拟真实时序：下载完成后对应模型状态变为就绪
         let mtReady = false;
         let whisperReady = false;
-        vi.mocked(settingsApi.getLocalMtStatus).mockImplementation(async () => localMtStatus(mtReady));
+        vi.mocked(settingsApi.getLocalMtStatus).mockImplementation(async () => fileStatus(mtReady));
         vi.mocked(settingsApi.downloadLocalMt).mockImplementation(async () => { mtReady = true; });
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockImplementation(async () => (whisperReady ? READY : NOT_READY));
         vi.mocked(settingsApi.downloadWhisperCppModel).mockImplementation(async () => {
@@ -142,7 +142,7 @@ describe('OnboardingView Component', () => {
         fireEvent.click(screen.getByText('steps.download.action'));
 
         await waitFor(() => {
-            expect(settingsApi.downloadSherpaTtsModel).toHaveBeenCalled();
+            expect(settingsApi.downloadTtsModel).toHaveBeenCalled();
             expect(settingsApi.downloadWhisperCppModel).toHaveBeenCalled();
             expect(settingsApi.downloadLocalMt).toHaveBeenCalled();
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
@@ -180,7 +180,7 @@ describe('OnboardingView Component', () => {
         fireEvent.click(screen.getByText('steps.download.skip'));
 
         await waitFor(() => {
-            expect(settingsApi.downloadSherpaTtsModel).not.toHaveBeenCalled();
+            expect(settingsApi.downloadTtsModel).not.toHaveBeenCalled();
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
                 expect.objectContaining({
                     providers: expect.objectContaining({
@@ -195,7 +195,7 @@ describe('OnboardingView Component', () => {
 
     it('下载中点手动下载会先中断下载，再进入手动下载页', async () => {
         // 下载挂住不返回，模拟下载中
-        vi.mocked(settingsApi.downloadSherpaTtsModel).mockImplementation(() => new Promise(() => {}));
+        vi.mocked(settingsApi.downloadTtsModel).mockImplementation(() => new Promise(() => {}));
 
         render(<OnboardingView />);
         fireEvent.click(screen.getByText('nextStep'));
@@ -204,16 +204,18 @@ describe('OnboardingView Component', () => {
         fireEvent.click(screen.getByText('steps.models.manualGuideTitle'));
 
         await waitFor(() => {
-            expect(settingsApi.cancelSherpaTtsModelDownload).toHaveBeenCalled();
+            expect(settingsApi.cancelTtsModelDownload).toHaveBeenCalled();
             expect(screen.getByText('steps.manual.title')).toBeDefined();
+            expect(screen.getByText('/path/voices')).toBeDefined();
+            expect(screen.getByText('kitten_tts_2_mini.onnx, voices_en.npz, vocab.json')).toBeDefined();
         });
     });
 
     it('资源都已就绪时显示完成按钮，开始使用会关闭引导', async () => {
         const readyStatus = { ...NOT_READY, ready: true };
-        vi.mocked(settingsApi.getSherpaTtsModelStatus).mockResolvedValue(readyStatus);
+        vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(true, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(readyStatus);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(localMtStatus(true));
+        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
         const onCompleted = vi.fn();
         render(<OnboardingView onCompleted={onCompleted} />);
 

@@ -417,9 +417,6 @@
         },
         "transcription": {
             "whisperCppModelFile": "Parakeet TDT 0.6B v3（GGUF q8_0，约 640 MB）"
-        },
-        "localTts": {
-            "modelFile": "Piper en_US Amy Low（约 18 MB）"
         }
     },
     "resources": {
@@ -444,6 +441,11 @@
             "extracting": "正在解压安装…"
         },
         "pack": {
+            "voice": "朗读音色",
+            "male": "男声",
+            "female": "女声",
+            "preview": "试听",
+            "needDownload": "下载离线资源后可试听",
             "title": "离线资源",
             "description": "下载后即可离线使用发音、字幕识别和英译中。",
             "sizeHint": "约 1 GB",

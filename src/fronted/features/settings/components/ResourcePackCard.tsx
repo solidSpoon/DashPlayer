@@ -1,3 +1,6 @@
+import useSetting from '../settingsStore';
+import { getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
+import { TTS_FILES } from '@/common/contracts/local-tts';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,6 +14,7 @@ import {
     Loader2,
     Square,
     Trash2,
+    Volume2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { InstallationBadge } from './InstallationBadge';
@@ -29,7 +33,7 @@ import {
 } from '@/fronted/components/ui/alert-dialog';
 import { ManualDownloadGuide } from '@/fronted/components/shared/ManualDownloadGuide';
 import { settingsApi } from '@/fronted/features/settings/settingsApi';
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
@@ -83,11 +87,11 @@ interface PackItem {
 export interface ResourcePackCardProps {
     capabilities: React.ReactNode;
     /** 发音模型状态。 */
-    ttsStatus: ModelInstallationStatusVO | null;
+    ttsStatus: FileModelStatus | null;
     /** 字幕识别模型状态。 */
     transcriptionStatus: ModelInstallationStatusVO | null;
     /** 轻量翻译模型状态。 */
-    localMtStatus: LocalMtStatus | null;
+    localMtStatus: FileModelStatus | null;
     /** 下载/删除结束后刷新外层聚合状态。 */
     onRefresh: () => void;
 }
@@ -109,6 +113,20 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     /** 正在下载的项；取消时用它决定中断哪一项。 */
     const [activeItemKey, setActiveItemKey] = React.useState<PackItemKey | null>(null);
     /** 整体进度按项数均分：已完成项数 + 当前项的完成比例。 */
+    const voice = useSetting(state => state.setting('player.ttsVoice'));
+    const saveSetting = useSetting(state => state.setSetting);
+    const [previewing, setPreviewing] = React.useState(false);
+
+    /** 使用实际点读链路试听，切换音色后同一句子会命中各自缓存。 */
+    const preview = async () => {
+        setPreviewing(true);
+        try {
+            await playAudioUrl(await getTtsUrl('The best way to learn a new language is to use it every day.'));
+        } finally {
+            setPreviewing(false);
+        }
+    };
+
     const [packProgress, setPackProgress] = React.useState({ completed: 0, count: 0 });
     /** 展示用的进度与网速；由 liveRef 按固定间隔刷新。 */
     const [live, setLive] = React.useState({ percent: 0, downloaded: 0, total: 0, speed: 0 });
@@ -148,7 +166,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
 
     // 订阅主进程推送的下载进度（initRendererApis 会把 IPC 事件转成不带前缀的 window 事件）
     React.useEffect(() => {
-        const handleArchiveProgress = (event: Event) => {
+        const handleProgress = (event: Event) => {
             const detail = (event as CustomEvent<{
                 downloaded: number;
                 total: number;
@@ -160,26 +178,13 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             }
             if (detail.phase === 'idle') onRefresh();
         };
-        const handleLocalMtProgress = (event: Event) => {
-            const detail = (event as CustomEvent<{
-                downloaded: number;
-                total: number;
-                phase: LocalMtStatus['phase'];
-            }>).detail;
-            setActivePhase(detail.phase);
-            if (detail.phase === 'downloading' && detail.total > 0) {
-                trackProgress(detail.downloaded, detail.total);
-            }
-            if (detail.phase === 'idle') onRefresh();
-        };
-
-        window.addEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-        window.addEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-        window.addEventListener('local-mt-download-progress', handleLocalMtProgress);
+        window.addEventListener('tts-model-download-progress', handleProgress);
+        window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
+        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
-            window.removeEventListener('sherpa-tts-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('whisper-cpp-model-download-progress', handleArchiveProgress);
-            window.removeEventListener('local-mt-download-progress', handleLocalMtProgress);
+            window.removeEventListener('tts-model-download-progress', handleProgress);
+            window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
+            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [onRefresh, trackProgress]);
 
@@ -219,12 +224,12 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             title: t('resources.pack.itemTts'),
             description: t('resources.pack.itemTtsDesc'),
             ready: ttsStatus?.ready ?? false,
-            modelLabel: t('serviceCredentials.localTts.modelFile'),
+            modelLabel: TTS_FILES.map(file => file.path).join(', '),
             urls: ttsStatus?.downloadUrls ?? [],
-            targetPath: ttsStatus?.archivePath ?? '',
-            download: async () => { await settingsApi.downloadSherpaTtsModel(); },
-            cancel: async () => { await settingsApi.cancelSherpaTtsModelDownload(); },
-            remove: async () => { await settingsApi.deleteSherpaTtsModel(); },
+            targetPath: ttsStatus?.modelPath ?? '',
+            download: async () => { await settingsApi.downloadTtsModel(); },
+            cancel: async () => { await settingsApi.cancelTtsModelDownload(); },
+            remove: async () => { await settingsApi.deleteTtsModel(); },
         },
         {
             key: 'transcription',
@@ -403,6 +408,27 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                     )}
                 </div>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                <span className="ui-body">{t('resources.pack.voice')}</span>
+                <div className="ml-auto flex items-center gap-2">
+                    <div role="group" aria-label={t('resources.pack.voice')} className="flex rounded-lg bg-foreground/5 p-0.5">
+                        {(['otis', 'eleanor'] as const).map(value => (
+                            <Button key={value} type="button" variant="ghost" size="sm"
+                                className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm"
+                                aria-pressed={voice === value} disabled={previewing}
+                                onClick={() => void saveSetting('player.ttsVoice', value).catch(error => toast.error(String(error)))}>
+                                {t(value === 'otis' ? 'resources.pack.male' : 'resources.pack.female')}
+                            </Button>
+                        ))}
+                    </div>
+                    <Button type="button" size="sm" variant="outline" disabled={!ttsStatus?.ready || previewing}
+                        title={!ttsStatus?.ready ? t('resources.pack.needDownload') : undefined}
+                        onClick={() => void preview().catch(error => toast.error(String(error)))}>
+                        {previewing ? <Loader2 className="size-4 animate-spin" /> : <Volume2 className="size-4" />}
+                        {t('resources.pack.preview')}
+                    </Button>
+                </div>
+            </div>
 
             {downloading && (
                 <div className="space-y-2">
@@ -462,7 +488,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                         variant="outline"
                                         size="sm"
                                         className="shrink-0"
-                                        onClick={() => openFolder(item.targetPath).catch(() => null)}
+                                        onClick={() => openFolder(item.key === 'tts' ? item.targetPath + '/' + TTS_FILES[0].path : item.targetPath).catch(() => null)}
                                     >
                                         <FolderOpen className="mr-1.5 h-3.5 w-3.5" />
                                         {t('common.openFolder')}
@@ -517,7 +543,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                                     <Copy className="mr-1 h-3 w-3" />
                                                     {t('resources.pack.copyPath')}
                                                 </Button>
-                                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => openFolder(item.targetPath).catch(() => null)}>
+                                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => openFolder(item.key === 'tts' ? item.targetPath + '/' + TTS_FILES[0].path : item.targetPath).catch(() => null)}>
                                                     <FolderOpen className="mr-1 h-3 w-3" />
                                                     {t('common.openFolder')}
                                                 </Button>

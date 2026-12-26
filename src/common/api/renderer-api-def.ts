@@ -32,7 +32,7 @@ interface UIRendererDef {
         },
         return: void
     };
-    'settings/sherpa-tts-model-download-progress': { params: { percent: number; downloaded: number; total: number; phase: ModelDownloadPhase }, return: void };
+    'settings/tts-model-download-progress': { params: { downloaded: number; total: number; phase: 'idle' | 'downloading' | 'verifying' }, return: void };
     'settings/whisper-cpp-model-download-progress': { params: { percent: number; downloaded: number; total: number; phase: ModelDownloadPhase }, return: void };
     'settings/local-mt-download-progress': {
         params: { downloaded: number; total: number; phase: 'idle' | 'downloading' | 'verifying' },

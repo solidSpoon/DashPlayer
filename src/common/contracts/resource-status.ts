@@ -1,4 +1,4 @@
-import type { LocalMtStatus } from '@/common/contracts/local-mt';
+import type { FileModelStatus } from '@/common/contracts/file-model';
 import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallback';
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
@@ -10,11 +10,11 @@ import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installa
  */
 export interface ResourceStatusSnapshot {
     /** 发音模型状态。 */
-    tts: ModelInstallationStatusVO;
+    tts: FileModelStatus;
     /** 字幕识别模型状态（whisper.cpp GGUF）。 */
     transcription: ModelInstallationStatusVO;
     /** 轻量翻译模型状态。 */
-    localMt: LocalMtStatus;
+    localMt: FileModelStatus;
     /** 各功能当前的回退状态。 */
     fallback: ResourceFallbackSnapshot;
 }

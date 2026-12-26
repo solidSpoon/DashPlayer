@@ -333,6 +333,7 @@ const config: ForgeConfig = {
             async ({ buildPath, platform }) => {
                 const resources = platform === 'darwin' ? path.join(packageJson.productName + '.app', 'Contents', 'Resources') : 'resources';
                 await fs.rm(path.join(buildPath, resources, 'lib', 'llama'), { recursive: true, force: true });
+                await fs.rm(path.join(buildPath, resources, 'lib', 'sherpa-onnx'), { recursive: true, force: true });
             },
         ],
         // Linux 命名统一为不带横杠的 dashplayer：此处 executableName、各 Linux maker 的

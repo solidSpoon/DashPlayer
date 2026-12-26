@@ -46,8 +46,8 @@ export function initRendererApis(): () => void {
         window.dispatchEvent(new CustomEvent('show-toast', { detail: params }));
     });
 
-    register('settings/sherpa-tts-model-download-progress', async (params) => {
-        window.dispatchEvent(new CustomEvent('sherpa-tts-model-download-progress', { detail: params }));
+    register('settings/tts-model-download-progress', async (params) => {
+        window.dispatchEvent(new CustomEvent('tts-model-download-progress', { detail: params }));
     });
 
     register('settings/whisper-cpp-model-download-progress', async (params) => {
