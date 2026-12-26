@@ -1,4 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import { maskSensitiveValues } from '@/common/log/mask';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 
 /**
@@ -15,20 +19,35 @@ export interface PiRpcClientOptions {
     modelId: string;
     /** 附加系统提示词文本或文件路径（传给 --append-system-prompt）。 */
     appendSystemPrompt?: string;
-    /** Pi 原生会话目录；提供后启用持久化会话（不传则使用 --no-session）。 */
-    sessionDir?: string;
-    /** 配合 sessionDir 使用：为 true 时传 --continue 续接目录内最近会话。 */
+    /** 每个会话独享的原生记录目录，代理变化后从这里续接。 */
+    sessionDir: string;
     continueSession?: boolean;
-    /** 附加环境变量（如 PI_CODING_AGENT_DIR、代理等）。 */
-    env?: NodeJS.ProcessEnv;
-    /** 收到一条完整的 RPC JSON 记录时的回调。 */
-    onRecord: (record: Record<string, unknown>) => void;
+    agentDir: string;
+    toolsDir?: string;
+    /** 保留原始记录，只有回合最终结算时才附带重试后的错误。 */
+    onRecord: (record: Record<string, unknown>, finalError?: string) => void;
     /** 收到 stderr 日志输出时的回调。 */
     onStderr?: (text: string) => void;
     /** 进程退出回调。 */
     onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
     /** 进程启动或管道异常回调。 */
     onError?: (error: Error) => void;
+}
+
+/** 进程创建后环境不会再跟随主进程变动，比较时同时考虑直连规则。 */
+function proxyFingerprint(): string {
+    return JSON.stringify([process.env.HTTP_PROXY, process.env.HTTPS_PROXY, process.env.ALL_PROXY, process.env.NO_PROXY]);
+}
+
+/** 提取模型错误，避免把完整响应、鉴权信息或过长的错误栈推到界面。 */
+function modelError(value: unknown): string {
+    if (value && typeof value === 'object') {
+        const detail = value as { errorMessage?: unknown; message?: unknown };
+        value = detail.errorMessage ?? detail.message;
+    }
+    if (typeof value !== 'string' || !value.trim()) return '模型请求失败，请检查模型配置和网络连接。';
+    if (/ECONNREFUSED/i.test(value)) return '连接被拒绝，请检查网络代理和模型服务地址后重试。';
+    return maskSensitiveValues(value.trim()).slice(0, 500);
 }
 
 /**
@@ -48,6 +67,10 @@ export class PiRpcClient {
     private resolveExit!: () => void;
     private readonly exitPromise: Promise<void>;
 
+    private readonly proxy = proxyFingerprint();
+    private pendingError?: string;
+
+    /** 下载和学习共用主进程最新代理环境，只额外设置工具目录和运行目录。 */
     constructor(private readonly options: PiRpcClientOptions) {
         this.exitPromise = new Promise<void>((resolve) => {
             this.resolveExit = resolve;
@@ -57,14 +80,10 @@ export class PiRpcClient {
             '--provider', options.provider,
             '--model', options.modelId,
         ];
-        if (options.sessionDir) {
-            args.push('--session-dir', options.sessionDir);
-            if (options.continueSession) {
-                args.push('--continue');
-            }
-        } else {
-            args.push('--no-session');
-        }
+        args.push('--session-dir', options.sessionDir);
+        if (options.continueSession) args.push('--continue');
+        const lib = getRuntimeResourcePath('lib');
+        const paths = [options.toolsDir, existsSync(lib) ? lib : undefined, process.env.PATH].filter(Boolean);
         if (options.appendSystemPrompt) {
             args.push('--append-system-prompt', options.appendSystemPrompt);
         }
@@ -73,7 +92,8 @@ export class PiRpcClient {
             cwd: options.cwd,
             env: {
                 ...process.env,
-                ...options.env,
+                PI_CODING_AGENT_DIR: options.agentDir,
+                PATH: paths.join(path.delimiter),
             },
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
@@ -87,7 +107,7 @@ export class PiRpcClient {
         });
 
         this.child.stderr.on('data', (chunk: string) => {
-            if (chunk.length > 0) {
+            if (!this.disposed && chunk.length > 0) {
                 this.options.onStderr?.(chunk);
             }
         });
@@ -95,6 +115,7 @@ export class PiRpcClient {
         this.child.on('error', (error) => {
             this.exited = true;
             this.resolveExit();
+            if (this.disposed) return;
             this.logger.error('pi rpc process error', { error: error.message });
             this.options.onError?.(error);
         });
@@ -102,12 +123,21 @@ export class PiRpcClient {
         this.child.on('exit', (code, signal) => {
             this.exited = true;
             this.resolveExit();
+            if (this.disposed) return;
             if (this.stdoutBuffer.trim().length > 0) {
                 this.parseAndEmitLine(this.stdoutBuffer);
                 this.stdoutBuffer = '';
             }
             this.options.onExit?.(code, signal);
         });
+    }
+
+    /** 只在空闲回合边界调用。代理发生变化时隔离旧回调，接续原会话而不重放请求。 */
+    public forNextTurn(): PiRpcClient {
+        if (this.proxy === proxyFingerprint()) return this;
+        const replacement = new PiRpcClient({ ...this.options, continueSession: true });
+        this.dispose();
+        return replacement;
     }
 
     /**
@@ -238,14 +268,39 @@ export class PiRpcClient {
         }
     }
 
+    /** 单次失败可能触发自动重试，只有最终结算才能把错误交给业务层。 */
+    private observeTurn(record: Record<string, unknown>): string | undefined {
+        if (record.type === 'agent_start') {
+            this.pendingError = undefined;
+        } else if (record.type === 'message_update') {
+            const event = record.assistantMessageEvent as { type?: string; error?: unknown } | undefined;
+            if (event?.type === 'error') this.pendingError = modelError(event.error);
+        } else if (record.type === 'message_end') {
+            const message = record.message as { role?: string; stopReason?: string; errorMessage?: unknown } | undefined;
+            if (message?.role === 'assistant' && message.stopReason === 'error') {
+                this.pendingError = modelError(message.errorMessage ?? this.pendingError);
+            }
+        } else if (record.type === 'auto_retry_end') {
+            if (record.success === false) this.pendingError = modelError(record.finalError ?? this.pendingError);
+            if (record.success === true) this.pendingError = undefined;
+        } else if (record.type === 'agent_settled') {
+            const error = this.pendingError;
+            this.pendingError = undefined;
+            if (!record.aborted) return error;
+        }
+        return undefined;
+    }
+
+    /** 按行解析并保留原始协议记录，已替换进程的迟到事件不进入新会话。 */
     private parseAndEmitLine(rawLine: string): void {
+        if (this.disposed) return;
         const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
         if (line.trim().length === 0) {
             return;
         }
         try {
             const parsed = JSON.parse(line) as Record<string, unknown>;
-            this.options.onRecord(parsed);
+            this.options.onRecord(parsed, this.observeTurn(parsed));
         } catch (error) {
             this.logger.warn('failed to parse pi rpc jsonl line', {
                 line: line.slice(0, 200),

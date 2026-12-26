@@ -7,7 +7,7 @@ import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { storeGet } from '@/backend/infrastructure/settings/store';
 import { PiRpcClient } from '@/backend/infrastructure/agent/PiRpcClient';
-import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
+import { refreshProxy } from '@/backend/infrastructure/system/proxy/ProxyService';
 import { ensurePiLearningExtension } from '@/backend/services/learning/piLearningExtension';
 import {
     buildPiLearningSystemPrompt,
@@ -190,6 +190,7 @@ export class PiLearningServiceImpl implements PiLearningService {
             throw new Error('当前视频标识缺失，无法创建学习会话');
         }
 
+        await refreshProxy();
         const executablePath = await this.piRuntimeService.requireExecutablePath();
         const agentDir = await this.piRuntimeService.getIsolatedAgentDir('learning');
         await ensurePiLearningExtension(agentDir);
@@ -207,6 +208,8 @@ export class PiLearningServiceImpl implements PiLearningService {
         const isActive = session.vo.status === 'running' || session.vo.status === 'starting';
         if (!session.client) {
             await this.ensureProcessStarted(session, executablePath, agentDir, modelId);
+        } else if (!isActive) {
+            session.client = session.client.forNextTurn();
         }
 
         if (request.choiceReply) {
@@ -457,7 +460,6 @@ export class PiLearningServiceImpl implements PiLearningService {
         await this.evictProcessIfNeeded(session.vo.sessionId);
 
         const continueSession = await this.hasPersistedPiSessionFiles(session.piSessionsDir);
-        const env = this.buildProcessEnv(agentDir);
         const sessionId = session.vo.sessionId;
         session.disposed = false;
 
@@ -469,8 +471,8 @@ export class PiLearningServiceImpl implements PiLearningService {
             appendSystemPrompt: session.systemPromptPath,
             sessionDir: session.piSessionsDir,
             continueSession,
-            env,
-            onRecord: (record) => this.handleRpcRecord(sessionId, record),
+            agentDir,
+            onRecord: (record, error) => this.handleRpcRecord(sessionId, record, error),
             onStderr: (text) => {
                 this.appendRpcLog(sessionId, { source: 'stderr', text });
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'stderr', text });
@@ -676,39 +678,8 @@ export class PiLearningServiceImpl implements PiLearningService {
         return 'openai-completions';
     }
 
-    private buildProcessEnv(agentDir: string): NodeJS.ProcessEnv {
-        const existingPath = process.env.PATH ?? '';
-        const bundledLibDir = getRuntimeResourcePath('lib');
-        const pathEntries = fs.existsSync(bundledLibDir) ? [bundledLibDir] : [];
-        pathEntries.push(...existingPath.split(path.delimiter).filter((item) => item.length > 0));
-        const mergedPath = Array.from(new Set(pathEntries)).join(path.delimiter);
-
-        const env: NodeJS.ProcessEnv = {
-            PI_CODING_AGENT_DIR: agentDir,
-            PATH: mergedPath,
-        };
-
-        const proxyMode = storeGet('proxy.mode');
-        const proxyUrl = storeGet('proxy.url').trim();
-        if (proxyMode === 'custom' && proxyUrl.length > 0) {
-            env.HTTP_PROXY = proxyUrl;
-            env.HTTPS_PROXY = proxyUrl;
-            env.ALL_PROXY = proxyUrl;
-            env.http_proxy = proxyUrl;
-            env.https_proxy = proxyUrl;
-            env.all_proxy = proxyUrl;
-        } else if (proxyMode === 'none') {
-            env.HTTP_PROXY = '';
-            env.HTTPS_PROXY = '';
-            env.ALL_PROXY = '';
-            env.http_proxy = '';
-            env.https_proxy = '';
-            env.all_proxy = '';
-        }
-        return env;
-    }
-
-    private handleRpcRecord(sessionId: string, record: Record<string, unknown>): void {
+    /** 保留原始事件，只在自动重试结束后提交本轮最终状态。 */
+    private handleRpcRecord(sessionId: string, record: Record<string, unknown>, finalError?: string): void {
         this.appendRpcLog(sessionId, record);
         const type = record.type;
 
@@ -726,9 +697,14 @@ export class PiLearningServiceImpl implements PiLearningService {
         }
 
         if (type === 'agent_settled') {
-            const aborted = record.aborted === true;
-            this.updateStatus(sessionId, aborted ? 'aborted' : 'idle');
             const session = this.sessions.get(sessionId);
+            if (record.aborted === true) {
+                this.updateStatus(sessionId, 'aborted');
+            } else if (finalError) {
+                this.updateStatus(sessionId, 'error', finalError);
+            } else if (session?.vo.status !== 'error') {
+                this.updateStatus(sessionId, 'idle');
+            }
             if (session) {
                 void this.persistSessionNow(session);
             }
@@ -744,7 +720,7 @@ export class PiLearningServiceImpl implements PiLearningService {
         }
 
         if (type === 'message_update') {
-            const nested = record.assistantMessageEvent as { type?: unknown; delta?: unknown; error?: unknown } | undefined;
+            const nested = record.assistantMessageEvent as { type?: unknown; delta?: unknown } | undefined;
             if (!nested) {
                 return;
             }
@@ -752,9 +728,6 @@ export class PiLearningServiceImpl implements PiLearningService {
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'assistant_text_delta', delta: nested.delta });
             } else if (nested.type === 'thinking_delta' && typeof nested.delta === 'string') {
                 this.applyAndEmitEvent(sessionId, { sessionId, kind: 'assistant_thinking_delta', delta: nested.delta });
-            } else if (nested.type === 'error' && nested.error) {
-                const message = typeof nested.error === 'string' ? nested.error : JSON.stringify(nested.error);
-                this.updateStatus(sessionId, 'error', message);
             }
             return;
         }

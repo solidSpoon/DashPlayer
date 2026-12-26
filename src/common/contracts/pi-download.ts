@@ -273,7 +273,8 @@ export type PiDownloadStreamEvent =
     | {
         sessionId: string;
         kind: 'progress';
-        progress: PiDownloadProgressInfo;
+        /** 回合结束且没有最终进度时，清除已经过期的处理中提示。 */
+        progress: PiDownloadProgressInfo | null;
     }
     | {
         sessionId: string;
