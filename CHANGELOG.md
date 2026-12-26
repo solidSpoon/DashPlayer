@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.4.0](https://github.com/solidSpoon/DashPlayer/compare/v7.3.0...v7.4.0) (2026-12-26)
+
+
+### Features
+
+* **android:** 用小星星重做连接页并新增张望和歪头动画 ([8d93c75](https://github.com/solidSpoon/DashPlayer/commit/8d93c75d4850a884e6a650c147810e4ae81c4a04))
+* **android:** 重做电脑连接页并明确跨端布局稳定性规范 ([aee63ed](https://github.com/solidSpoon/DashPlayer/commit/aee63ed32911203a0df014d8c86a8abf6c9dd788))
+* 安卓连接页使用电脑与星星动效，正常启动直达主页 ([274deb0](https://github.com/solidSpoon/DashPlayer/commit/274deb06da42aefa2509e33390be68367c274cd0))
+* 支持在桌面播放器直接点击进度按钮取消字幕生成 ([6600b25](https://github.com/solidSpoon/DashPlayer/commit/6600b25fdce45c290e68cf34c27484d6bd0e9bcb))
+* 支持移动端双语播客阅读、原位取消字幕生成与安卓连接动效 ([655e00a](https://github.com/solidSpoon/DashPlayer/commit/655e00ac4b4a16ccadfb8d21e80c7de311613908))
+* 移动播放器支持双语播客阅读、视频小窗与原位字幕生成控制 ([5853ad8](https://github.com/solidSpoon/DashPlayer/commit/5853ad8fcd9feb2e4e6fe6ad600b48532f9a0786))
+
+
+### Bug Fixes
+
+* **android:** 保持连接状态切换时的控件位置稳定 ([0e45a56](https://github.com/solidSpoon/DashPlayer/commit/0e45a56974f576b77e488df361fe02fd811d9a76))
+* **android:** 连接电脑时显示进度并支持超时重试和修改地址 ([9311ed2](https://github.com/solidSpoon/DashPlayer/commit/9311ed26cd69134c58d5e31fbb0e263a1c9d3c4f))
+* 代理切换后续接 Pi 会话并显示重试后的最终失败原因 ([eb6c97a](https://github.com/solidSpoon/DashPlayer/commit/eb6c97ace10e62e2c5ef24440bbd8ff2a66fbffb))
+* 修复系统代理切换后下载仍使用旧地址、失败后停在启动状态的问题 ([395ca32](https://github.com/solidSpoon/DashPlayer/commit/395ca32969cff8c1466388f0aafff901352cac30))
+* 启动时已有系统代理也持续跟踪网络变化 ([298da2a](https://github.com/solidSpoon/DashPlayer/commit/298da2a4013220e96d2ffe7d3036c958a7cb053c))
+* 缩窄本地字幕译文的中文间距并保留缓存原文 ([84ced09](https://github.com/solidSpoon/DashPlayer/commit/84ced093f9a94e31bbcf4bdf95d7123d98acced7))
+
 ## [7.3.0](https://github.com/solidSpoon/DashPlayer/compare/v7.2.2...v7.3.0) (2026-12-19)
 
 
