@@ -57,7 +57,7 @@ const SideBar = ({ compact }: SideBarProps) => {
             <div className="workspace-links">
                 {item(
                     t('playbackLab'),
-                    `/player/${videoId}?sideBarAnimation=false`,
+                    videoId ? `/player/${videoId}` : '/player',
                     'pa-player',
                     <Video />
                 )}

@@ -11,7 +11,6 @@ import { getRendererLogger } from '@/fronted/log/simple-logger';
 import { usePlayerBridge } from '@/fronted/features/player/hooks/usePlayerBridge';
 import { useNavigate } from 'react-router-dom';
 import { usePlayerState } from '@/fronted/features/player/playerState';
-import PlaybackEmptyState from './EmptyState';
 import LearningPage from '@/fronted/features/chat/LearningPage';
 import useChatPanel from '@/fronted/features/chat/chatStore';
 
@@ -39,7 +38,7 @@ interface AmbientGeometry {
 }
 
 /** 仅在预览时绘制边框和阴影，返回沉浸模式时直接恢复全幅画面。 */
-const PlaybackLayout = ({ isPreview }: { isPreview: boolean }) => {
+const PlaybackLayout = ({ isPreview, startPaused }: { isPreview: boolean; startPaused: boolean }) => {
     const fullScreen = useLayout((s) => s.fullScreen);
     const podcastMode = useLayout(s => s.podcastMode);
     const hasSource = usePlayerState((s) => !!s.src);
@@ -49,7 +48,7 @@ const PlaybackLayout = ({ isPreview }: { isPreview: boolean }) => {
     const [sizeIa, setSizeIa] = useLocalStorage<number>('split-size-ia', 80);
     const [sizeIb, setSizeIb] = useLocalStorage<number>('split-size-ib', 20);
     const navigate = useNavigate();
-    const { handlePlayerReady, handleAutoPlayNext } = usePlayerBridge(navigate);
+    const { handlePlayerReady, handleAutoPlayNext } = usePlayerBridge(navigate, startPaused);
 
     const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
     const ambientCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -233,15 +232,11 @@ const PlaybackLayout = ({ isPreview }: { isPreview: boolean }) => {
     );
 
     if (!hasSource) {
-        return (
-            <div className={containerClass}>
-                <PlaybackEmptyState className="w-full" />
-            </div>
-        );
+        return <div className={containerClass} />;
     }
 
     return (
-        <div ref={rootContainerRef} className={containerClass}>
+        <div ref={rootContainerRef} className={containerClass} inert={startPaused}>
             {/* 顶层全局真实空间环境光 Canvas：覆盖整个播放器窗口；模糊已在低分画布内完成，scale-110 避免边缘暗边 */}
             <canvas
                 ref={ambientCanvasRef}

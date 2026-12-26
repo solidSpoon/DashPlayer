@@ -6,12 +6,12 @@ import { fileBrowserApi } from './fileBrowserApi';
 
 const logger = getRendererLogger('WatchHistory');
 
-/** 立即展示索引，目录同步结束后只刷新原路径的缓存，避免切换目录时串页。 */
-export function useWatchHistory(folder = '') {
+/** 立即展示索引并在同步后刷新原路径。已有指定影片时可停用列表请求。 */
+export function useWatchHistory(folder = '', enabled = true) {
     const { mutate } = useSWRConfig();
     const key = [apiPath('watch-history/list'), folder] as const;
-    const list = useSWR(key, () => fileBrowserApi.listWatchHistory(folder));
-    const refresh = useSWR([apiPath('watch-history/refresh'), folder], async () => {
+    const list = useSWR(enabled ? key : null, () => fileBrowserApi.listWatchHistory(folder));
+    const refresh = useSWR(enabled ? [apiPath('watch-history/refresh'), folder] : null, async () => {
         await fileBrowserApi.refreshWatchHistory(folder);
         await mutate(key);
         return true;

@@ -58,9 +58,7 @@
     "emptyState": {
         "heroTitle": "Start your English learning journey",
         "heroDescription": "Pick a video and improve your English with bilingual subtitles and smart learning tools.",
-        "ready": "Ready to go",
-        "continueWatching": "Continue",
-        "restartWatching": "Restart"
+        "continueWatching": "Continue"
     },
     "speedSlider": {
         "favoriteHint": "Check your preferred speeds, then press {{shortcut}} to cycle through them.",

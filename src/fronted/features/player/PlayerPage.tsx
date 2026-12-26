@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import { useIsFirstRender } from '@uidotdev/usehooks';
 import { motion, useReducedMotion } from 'framer-motion';
-import {useLocation, useParams, useSearchParams} from 'react-router-dom';
+import {useLocation, useNavigate, useNavigationType, useParams, useSearchParams} from 'react-router-dom';
 import useLayout, {cpW} from '@/fronted/hooks/useLayout';
 import {cn} from '@/fronted/lib/utils';
 import FileBrowser from '@/fronted/features/file-browser/components/FileBrowser';
@@ -13,6 +13,8 @@ import PlayerShortcut from '@/fronted/features/player/components/PlayerShortcut'
 import SideBar from '@/fronted/components/layout/SideBar';
 import useChatPanel from '@/fronted/features/chat/chatStore';
 import useSWR from 'swr';
+import { useWatchHistory, useHistoryPreview } from '../file-browser/useWatchHistory';
+import PlaybackEmptyState from './components/srt-layout/EmptyState';
 import PlaybackLayout from '@/fronted/features/player/components/srt-layout/Layout';
 import {SWR_KEY, swrMutate} from '@/fronted/lib/swr-util';
 import PathUtil from '@/common/utils/PathUtil';
@@ -35,9 +37,9 @@ const MODE_SWITCH_TOAST_ID = 'mode-switch-toast';
 /** 根据窗口尺寸排列控制面板和文件列表，仅让顶行面板避开窗口按钮和标题栏拖动区。 */
 const PlayerWithControlsPage = () => {
     const {videoId} = useParams();
-    const [_searchParams, setSearchParams] = useSearchParams();
+    const [searchParams] = useSearchParams();
     // dev/qa 入口：`?file=` 直接把路径换成观看记录，跳过「入库 → 点进去」的前置（打包版忽略）
-    const devEntry = useDevPlayerEntry(_searchParams);
+    const devEntry = useDevPlayerEntry(searchParams);
     // 请求了 dev 入口就必须等它给出记录 ID，不能拿路由里的占位 ID 去查详情
     const effectiveVideoId = devEntry.requested ? devEntry.videoId : videoId;
     const {data: video} = useSWR(
@@ -50,6 +52,36 @@ const PlayerWithControlsPage = () => {
     const showSideBar = useLayout((state) => state.showSideBar);
     const uiFullScreen = useLayout((s) => s.fullScreen);
     const videoLoaded = useFile((s) => s.videoLoaded);
+    const navigate = useNavigate();
+    const { data: history } = useWatchHistory('', !effectiveVideoId && !devEntry.requested);
+    const recent = useHistoryPreview(!effectiveVideoId ? history?.[0] : undefined, true);
+    const location = useLocation();
+    // 历史回退会带回原有的路由状态，只有本次主动选片才允许自动播放。
+    const playOnOpen = useNavigationType() === 'PUSH' && location.state?.playOnOpen === true;
+    const [entry, setEntry] = useState(() => devEntry.requested || playOnOpen ? null : { id: effectiveVideoId });
+    const startPaused = entry !== null && entry.id === effectiveVideoId;
+
+    // 仅跨页面进入时展示海报，页内选片、连续播放和普通暂停均不重新遮挡画面。
+    if (entry && !startPaused) setEntry(null);
+    useEffect(() => {
+        if (!startPaused) return;
+        return usePlayer.subscribe((state, previous) => {
+            if (state.playing && !previous.playing) setEntry(null);
+        });
+    }, [startPaused]);
+
+    /** 海报与圆钮都收起控制面板并开始播放，媒体仍在准备时由就绪回调接手。 */
+    const startPlayback = () => {
+        useLayout.getState().changeSideBar(false);
+        if (!effectiveVideoId && recent) {
+            navigate(`/player/${recent.id}`);
+            return;
+        }
+        if (!effectiveVideoId) return;
+        setEntry(null);
+        if (videoLoaded && !usePlayer.getState().playing) playerActions.play();
+    };
+
     const w = cpW.bind(
         null,
         useLayout((s) => s.width)
@@ -58,7 +90,6 @@ const PlayerWithControlsPage = () => {
         null,
         useLayout((s) => s.height)
     );
-    const location = useLocation();
     const referrer = location.state && location.state.referrer;
     logger.debug('page referrer', {referrer});
     const windowButtonsVisibleRef = useRef<boolean | null>(null);
@@ -133,8 +164,7 @@ const PlayerWithControlsPage = () => {
         const runEffect = () => {
             logger.debug('video effect triggered', {video});
             if (!video) {
-                // 菜单页与播放器共用同一页面实例，离开播放器时必须清理旧媒体上下文，
-                // 否则返回同一个视频时路径和 videoId 不变，播放器不会重新触发 ready。
+                // 路由没有指定影片或新详情尚未到达时，避免沿用上一条记录。
                 lastProbedVideoRef.current = null;
                 useFile.getState().clear();
                 usePlayerRepairStore.getState().resetForFile(null);
@@ -272,7 +302,7 @@ const PlayerWithControlsPage = () => {
         let cancelled = false;
 
         /**
-         * 在当前视频完成 ready、恢复进度并发出播放指令后，再匹配和解析字幕。
+         * 在当前视频完成 ready、恢复进度后，再匹配和解析字幕。
          *
          * 同时校验 store 中的实时状态，避免切换视频时沿用上一条记录的
          * `videoLoaded` 快照，导致新视频尚未 ready 就开始解析字幕。
@@ -333,17 +363,6 @@ const PlayerWithControlsPage = () => {
             cancelled = true;
         };
     }, [video, videoLoaded]);
-    // 只补充 sideBarAnimation，保留 URL 上已有的参数（如 dev/qa 的 `?file=`）
-    useEffect(() => {
-        setSearchParams((prev) => {
-            if (prev.get('sideBarAnimation') === 'true') {
-                return prev;
-            }
-            const next = new URLSearchParams(prev);
-            next.set('sideBarAnimation', 'true');
-            return next;
-        });
-    }, [setSearchParams]);
     const showPlayer = w('md') && h('md');
     const showPreview = showSideBar && showPlayer;
     const reduceMotion = useReducedMotion();
@@ -468,11 +487,19 @@ const PlayerWithControlsPage = () => {
                             : undefined,
                     }}
                 >
-                    <PlaybackLayout isPreview={preview !== null} />
+                    <PlaybackLayout isPreview={preview !== null} startPaused={startPaused} />
+                    {startPaused && (
+                        <PlaybackEmptyState
+                            featured={effectiveVideoId ? video : recent}
+                            pending={effectiveVideoId ? video === undefined : !history}
+                            onPlay={startPlayback}
+                            isPreview={preview !== null}
+                        />
+                    )}
                 </div>
                 {/* 播放类快捷键在学习页打开期间停用（见 PlayerShortcut）；控制面板与字幕列表保持可用 */}
-                <PlayerNoticeDock/>
-                <ControlButton/>
+                {(!startPaused || mediaErrorCode !== null) && <PlayerNoticeDock />}
+                <ControlButton onEnter={startPlayback} />
                 <PlayerShortcut/>
 
             </div>

@@ -1,7 +1,7 @@
 /**
  * 负责把文件状态、字幕解析、播放历史和播放器 store 串起来。
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { playerActions } from '@/fronted/features/player/components/PlayerActions';
 import { usePlayer } from '@/fronted/features/player/playerStore';
 import useFile from '@/fronted/features/file-browser/fileStore';
@@ -34,9 +34,11 @@ async function waitForPlayerDuration(timeoutMs = 1500): Promise<number> {
 }
 
 /**
- * 绑定播放器所需的外部副作用，并返回页面层直接使用的桥接事件。
+ * 绑定播放源并返回就绪和连播回调。跨页进入时只恢复进度，显式播放后再允许出声。
+ * @param navigate 播放下一条记录时使用的页内导航。
+ * @param startPaused 当前记录是否仍在等待用户确认播放。
  */
-export function usePlayerBridge(navigate: (path: string) => void) {
+export function usePlayerBridge(navigate: (path: string) => void, startPaused: boolean) {
     const videoPath = useFile((s) => s.videoPath);
     const playbackPath = useFile((s) => s.playbackPath);
     const subtitlePath = useFile((s) => s.subtitlePath);
@@ -47,22 +49,30 @@ export function usePlayerBridge(navigate: (path: string) => void) {
     const subtitleReloadToken = useFile((s) => s.subtitleReloadToken);
 
     const effectiveMediaPath = playbackPath ?? videoPath;
-    const lastLoadedFileRef = useRef<string | undefined>(undefined);
+    const readyRequest = useRef<{ path: string } | null>(null);
+    const pauseOnReady = useRef(startPaused);
+    useLayoutEffect(() => {
+        pauseOnReady.current = startPaused;
+    }, [startPaused]);
 
     // 开启智能自动剪裁后，在常驻播放桥接层追踪真实有效观看时长
     useAutoClipOnWatch({ videoPath, srtHash, subtitlePath });
 
+    // 与收藏和配音页在同一阶段交接播放源，先清理上一页，再设置当前媒体。
     useEffect(() => {
-        lastLoadedFileRef.current = undefined;
-    }, [effectiveMediaPath]);
-
-    useEffect(() => {
-        if (StrUtil.isBlank(effectiveMediaPath)) {
+        playerActions.setSource(effectiveMediaPath ? UrlUtil.toUrl(effectiveMediaPath) : null);
+        return () => {
+            readyRequest.current = null;
+            const file = useFile.getState();
+            if (file.videoLoaded && file.videoPath && (file.playbackPath ?? file.videoPath) === effectiveMediaPath) {
+                const currentPosition = usePlayer.getState().internal.exactPlayTime;
+                void playerApi.updateProgress({ file: file.videoPath, currentPosition }).catch((error) => {
+                    logger.error('failed to update watch history progress', { error: String(error) });
+                });
+                useFile.setState({ videoLoaded: false });
+            }
             playerActions.setSource(null);
-            return;
-        }
-        const fileUrl = UrlUtil.toUrl(effectiveMediaPath!);
-        playerActions.setSource(fileUrl);
+        };
     }, [effectiveMediaPath]);
 
     useEffect(() => {
@@ -284,7 +294,7 @@ export function usePlayerBridge(navigate: (path: string) => void) {
      * PlayerEngine 的 onReady 回调（canplay 事件）：恢复播放进度并把视频标记为已加载。
      *
      * onReady 在每次 seek/缓冲完成后都会重放（训练模式连续 seek 时可达每秒数次），
-     * 靠 lastLoadedFileRef 幂等去重；守卫命中是常规路径，只在 debug 级留下痕迹。
+     * 按媒体路径去重；守卫命中是常规路径，只在 debug 级留下痕迹。
      */
     const handlePlayerReady = useCallback(async () => {
         const logicalFile = useFile.getState().videoPath;
@@ -294,7 +304,7 @@ export function usePlayerBridge(navigate: (path: string) => void) {
             videoId: currentVideoId,
             videoPath: logicalFile,
             playbackPath: activeMediaPath,
-            lastLoadedFile: lastLoadedFileRef.current,
+            lastLoadedFile: readyRequest.current?.path,
             videoLoaded: useFile.getState().videoLoaded,
         });
         if (StrUtil.isBlank(logicalFile) || StrUtil.isBlank(activeMediaPath) || StrUtil.isBlank(currentVideoId)) {
@@ -304,13 +314,17 @@ export function usePlayerBridge(navigate: (path: string) => void) {
             });
             return;
         }
-        if (lastLoadedFileRef.current === activeMediaPath) {
+        if (readyRequest.current?.path === activeMediaPath) {
             return;
         }
+        const request = { path: activeMediaPath };
+        readyRequest.current = request;
         try {
             const result = await playerApi.getPlayerDetail(currentVideoId);
+            if (readyRequest.current !== request) return;
             const progress = result?.current_position ?? 0;
             const duration = await waitForPlayerDuration();
+            if (readyRequest.current !== request) return;
             const resumeTime = computeResumeTime({ progress, duration });
             logger.debug('jumping to history progress', { progress, duration, resumeTime });
 
@@ -318,12 +332,12 @@ export function usePlayerBridge(navigate: (path: string) => void) {
                 await playerApi.updateProgress({ file: logicalFile, currentPosition: 0 });
             }
 
-            playerActions.seekTo({ time: resumeTime });
-            playerActions.play();
-            lastLoadedFileRef.current = activeMediaPath;
+            if (readyRequest.current !== request) return;
+            playerActions.seekTo({ time: resumeTime, play: !pauseOnReady.current });
         } catch (error) {
             logger.error('failed to jump to history progress', { error: error instanceof Error ? error.message : String(error) });
         }
+        if (readyRequest.current !== request) return;
         useFile.getState().loadedVideo(activeMediaPath);
         logger.info('player ready callback completed', {
             videoId: currentVideoId,
@@ -340,7 +354,9 @@ export function usePlayerBridge(navigate: (path: string) => void) {
             return;
         }
         try {
+            const request = readyRequest.current;
             const nextVideo = await playerApi.getNextVideo(currentVideoId);
+            if (!request || readyRequest.current !== request) return;
             if (nextVideo) {
                 logger.info('auto playing next video', { fileName: nextVideo.fileName });
                 navigate(`/player/${nextVideo.id}`);

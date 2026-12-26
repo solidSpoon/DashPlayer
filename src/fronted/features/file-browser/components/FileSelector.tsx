@@ -1,4 +1,5 @@
 import React from 'react';
+import type { NavigateFunction } from 'react-router-dom';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import { cn } from '@/fronted/lib/utils';
 import { Button } from '@/fronted/components/ui/button';
@@ -14,7 +15,15 @@ import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import { useTranslation } from 'react-i18next';
 import { FileVideo } from 'lucide-react';
 
+/** 将文件选择和观看记录转换为播放器操作。 */
 export class FileAction {
+    /** 主动选片时直接进入沉浸播放，返回历史页面时不重复触发。 */
+    public static async openAndPlay(navigate: NavigateFunction, id: string) {
+        await fileBrowserApi.changeWindowSize('player');
+        useLayout.getState().changeSideBar(false);
+        navigate(`/player/${id}`, { state: { playOnOpen: true } });
+    }
+
 
     public static playerAction(navigate: (s: string) => void) {
         return async (ps: string[]) => {
@@ -37,7 +46,8 @@ export class FileAction {
 
     }
 
-    public static playerAction2(navigate: (s: string) => void) {
+    /** 打开所选媒体并播放。只选中字幕时沿用当前影片。 */
+    public static playerAction2(navigate: NavigateFunction) {
         return async (ps: string[]) => {
             if (ps.length === 1 && MediaUtil.isSubtitle(ps[0])) {
                 const videoPath = useFile.getState().videoPath;
@@ -47,9 +57,7 @@ export class FileAction {
                 }
             } else {
                 const [id] = await fileBrowserApi.createWatchHistory(ps);
-                await fileBrowserApi.changeWindowSize('player');
-                useLayout.getState().changeSideBar(false);
-                navigate(`/player/${id}`);
+                await FileAction.openAndPlay(navigate, id);
             }
             await swrMutate(SWR_KEY.PLAYER_P);
             await swrApiMutate('watch-history/list');

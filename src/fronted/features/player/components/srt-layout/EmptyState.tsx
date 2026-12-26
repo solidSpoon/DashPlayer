@@ -1,182 +1,85 @@
-import React, {useCallback} from 'react';
 import useSWR from 'swr';
-import {useNavigate} from 'react-router-dom';
-import {Play, Film} from 'lucide-react';
-import {Button} from '@/fronted/components/ui/button';
-import {cn} from '@/fronted/lib/utils';
-import { useHistoryPreview, useWatchHistory } from '@/fronted/features/file-browser/useWatchHistory';
-import {SWR_KEY} from '@/fronted/lib/swr-util';
+import { Play, Disc3, Film } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { cn } from '@/fronted/lib/utils';
+import { SWR_KEY } from '@/fronted/lib/swr-util';
+import { computeResumeTime } from '@/fronted/lib/playerResume';
 import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import PathUtil from '@/common/utils/PathUtil';
 import UrlUtil from '@/common/utils/UrlUtil';
 import MediaUtil from '@/common/utils/MediaUtil';
 import TimeUtil from '@/common/utils/TimeUtil';
-import {getRendererLogger} from '@/fronted/log/simple-logger';
-import { playerApi } from '@/fronted/features/player/playerApi';
-import { useTranslation as useI18nTranslation } from 'react-i18next';
+import { playerApi } from '../../playerApi';
+import { usePlayer } from '../../playerStore';
+import useFile from '../../../file-browser/fileStore';
 
-const logger = getRendererLogger('PlaybackEmptyState');
-
+/** 首次进入播放页时展示指定影片，无指定影片时使用最近观看记录。 */
 type PlaybackEmptyStateProps = {
-    className?: string;
+    featured?: WatchHistoryVO | null;
+    pending: boolean;
+    isPreview: boolean;
+    onPlay: () => void;
 };
 
-/** 展示最近观看项，未知时长时允许从原进度继续。 */
-const PlaybackEmptyState: React.FC<PlaybackEmptyStateProps> = ({className}) => {
-    const { t } = useI18nTranslation('player');
-    const navigate = useNavigate();
-    const { data: history } = useWatchHistory();
-    const featured = useHistoryPreview(history?.[0], true);
-    const isAudio = featured ? MediaUtil.isAudio(featured.fileName) : false;
-
-    // 仅在已知有效时长时判断是否接近片尾。
-    const hasProgress = featured && featured.current_position !== undefined && featured.current_position > 0;
-    const isNearEnd = featured && featured.duration > 0 && featured.current_position !== undefined ?
-        (featured.duration - featured.current_position) <= 5 : false;
-
-    const {data: thumbnail} = useSWR<string | null>(
-        featured && !isAudio
-            ? [
-                SWR_KEY.SPLIT_VIDEO_THUMBNAIL,
-                featured.basePath,
-                featured.fileName,
-                featured.current_position ?? 0,
-                'ultra' // Use ultra quality for HD background
-            ]
-            : null,
-        async ([, basePath, fileName, time]) => {
-            return await playerApi.getThumbnail({
-                filePath: PathUtil.join(basePath as string, fileName as string),
-                time: time as number,
-                quality: 'ultra', // Ultra HD quality
-                width: 1920, // Full HD width
-                format: 'jpg'
-            });
-        }
+/** 使用与播放器一致的片尾判定，固定片名、进度和播放入口，封面到达只改变背景。 */
+export default function PlaybackEmptyState({ featured, pending, isPreview, onPlay }: PlaybackEmptyStateProps) {
+    const { t } = useTranslation('player');
+    const ready = useFile((s) => s.videoLoaded && s.videoId === featured?.id);
+    const duration = usePlayer((s) => ready ? s.duration : featured?.duration ?? 0);
+    const position = usePlayer((s) => ready ? s.seekTime.time : featured?.current_position ?? 0);
+    const progress = computeResumeTime({ progress: position, duration });
+    const audio = featured && MediaUtil.isAudio(featured.fileName);
+    const path = featured && !audio ? featured.playbackPath ?? PathUtil.join(featured.basePath, featured.fileName) : null;
+    const { data: thumbnail } = useSWR(
+        path ? [SWR_KEY.SPLIT_VIDEO_THUMBNAIL, path, progress, 'ultra'] : null,
+        ([, filePath, time]) => playerApi.getThumbnail({ filePath, time, quality: 'ultra', width: 1920, format: 'jpg' }),
+        { revalidateOnFocus: false }
     );
-
-    const handleNavigate = useCallback((target: WatchHistoryVO | undefined) => {
-        if (!target) {
-            return;
-        }
-        navigate(`/player/${target.id}`);
-    }, [navigate]);
-
-    const handleContinue = useCallback(() => {
-        handleNavigate(featured);
-    }, [handleNavigate, featured]);
-
-    const handleRestart = useCallback(async () => {
-        if (!featured) {
-            return;
-        }
-        try {
-            await playerApi.updateProgress({
-                file: PathUtil.join(featured.basePath, featured.fileName),
-                currentPosition: 0,
-            });
-        } catch (error) {
-            logger.error('failed to reset watch progress', {
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
-        handleNavigate(featured);
-    }, [featured, handleNavigate]);
-
-    if (!featured) {
-        return (
-            <div className={cn(
-                'relative h-full w-full overflow-hidden',
-                'bg-gradient-to-br from-slate-900 to-black',
-                className
-            )}>
-                <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
-                <div className="relative mx-auto flex h-full max-w-5xl flex-col items-center justify-center px-6 text-center">
-                    <div className="mb-6">
-                        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/10">
-                            <Film className="h-10 w-10 text-white/80" />
-                        </div>
-                    </div>
-
-                    <h1 className="text-white font-bold leading-tight text-6xl sm:text-7xl md:text-8xl">
-                        {t('emptyState.heroTitle')}
-                    </h1>
-                    <p className="mt-4 text-white/85 leading-snug text-2xl sm:text-3xl md:text-4xl">
-                        {t('emptyState.heroDescription')}
-                    </p>
-
-                    <div className="mt-6 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xl text-white/80 ring-1 ring-white/10">
-                        <span className="h-3 w-3 rounded-full bg-emerald-400 animate-pulse" />
-                        {t('emptyState.ready')}
-                    </div>
-                </div>
-            </div>
-        );
-    }
 
     return (
-        <div className={cn('relative h-full w-full overflow-hidden', className)}>
-            {/* 背景与遮罩 */}
-            <div className="absolute inset-0">
-                {thumbnail ? (
-                    <img
-                        src={UrlUtil.toUrl(thumbnail)}
-                        alt={featured.fileName}
-                        className="h-full w-full object-cover"
-                    />
-                ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-black">
-                        <Film className="h-24 w-24 text-zinc-600" />
-                    </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent" />
-            </div>
-
-            {/* 内容区 */}
-            <div className="relative flex h-full flex-col justify-end px-6 pb-12 sm:px-8 md:px-12 lg:px-16">
-                <div className="max-w-5xl space-y-6">
-                    <h1 className="line-clamp-2 text-white font-bold leading-tight text-3xl sm:text-4xl md:text-5xl drop-shadow-md">
-                        {featured.fileName}
-                    </h1>
-
-                    {hasProgress && featured.duration > 0 && (
-                        <div className="space-y-1.5 max-w-md">
-                            <div className="flex items-center justify-between text-xs font-mono font-medium text-white/80">
-                                <span>{t('emptyState.continueWatching')}</span>
-                                <span>
-                                    {TimeUtil.secondToTimeStrCompact(featured.current_position ?? 0)} / {TimeUtil.secondToTimeStrCompact(featured.duration)}
-                                </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20 backdrop-blur-sm">
-                                <div
-                                    className="h-full bg-white transition-all duration-300 rounded-full"
-                                    style={{
-                                        width: `${Math.min(100, Math.max(0, ((featured.current_position ?? 0) / featured.duration) * 100))}%`
-                                    }}
-                                />
-                            </div>
-                        </div>
-                    )}
-
-                    <div className="flex flex-col gap-4 sm:flex-row pt-1">
-                        <Button
-                            className="
-                                group flex items-center gap-2.5 h-12 rounded-xl
-                                bg-white px-7 text-base sm:text-lg font-semibold text-black
-                                hover:bg-zinc-100 focus:outline-none focus:ring-2 focus:ring-white/40
-                                active:scale-95 transition shadow-lg
-                            "
-                            onClick={hasProgress && !isNearEnd ? handleContinue : handleRestart}
-                            aria-label={hasProgress && !isNearEnd ? t('emptyState.continueWatching') : t('emptyState.restartWatching')}
-                        >
-                            <Play className="h-5 w-5 fill-black" />
-                            {hasProgress && !isNearEnd ? t('emptyState.continueWatching') : t('emptyState.restartWatching')}
-                        </Button>
-                    </div>
+        <div className={cn('group absolute inset-0 z-20 overflow-hidden bg-[#101115] text-white', isPreview && 'rounded-[34px]')}>
+            {thumbnail && <img src={UrlUtil.toUrl(thumbnail)} alt="" className="absolute inset-0 size-full object-cover motion-safe:transition-transform motion-safe:duration-[1400ms] motion-safe:ease-out motion-safe:group-hover:scale-[1.035]" />}
+            {audio && (
+                <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_35%,#b67845,#45292c_48%,#101115_80%)]">
+                    <Disc3 className="absolute -right-[6%] top-[5%] size-[90%] text-amber-100/25" strokeWidth={0.35} />
                 </div>
-            </div>
+            )}
+            <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(7,8,12,.84),transparent_82%),linear-gradient(0deg,rgba(7,8,12,.94),transparent_75%)]" />
+            <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_68%_35%,transparent_26%,rgba(0,0,0,.38))] motion-safe:transition-opacity motion-safe:duration-700 group-hover:opacity-30" />
+            {featured && (
+                <button type="button" onClick={onPlay}
+                    aria-label={progress > 0 ? t('emptyState.continueWatching') : t('controlBar.play')}
+                    className="absolute inset-0 z-10 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white" />
+            )}
+            {featured ? (
+                <div className="absolute bottom-[12%] left-[6%] flex w-[75%] flex-col items-start gap-[3vh]">
+                    <h1 className="line-clamp-3 text-balance break-words text-[clamp(32px,4.1vw,84px)] leading-[1.09] font-bold tracking-[-0.035em]" title={featured.fileName}>
+                        {PathUtil.parse(featured.fileName).name}
+                    </h1>
+                    <div className="flex h-6 w-[min(36vw,540px)] items-center gap-5">
+                        {duration > 0 && (
+                            <>
+                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
+                                    <div className="h-full bg-[#ffcc52]" style={{ width: `${progress / duration * 100}%` }} />
+                                </div>
+                                <span className="text-[clamp(14px,1.25vw,22px)] font-medium tabular-nums text-white/85">
+                                    {TimeUtil.secondToTimeStrCompact(progress)} / {TimeUtil.secondToTimeStrCompact(duration)}
+                                </span>
+                            </>
+                        )}
+                    </div>
+                    <span aria-hidden className="flex h-[clamp(48px,5vw,78px)] cursor-pointer items-center gap-3 rounded-xl bg-white px-[2.3vw] text-[clamp(18px,1.6vw,30px)] font-semibold text-black shadow-lg transition-colors group-hover:bg-[#ffda79] group-focus-within:bg-[#ffda79] group-active:bg-[#ffca45]">
+                        <Play className="size-[1.1em] fill-current" />
+                        {progress > 0 ? t('emptyState.continueWatching') : t('controlBar.play')}
+                    </span>
+                </div>
+            ) : !pending && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 text-center">
+                    <Film className="size-16 text-amber-300" strokeWidth={1.5} />
+                    <h1 className="text-4xl font-semibold">{t('emptyState.heroTitle')}</h1>
+                    <p className="text-xl text-white/70">{t('emptyState.heroDescription')}</p>
+                </div>
+            )}
         </div>
     );
-};
-
-export default PlaybackEmptyState;
+}

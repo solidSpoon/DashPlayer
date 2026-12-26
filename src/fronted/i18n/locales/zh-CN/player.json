@@ -58,9 +58,7 @@
     "emptyState": {
         "heroTitle": "开启英语学习之旅",
         "heroDescription": "选择视频，通过双语字幕和智能学习工具提升英语水平。",
-        "ready": "准备就绪",
-        "continueWatching": "继续观看",
-        "restartWatching": "重新观看"
+        "continueWatching": "继续观看"
     },
     "speedSlider": {
         "favoriteHint": "勾选常用速度，按快捷键 {{shortcut}} 即可在这些速度间循环切换。",

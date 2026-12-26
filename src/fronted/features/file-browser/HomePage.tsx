@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
-import useLayout from '@/fronted/hooks/useLayout';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListCard from '@/fronted/features/file-browser/components/project-list-card';
 import { Button } from '@/fronted/components/ui/button';
@@ -33,13 +32,10 @@ const HomePage = () => {
     const { t } = useI18nTranslation('nav');
     const { t: tc } = useI18nTranslation('common');
     const navigate = useNavigate();
-    const changeSideBar = useLayout((s) => s.changeSideBar);
 
     /** 在播放器尺寸下打开指定记录，同时收起导航。 */
     async function handleClickById(vId: string) {
-        await fileBrowserApi.changeWindowSize('player');
-        changeSideBar(false);
-        navigate(`/player/${vId}`);
+        await FileAction.openAndPlay(navigate, vId);
     }
 
     const { data: history, error: failed } = useWatchHistory();
