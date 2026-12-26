@@ -25,8 +25,8 @@ import FavouritePage from '@/fronted/features/favourite/FavouritePage';
 import VideoLearningPage from '@/fronted/features/video-learning/VideoLearningPage';
 import DubbingExportPage from '@/fronted/features/dubbing/DubbingExportPage';
 import DownloadPage from '@/fronted/features/download/DownloadPage';
-import { OnboardingView } from '@/fronted/features/onboarding/OnboardingView';
-import { getOnboardingCompletedVersion } from '@/fronted/features/onboarding/onboardingApi';
+import { CURRENT_ONBOARDING_VERSION, OnboardingView } from '@/fronted/features/onboarding/OnboardingView';
+import { getOnboardingCompletedVersion, markOnboardingCompleted } from '@/fronted/features/onboarding/onboardingApi';
 import { MigrationFailureGate } from '@/fronted/features/migration-failure/MigrationFailureGate';
 import { getMigrationFailureDetail } from '@/fronted/features/migration-failure/migrationFailureApi';
 import type { MigrationFailureDetail } from '@/common/contracts/migration-failure';
@@ -46,13 +46,14 @@ const UPDATE_TOAST_ID = 'update-available';
  */
 type StartupGate =
     | { kind: 'migration-failure'; failure: MigrationFailureDetail }
-    | { kind: 'onboarding' }
+    | { kind: 'onboarding'; upgrade: boolean }
+    | { kind: 'error'; message: string }
     | { kind: 'main' };
 
 /**
  * 启动门槛判定期间的过渡态。
  *
- * 判定只等一轮 IPC 往返，但主界面挂载很重（首页会立即拉列表、改窗口尺寸），
+ * 主界面挂载很重（首页会立即拉列表、改窗口尺寸），
  * 所以这里只给一个轻量加载指示：既不先渲染主界面再切走，也不留一片空白。
  */
 const StartupLoading: React.FC = () => {
@@ -68,6 +69,21 @@ const StartupLoading: React.FC = () => {
     );
 };
 
+/** 恢复页优先。旧版用户只检查本次新增的发音包，完成或跳过后不再打扰。 */
+async function resolveStartupGate(): Promise<StartupGate> {
+    const failure = await getMigrationFailureDetail();
+    if (failure.failed) return { kind: 'migration-failure', failure };
+    const version = await getOnboardingCompletedVersion();
+    if (version === null) return { kind: 'onboarding', upgrade: false };
+    if (version === '1') {
+        const status = await backendClient.call('tts/models/status');
+        if (!status.ready) return { kind: 'onboarding', upgrade: true };
+        await markOnboardingCompleted(CURRENT_ONBOARDING_VERSION);
+    }
+    return { kind: 'main' };
+}
+
+/** 先确定启动入口，再挂载对应页面。 */
 export const App = () => {
     const { t } = useI18nTranslation('toast');
     const theme = useSetting((s) => s.values.get('appearance.theme'));
@@ -75,28 +91,16 @@ export const App = () => {
     /** 当前生效的启动门槛；null 表示两个门槛都还没读出结果。 */
     const [gate, setGate] = React.useState<StartupGate | null>(null);
 
-    // 两个门槛并行读取、统一裁决，避免各自为政时互相覆盖；
-    // 单次读取失败按「该门槛不拦截」处理，否则一次 IPC 异常就会把用户永久锁在启动页。
+    const [attempt, setAttempt] = React.useState(0);
     useEffect(() => {
         let cancelled = false;
-        (async () => {
-            const [failure, completedVersion] = await Promise.all([
-                getMigrationFailureDetail().catch(() => null),
-                getOnboardingCompletedVersion().catch(() => null),
-            ]);
-            if (cancelled) {
-                return;
-            }
-            if (failure?.failed) {
-                setGate({ kind: 'migration-failure', failure });
-                return;
-            }
-            setGate(completedVersion ? { kind: 'main' } : { kind: 'onboarding' });
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, []);
+        void resolveStartupGate().then(result => {
+            if (!cancelled) setGate(result);
+        }).catch(error => {
+            if (!cancelled) setGate({ kind: 'error', message: String(error) });
+        });
+        return () => { cancelled = true; };
+    }, [attempt]);
 
     useEffect(() => {
         document.documentElement.classList.add(theme ?? 'dark');
@@ -153,7 +157,7 @@ export const App = () => {
                     <MigrationFailureGate failure={gate.failure} />
                 )}
                 {gate?.kind === 'onboarding' && (
-                    <OnboardingView onCompleted={() => setGate({ kind: 'main' })} />
+                    <OnboardingView upgrade={gate.upgrade} onCompleted={() => setGate({ kind: 'main' })} />
                 )}
                 {gate?.kind === 'main' && (
                     <HashRouter>
@@ -236,6 +240,14 @@ export const App = () => {
                             </Route>
                         </Routes>
                     </HashRouter>
+                )}
+                {gate?.kind === 'error' && (
+                    <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 bg-background text-foreground">
+                        <p className="max-w-md break-words text-sm">{gate.message}</p>
+                        <Button onClick={() => { setGate(null); setAttempt(value => value + 1); }}>
+                            {t('onboarding:steps.download.retry')}
+                        </Button>
+                    </div>
                 )}
                 {gate === null && <StartupLoading />}
             </div>

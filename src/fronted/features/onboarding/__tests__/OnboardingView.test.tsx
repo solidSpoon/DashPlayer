@@ -110,10 +110,29 @@ describe('OnboardingView Component', () => {
         });
     });
 
+    it('升级时只补发音资源，下载完成直接回首页并保留原有引擎设置', async () => {
+        const View = () => {
+            const [done, setDone] = React.useState(false);
+            return done ? <h1>首页</h1> : <OnboardingView upgrade onCompleted={() => setDone(true)} />;
+        };
+        render(<View />);
+        expect(screen.getByText('steps.upgrade.heroTitle')).toBeDefined();
+        expect(screen.queryByText('steps.download.itemMt')).toBeNull();
+        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
+        const action = screen.getByText('steps.download.action');
+        await waitFor(() => expect(action.closest('button')?.disabled).toBe(false));
+        fireEvent.click(action);
+        expect(await screen.findByText('首页')).toBeDefined();
+        expect(settingsApi.downloadTtsModel).toHaveBeenCalled();
+        expect(settingsApi.saveEngineSelection).not.toHaveBeenCalled();
+        expect(markOnboardingCompleted).toHaveBeenCalledWith('2');
+    });
+
     it('第一页选择保存位置，继续后进入下载页并加载各项资源状态', async () => {
         render(<OnboardingView />);
 
         expect(screen.getByText('steps.storage.heroTitle')).toBeDefined();
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
         expect(screen.getByText('steps.download.action')).toBeDefined();
@@ -138,6 +157,7 @@ describe('OnboardingView Component', () => {
 
         render(<OnboardingView />);
 
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.action'));
 
@@ -163,6 +183,7 @@ describe('OnboardingView Component', () => {
         vi.mocked(settingsApi.downloadWhisperCppModel).mockRejectedValue(new Error('网络中断'));
 
         render(<OnboardingView />);
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.action'));
 
@@ -176,6 +197,7 @@ describe('OnboardingView Component', () => {
 
     it('跳过下载时保存保守配置', async () => {
         render(<OnboardingView />);
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.skip'));
 
@@ -198,6 +220,7 @@ describe('OnboardingView Component', () => {
         vi.mocked(settingsApi.downloadTtsModel).mockImplementation(() => new Promise(() => {}));
 
         render(<OnboardingView />);
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.action'));
 
@@ -219,6 +242,7 @@ describe('OnboardingView Component', () => {
         const onCompleted = vi.fn();
         render(<OnboardingView onCompleted={onCompleted} />);
 
+        await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         // 等状态加载完，按钮才会从「下载」变成「完成」
         fireEvent.click(await screen.findByText('steps.download.finish'));
