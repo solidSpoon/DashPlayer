@@ -244,26 +244,52 @@ function studyPose(mode, u) {
     }
 }
 
-/** 搜索时视线先行、身体跟随，未找到时轻轻下沉再歪头停住。进度取零到一。 */
-function connectionPose(mode, u) {
-    const searching = mode === 'search';
-    const glance = t => bump(t, 0.27, 0.14) - bump(t, 0.72, 0.14);
-    const look = searching ? glance(u + 0.06) : 0;
-    const turn = searching ? glance(u) : 0;
-    const tilt = searching ? 0 : (1 - Math.cos(Math.PI * Math.min(1, u / 0.72))) / 2;
-    const dip = searching ? 0 : bump(u, 0.26, 0.13);
-    pose('blink', 0.5 + (u - (searching ? 0.48 : 0.26)) * 4);
-    group.rotation.y += 0.39 * turn + 0.12 * tilt;
-    group.rotation.x += 0.12 * dip - 0.06 * Math.abs(turn);
-    group.rotation.z += searching ? -0.08 * turn : 0.18 * tilt + 0.04 * bump(u, 0.62, 0.12);
-    group.position.y += 0.045 * tilt - 0.06 * dip;
-    group.scale.set(1 + 0.035 * dip, 1 - 0.07 * dip, 1);
-    for (const { pupil, brow, sign } of eyes) {
-        pupil.position.x += 0.046 * look;
-        pupil.position.y += 0.02 * Math.abs(look) - 0.018 * tilt;
-        brow.position.y += sign * 0.04 * tilt;
-        brow.rotation.z -= sign * 0.16 * tilt;
+/** 用原始星形网格投影确定落点，歪头、呼吸和落地挤压时都以底座为基准。 */
+function groundStar(jump) {
+    group.position.set(.03, 0, 0);
+    group.updateMatrix();
+    const foot = new T.Vector3();
+    const edge = geo.getAttribute('position');
+    const focal = 105 * camera.projectionMatrix.elements[5];
+    let offset = -Infinity;
+    for (let i = 0; i < edge.count; i += 3) {
+        if (edge.getY(i) > -.38) continue;
+        foot.fromBufferAttribute(edge, i).applyMatrix4(group.matrix);
+        offset = Math.max(offset, (117 - 180) * (camera.position.z - foot.z) / focal - foot.y);
     }
+    group.position.y = offset + .30 * jump;
+}
+
+/** 在固定的电脑后方探头，返回当前帧的星星画布与脚下阴影所需的位移。 */
+export function connectionPose(mode, u) {
+    const welcome = mode === 'welcome';
+    const waiting = mode === 'waiting';
+    const error = mode === 'error';
+    const success = mode === 'success';
+    const entry = welcome ? T.MathUtils.smootherstep(u, .04, .62) : 1;
+    const turn = T.MathUtils.smootherstep(u, 0, .4);
+    const look = waiting ? .1 + .86 * bump(u, .45, .24)
+        : error ? .1 + .45 * turn : mode === 'rest' ? .1 + .8 * bump(u, .53, .19) : .1;
+    const bounce = success ? Math.max(0, 1 - ((u - .39) / .21) ** 2) : 0;
+    const squash = success ? .105 * bump(u, .16, .06) + .08 * bump(u, .62, .05) : 0;
+    const blink = welcome ? .76 : waiting ? .71 : .3;
+    pose(success && u > .15 ? 'smile' : 'blink', .5 + (u - blink) * 6);
+    group.rotation.set(.01 + look * .15, -.20 - look * .24,
+        .035 - (error ? .235 * turn : 0) + (welcome ? .10 * bump(u, .6, .1) : 0) - bounce * .17);
+    group.scale.set(1 + squash * .6, 1 - squash + .014 * Math.sin(u * 2 * Math.PI), 1);
+    groundStar(bounce);
+    for (const { pupil, brow, sign } of eyes) {
+        pupil.position.x -= look * .06;
+        pupil.position.y -= look * .032;
+        if (error) {
+            brow.position.y += sign * .046 * turn;
+            brow.rotation.z += sign * .35 * turn;
+        }
+    }
+    mouth.rotation.z = error && u > .2 ? Math.PI : 0;
+    renderer.render(scene, camera);
+    mouth.rotation.z = 0;
+    return { canvas, entry, bounce, x: -150 * (1 - entry) + (welcome ? 6 * bump(u, .6, .12) : 0) };
 }
 
 // 侧栏与安装动画共用主图标的字母轮廓。
@@ -481,7 +507,6 @@ window.renderStar = function renderStar(mode, progress, size) {
     } else {
         group.position.x = group.position.z = 0;
         if (['hello', 'read', 'think'].includes(mode)) studyPose(mode, progress);
-        else if (mode === 'search' || mode === 'puzzled') connectionPose(mode, progress);
         else pose(mode, progress);
     }
     renderer.render(scene, camera);

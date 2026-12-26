@@ -1,5 +1,7 @@
 package com.dashplayer.mobile
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -10,66 +12,119 @@ import android.graphics.Rect
 import android.view.View
 import android.view.animation.LinearInterpolator
 
-/** 使用移动端共用的八列四行帧图，只在连接页面可见时持有图片并播放动画。 */
+/** 连接页共用的电脑和小星星。每张帧图按八列四行排列，切换时只保留当前动作。 */
 class ConnectionStar(context: Context) : View(context) {
-    /** 配置时打招呼一次，等待时左右张望，失败时歪头。 */
-    enum class Pose { WELCOME, WAITING, ERROR }
+    /** 每个动作的资源和单轮毫秒数。待机和等待循环，欢迎结束后进入待机。 */
+    enum class Pose(val sheet: Int, val durationMs: Long) {
+        WELCOME(R.drawable.star_connection_welcome_frames, 1450),
+        REST(R.drawable.star_connection_rest_frames, 4300),
+        WAITING(R.drawable.star_connection_waiting_frames, 1720),
+        SUCCESS(R.drawable.star_connection_success_frames, 1350),
+        ERROR(R.drawable.star_connection_error_frames, 1100),
+    }
 
     private var pose = Pose.WELCOME
+    private var waitingAfterGreeting = false
     private var image: Bitmap? = null
     private var animation: ValueAnimator? = null
+    private var completion: (() -> Unit)? = null
     private val source = Rect()
     private val destination = Rect()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** 根据当前连接状态切换动作，重复设置同一动作时保留进度。 */
+    /** 切换动作会撤销旧回调。校验和加载共用等待动作，不从头重播。 */
     fun show(next: Pose) {
-        if (pose == next) return
+        completion = null
+        waitingAfterGreeting = next == Pose.WAITING && pose == Pose.WELCOME && animation != null
+        if (waitingAfterGreeting) return
+        if (next == pose && image != null) return
         pose = next
-        if (isShown) render(true)
+        if (isShown) render()
     }
 
-    /** 随页面和窗口可见性释放或恢复动画。 */
+    /** 当前动作自然播完才交接；没有动画时立即交接，不依赖固定延时。 */
+    fun afterCycle(action: () -> Unit) {
+        if (animation == null) action() else completion = action
+    }
+
+    /** 手动返回、编辑地址或开始新请求时，先撤销旧请求的后续动作。 */
+    fun clearCompletion() {
+        completion = null
+    }
+
+    /** 页面不可见时停止绘制，恢复后按当前状态继续，避免后台计时直接跳过成功动作。 */
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        render(isVisible)
+        stop()
+        if (isVisible) render() else image = null
     }
 
-    /** 系统关闭动画时直接使用静态造型，失败姿态与移动端错误页保持一致。 */
-    private fun render(visible: Boolean) {
+    /** 先移除结束监听，避免主动取消被当成自然播完。 */
+    private fun stop() {
+        animation?.removeAllListeners()
         animation?.cancel()
         animation = null
-        image = null
-        if (!visible) return
-        val motion = ValueAnimator.areAnimatorsEnabled()
-        val resource = when (pose) {
-            Pose.WELCOME -> if (motion) R.drawable.star_duet_frames else R.drawable.star_duet
-            Pose.WAITING -> if (motion) R.drawable.star_search_frames else R.drawable.star_idle
-            Pose.ERROR -> if (motion) R.drawable.star_puzzled_frames else R.drawable.star_idle
+    }
+
+    /** 为新动作读取帧图，系统关闭动效时仅绘制末帧。 */
+    private fun render() {
+        stop()
+        image = BitmapFactory.decodeResource(resources, pose.sheet)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            playCycle()
+        } else {
+            selectFrame(31)
+            finishCycle()
         }
-        val bitmap = BitmapFactory.decodeResource(resources, resource)
-        image = bitmap
-        rotation = if (!motion && pose == Pose.ERROR) -14f else 0f
-        source.set(0, 0, bitmap.width, bitmap.height)
-        if (motion) {
-            val side = bitmap.width / 8
-            source.set(0, 0, side, side)
-            animation = ValueAnimator.ofInt(0, 32).apply {
-                duration = when (pose) {
-                    Pose.WELCOME -> 1280L
-                    Pose.WAITING -> 1920L
-                    Pose.ERROR -> 800L
-                }
-                interpolator = LinearInterpolator()
-                if (pose == Pose.WAITING) repeatCount = ValueAnimator.INFINITE
-                addUpdateListener {
-                    val frame = (it.animatedValue as Int).coerceAtMost(31)
-                    source.offsetTo(frame % 8 * side, frame / 8 * side)
-                    invalidate()
-                }
-                start()
+    }
+
+    /** 单轮结束后再决定是否继续，避免循环中途切到成功或失败。 */
+    private fun playCycle() {
+        val player = ValueAnimator.ofInt(0, 32)
+        animation = player
+        player.duration = pose.durationMs
+        player.interpolator = LinearInterpolator()
+        player.addUpdateListener { selectFrame((it.animatedValue as Int).coerceAtMost(31)) }
+        player.addListener(object : AnimatorListenerAdapter() {
+            /** 只处理自然结束的轮次。 */
+            override fun onAnimationEnd(animation: Animator) {
+                this@ConnectionStar.animation = null
+                finishCycle()
+            }
+        })
+        player.start()
+    }
+
+    /** 优先执行待处理的连接结果，否则继续待机或等待。 */
+    private fun finishCycle() {
+        // 用户一进页面就点连接时，网络照常请求，结果留到等待动作结束再显示。
+        if (waitingAfterGreeting) {
+            waitingAfterGreeting = false
+            pose = Pose.WAITING
+            render()
+            return
+        }
+        val action = completion
+        completion = null
+        if (action != null) {
+            action()
+        } else if (ValueAnimator.areAnimatorsEnabled()) {
+            when (pose) {
+                Pose.WELCOME -> show(Pose.REST)
+                Pose.REST, Pose.WAITING -> playCycle()
+                else -> Unit
             }
         }
+    }
+
+    /** 根据帧号选取矩形，保留电脑底座和星角共同的地面。 */
+    private fun selectFrame(frame: Int) {
+        val bitmap = image ?: return
+        val w = bitmap.width / 8
+        val h = bitmap.height / 4
+        val x = frame % 8 * w
+        val y = frame / 8 * h
+        source.set(x, y, x + w, y + h)
         invalidate()
     }
 

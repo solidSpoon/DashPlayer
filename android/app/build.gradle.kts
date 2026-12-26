@@ -85,7 +85,7 @@ val releaseSigning = resolveReleaseSigningEnv()
 // 从品牌目录打包离线连接页用到的素材，避免在安卓工程维护另一套图片。
 val starResources = tasks.register<Sync>("prepareConnectionStars") {
     from(rootProject.file("../assets/brand/star")) {
-        include("duet-frames.webp", "search-frames.webp", "puzzled-frames.webp", "idle.png", "duet.png")
+        include("connection-*-frames.webp")
         rename { "star_" + it.replace('-', '_') }
         into("drawable-nodpi")
     }

@@ -1,5 +1,6 @@
 package com.dashplayer.mobile
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.util.Rational
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -82,13 +84,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var fullscreenContainer: FrameLayout
-    private lateinit var configOverlay: ScrollView
-    private lateinit var statusOverlay: ScrollView
+    private lateinit var connectionOverlay: ScrollView
+    private lateinit var configOverlay: LinearLayout
+    private lateinit var statusOverlay: LinearLayout
     private lateinit var statusTitle: TextView
     private lateinit var statusAddress: EditText
-    private val statusStar by lazy { ConnectionStar(this) }
+    private val star by lazy { ConnectionStar(this) }
     private lateinit var retryButton: Button
+    private lateinit var editAddressButton: Button
     private var loading = false
+    private var configError = false
     private val pageTimeout = Runnable {
         if (loading) {
             showErrorOverlay("连接超时了，请检查电脑是否在线。\n确认手机和电脑连上了同一网络。")
@@ -130,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     /** 按当前播放状态配置系统小窗，安卓十二及以上交由系统处理回桌面手势。 */
     private fun pipParams(): PictureInPictureParams {
-        val playing = videoPlaying && configOverlay.visibility != View.VISIBLE && statusOverlay.visibility != View.VISIBLE
+        val playing = videoPlaying && connectionOverlay.visibility != View.VISIBLE
         val action = PendingIntent.getBroadcast(
             this, 0, Intent(toggleAction).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -145,19 +150,18 @@ class MainActivity : ComponentActivity() {
         return builder.build()
     }
 
-    /** 配置页或错误页盖住播放内容时禁止自动进入小窗。 */
+    /** 连接页覆盖播放内容时禁止自动进入小窗。 */
     private fun refreshPictureInPicture() {
         if (pipSupported && !isFinishing && !isDestroyed) {
             setPictureInPictureParams(pipParams())
         }
     }
 
-    /** 较早的安卓版本需要在用户主动离开时请求进入小窗。 */
+    /** 较早的安卓版本在离开时手动请求小窗，连接页显示期间不触发。 */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipSupported && videoPlaying &&
-            !isFinishing && !isInPictureInPictureMode && configOverlay.visibility != View.VISIBLE &&
-            statusOverlay.visibility != View.VISIBLE
+            !isFinishing && !isInPictureInPictureMode && connectionOverlay.visibility != View.VISIBLE
         ) {
             enterPictureInPictureMode(pipParams())
         }
@@ -239,12 +243,13 @@ class MainActivity : ComponentActivity() {
         }
         displayListener = null
         mainHandler.removeCallbacks(pageTimeout)
+        resetConnectionTransition()
         ioExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
 
-    /** 在网页和全屏视频之间放置连接状态页与地址表单。 */
+    /** 在网页与全屏视频之间挂载同一张连接页，按阶段切换表单与状态。 */
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
         rootContainer = FrameLayout(this).apply {
@@ -268,7 +273,7 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(NativeBridge(), "DashPlayerNative")
 
             webViewClient = object : WebViewClient() {
-                /** 只在当前服务加载成功后撤下连接页，忽略失败后浏览器补发的完成事件。 */
+                /** 正常启动直接展示网页，只有手动连接才需在加载完成后衔接成功动作。 */
                 override fun onPageFinished(view: WebView, url: String) {
                     if (!url.startsWith("$currentServerUrl/")) return
                     injectSafeAreaCssVars()
@@ -276,9 +281,14 @@ class MainActivity : ComponentActivity() {
                     loading = false
                     mainHandler.removeCallbacks(pageTimeout)
                     pendingSharedUrl = null
-                    statusOverlay.visibility = View.GONE
-                    syncStatusBarIcons()
-                    refreshPictureInPicture()
+                    if (statusOverlay.visibility != View.VISIBLE) return
+                    if (configOverlay.visibility == View.VISIBLE) {
+                        statusOverlay.visibility = View.GONE
+                    } else {
+                        editAddressButton.isEnabled = false
+                        statusAddress.isEnabled = false
+                        star.afterCycle { showConnected() }
+                    }
                 }
 
                 /** 仅主文档断连时提示重试，图片和视频加载失败不打断网页。 */
@@ -333,42 +343,60 @@ class MainActivity : ComponentActivity() {
 
         configOverlay = buildConfigOverlay()
         statusOverlay = buildStatusOverlay()
+        connectionOverlay = connectionPage()
 
         val matchParent = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         rootContainer.addView(webView, matchParent)
-        rootContainer.addView(statusOverlay, matchParent)
-        rootContainer.addView(configOverlay, matchParent)
+        rootContainer.addView(connectionOverlay, matchParent)
         rootContainer.addView(fullscreenContainer, matchParent)
     }
 
-    /** 将小星星与连接内容组合成自适应页面，避开键盘和系统栏。 */
-    private fun connectionPage(star: ConnectionStar, content: LinearLayout.() -> Unit): ScrollView {
-        val column = object : LinearLayout(this) {
+    /** 表单与状态使用相同的背景和间距，编辑时覆盖之前的连接结果。 */
+    private fun panel(content: LinearLayout.() -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setBackgroundColor(COLOR_BG)
+        visibility = View.GONE
+        content()
+    }
+
+    /** 表单与加载状态共用动画视图，切换时不重新创建或移动形象。 */
+    private fun connectionPage(): ScrollView {
+        val column = object : FrameLayout(this) {
             /** 限制平板和横屏时的行宽，窄屏使用全部可用空间。 */
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val width = MeasureSpec.getSize(widthMeasureSpec).coerceAtMost(dp(352))
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
             }
         }.apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            content()
+            addView(statusOverlay, -1, -2)
+            addView(configOverlay, -1, -2)
         }
         val outer = object : LinearLayout(this) {
-            /** 宽屏把形象放在表单左侧，避免操作按钮被挤出可视区。 */
+            /** 横屏且能放下表单才左右排列。透明边距延伸进原有留白，不缩小形象或挪动表单。 */
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val wide = MeasureSpec.getSize(widthMeasureSpec) >= dp(620)
+                val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    MeasureSpec.getSize(widthMeasureSpec) >= dp(620)
                 orientation = if (wide) HORIZONTAL else VERTICAL
-                (star.layoutParams as LayoutParams).rightMargin = if (wide) dp(44) else 0
+                val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                val artWidth = minOf(dp(280), if (wide) available - dp(384) else available).coerceAtLeast(0)
+                (star.layoutParams as LayoutParams).apply {
+                    val bleed = artWidth * 16 / 280
+                    width = artWidth + 2 * bleed
+                    height = artWidth * 192 / 280
+                    leftMargin = -bleed
+                    rightMargin = (if (wide) dp(32) else 0) - bleed
+                    bottomMargin = if (wide) 0 else dp(14)
+                }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
         }.apply {
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(16), dp(24), dp(16))
-            addView(star, dp(140), dp(140))
+            addView(star)
             addView(column)
         }
         return ScrollView(this).apply {
@@ -447,9 +475,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 校验提示原位替换说明，首次使用时保留返回按钮占位。 */
-    private fun buildConfigOverlay() = connectionPage(ConnectionStar(this)) {
+    /** 校验时原位播放等待动作，首次使用时保留返回按钮占位。 */
+    private fun buildConfigOverlay() = panel {
         urlInput = addressField(editable = true)
+        urlInput.doAfterTextChanged {
+            if (configError) {
+                configError = false
+                configHint.setText(R.string.connection_config_hint)
+                configHint.setTextColor(COLOR_MUTED)
+                star.show(ConnectionStar.Pose.REST)
+            }
+        }
         configHint = label(getString(R.string.connection_config_hint), 14f)
         addConnectionFields(label("连接 DashPlayer", 22f, COLOR_TEXT, true), configHint, urlInput)
         connectButton = action("连接电脑", true) { verifyAndSaveServerUrl() }
@@ -458,28 +494,36 @@ class MainActivity : ComponentActivity() {
         addView(cancelConfigButton)
     }
 
-    /** 等待和重试共用一个主按钮，修改地址始终留在同一位置。 */
-    private fun buildStatusOverlay() = connectionPage(statusStar) {
+    /** 手动重试与提交地址共用进度和成功提示，保留次要按钮的占位。 */
+    private fun buildStatusOverlay() = panel {
         statusTitle = label("", 22f, COLOR_TEXT, true)
         statusHint = label("", 14f)
         statusAddress = addressField(editable = false)
         addConnectionFields(statusTitle, statusHint, statusAddress)
-        retryButton = action("重新连接", true) { loadRemoteApp(currentServerUrl) }
+        retryButton = action("重新连接", true) { loadRemoteApp(currentServerUrl, manual = true) }
         addView(retryButton)
-        addView(action("修改地址", false) { showConfigOverlay(allowCancel = true) })
+        editAddressButton = action("修改地址", false) { showConfigOverlay(allowCancel = true) }
+        addView(editAddressButton)
     }
 
-    /** 退出配置时使未完成的校验失效，避免旧请求覆盖新地址。 */
-    private fun closeConfig() {
+    /** 退出时使旧校验失效。若紧接着加载新地址则沿用等待动作，否则恢复先前页面。 */
+    private fun closeConfig(loadingNext: Boolean = false) {
         verificationId++
-        setVerifying(false)
         configOverlay.visibility = View.GONE
+        setVerifying(false)
+        if (!loadingNext) {
+            if (statusOverlay.visibility == View.VISIBLE) {
+                star.show(if (loading) ConnectionStar.Pose.WAITING else ConnectionStar.Pose.ERROR)
+            } else {
+                hideConnectionStatus()
+            }
+        }
         syncStatusBarIcons()
         WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
         refreshPictureInPicture()
     }
 
-    /** 校验期间禁止改写正在提交的地址。 */
+    /** 校验时锁定输入，结果由对应状态处理。 */
     private fun setVerifying(active: Boolean) {
         isVerifying = active
         urlInput.isEnabled = !active
@@ -487,7 +531,7 @@ class MainActivity : ComponentActivity() {
         connectButton.text = if (active) "正在连接…" else "连接电脑"
     }
 
-    /** 校验用户输入的桌面端地址连通性并保存加载。 */
+    /** 校验输入的地址，成功后沿用手动连接流程，失败时保留原输入。 */
     private fun verifyAndSaveServerUrl() {
         if (isVerifying) return
         val normalized = normalizeServerUrl(urlInput.text?.toString().orEmpty())
@@ -497,21 +541,25 @@ class MainActivity : ComponentActivity() {
         }
 
         val attempt = ++verificationId
+        configError = false
         setVerifying(true)
-        configHint.setText(R.string.connection_config_hint)
+        star.show(ConnectionStar.Pose.WAITING)
+        configHint.setText(R.string.connection_waiting_hint)
         configHint.setTextColor(COLOR_MUTED)
         WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
         ioExecutor.execute {
             val checkError = probeServerHealth(normalized)
             mainHandler.post {
                 if (isDestroyed || isFinishing || attempt != verificationId) return@post
-                setVerifying(false)
                 if (checkError != null) {
-                    showConfigError(checkError)
+                    star.afterCycle {
+                        setVerifying(false)
+                        showConfigError(checkError)
+                    }
                 } else {
                     saveServerUrl(normalized)
                     currentServerUrl = normalized
-                    loadRemoteApp(normalized)
+                    loadRemoteApp(normalized, manual = true)
                 }
             }
         }
@@ -542,19 +590,64 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 加载时禁用原位的重试按钮，超时后保留分享内容供重试。 */
-    private fun loadRemoteApp(origin: String) {
-        closeConfig()
-        loading = true
+    /** 新请求和退出时撤销旧结果与淡出，避免覆盖下一次连接。 */
+    private fun resetConnectionTransition() {
+        star.clearCompletion()
+        connectionOverlay.animate().cancel()
+        connectionOverlay.alpha = 1f
+        editAddressButton.visibility = View.VISIBLE
+        editAddressButton.isEnabled = true
+        statusAddress.isEnabled = true
+    }
+
+    /** 等待动作完整结束后显示成功，星星落稳并停留一小会儿才淡出。 */
+    private fun showConnected() {
+        statusTitle.text = "已连接电脑"
+        statusHint.text = "连接成功，正在进入 DashPlayer。"
+        retryButton.text = "已连接"
+        retryButton.alpha = 1f
+        editAddressButton.visibility = View.INVISIBLE
+        statusAddress.isEnabled = false
+        star.show(ConnectionStar.Pose.SUCCESS)
+        star.afterCycle {
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                connectionOverlay.animate().alpha(0f).setStartDelay(180).setDuration(300)
+                    .withEndAction { hideConnectionStatus() }.start()
+            } else {
+                hideConnectionStatus()
+            }
+        }
+    }
+
+    /** 连接页完全退出后再恢复网页状态栏和小窗行为。 */
+    private fun hideConnectionStatus() {
+        star.clearCompletion()
+        statusOverlay.visibility = View.GONE
+        connectionOverlay.visibility = View.GONE
+        syncStatusBarIcons()
+        refreshPictureInPicture()
+    }
+
+    /** 手动提交地址或重试时延续等待动作，页面加载与动画并行。 */
+    private fun showConnecting(origin: String) {
         statusTitle.text = "正在连接电脑…"
         statusAddress.setText(origin)
-        statusStar.show(ConnectionStar.Pose.WAITING)
+        star.show(ConnectionStar.Pose.WAITING)
         statusHint.setText(R.string.connection_waiting_hint)
         retryButton.isEnabled = false
         retryButton.text = "连接中…"
         retryButton.alpha = 0.55f
         statusOverlay.visibility = View.VISIBLE
+        connectionOverlay.visibility = View.VISIBLE
         syncStatusBarIcons()
+    }
+
+    /** 正常启动和分享直达网页，只有用户主动连接才显示过渡页。所有入口共用超时和错误处理。 */
+    private fun loadRemoteApp(origin: String, manual: Boolean = false) {
+        resetConnectionTransition()
+        closeConfig(loadingNext = true)
+        loading = true
+        if (manual) showConnecting(origin) else hideConnectionStatus()
         mainHandler.removeCallbacks(pageTimeout)
         mainHandler.postDelayed(pageTimeout, 6000)
 
@@ -570,37 +663,58 @@ class MainActivity : ComponentActivity() {
         webView.loadUrl(targetUrl)
     }
 
-    /** 打开服务器配置，首次连接时隐藏返回操作并保留占位。 */
+    /** 进入配置页时探头，失败后修改地址时直接待机。首次连接仍为返回操作保留占位。 */
     private fun showConfigOverlay(allowCancel: Boolean) {
+        resetConnectionTransition()
+        configError = false
+        star.show(if (connectionOverlay.visibility == View.VISIBLE) ConnectionStar.Pose.REST else ConnectionStar.Pose.WELCOME)
         urlInput.setText(currentServerUrl)
         urlInput.setSelection(urlInput.text.length)
         configHint.setText(R.string.connection_config_hint)
         configHint.setTextColor(COLOR_MUTED)
         cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.INVISIBLE
         configOverlay.visibility = View.VISIBLE
+        connectionOverlay.visibility = View.VISIBLE
         syncStatusBarIcons()
         refreshPictureInPicture()
     }
 
-    /** 在原说明区域显示校验错误，保持输入框和操作位置稳定。 */
+    /** 手动校验失败时沿用断连表情，保留输入供直接修改。 */
     private fun showConfigError(message: String) {
+        configError = true
+        star.show(ConnectionStar.Pose.ERROR)
         configHint.text = message
         configHint.setTextColor(COLOR_ERROR)
     }
 
-    /** 失败后保持已保存的地址和待分享链接，等待用户重试。 */
+    /** 失败时立即中止成功反馈，保持已保存的地址和待分享链接供重试。 */
     private fun showErrorOverlay(message: String) {
+        resetConnectionTransition()
         loading = false
         mainHandler.removeCallbacks(pageTimeout)
         videoPlaying = false
+        if (configOverlay.visibility == View.VISIBLE) {
+            displayConnectionError(message)
+        } else {
+            editAddressButton.isEnabled = false
+            statusAddress.isEnabled = false
+            star.afterCycle { displayConnectionError(message) }
+        }
+    }
+
+    /** 将失败信息原位展示，若用户已经在编辑则不干扰表单。 */
+    private fun displayConnectionError(message: String) {
+        editAddressButton.isEnabled = true
+        statusAddress.isEnabled = true
         statusTitle.text = "未能连接电脑"
         statusAddress.setText(currentServerUrl)
-        statusStar.show(ConnectionStar.Pose.ERROR)
+        if (configOverlay.visibility != View.VISIBLE) star.show(ConnectionStar.Pose.ERROR)
         statusHint.text = message
         retryButton.isEnabled = true
         retryButton.text = "重新连接"
         retryButton.alpha = 1f
         statusOverlay.visibility = View.VISIBLE
+        connectionOverlay.visibility = View.VISIBLE
         syncStatusBarIcons()
         refreshPictureInPicture()
     }
@@ -671,15 +785,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 统一更新连接页边距和网页安全区，适配键盘、系统栏和屏幕旋转。
+     * 统一更新共用连接页边距和网页安全区，适配键盘、系统栏和屏幕旋转。
      */
     private fun setupDisplayCutoutInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
             // 提前同步隐藏页面的边距，避免切换时等下一次系统通知才对齐。
             val edges = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            configOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-            statusOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            connectionOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
             rootContainer.post { refreshSafeAreaInsets() }
             windowInsets
         }
@@ -835,10 +948,10 @@ class MainActivity : ComponentActivity() {
 
     private var lightPage = false
 
-    /** 系统栏底色由网页绘制，原生连接和配置页始终是深色背景。 */
+    /** 连接页淡出后才按网页背景恢复系统栏图标颜色。 */
     private fun syncStatusBarIcons() {
         WindowCompat.getInsetsController(window, rootContainer).isAppearanceLightStatusBars =
-            lightPage && configOverlay.visibility != View.VISIBLE && statusOverlay.visibility != View.VISIBLE
+            lightPage && connectionOverlay.visibility != View.VISIBLE
     }
 
     /** 为手机网页提供服务器配置、状态栏配色、触觉反馈和播放状态同步。 */

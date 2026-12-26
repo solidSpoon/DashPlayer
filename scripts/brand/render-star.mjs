@@ -13,7 +13,7 @@ const studyOnly = process.argv.includes('--study-only');
 const connectionOnly = process.argv.includes('--connection-only');
 if ([backgroundsOnly, installOnly, studyOnly, connectionOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
 const bundle = await build({
-    entryPoints: [fileURLToPath(new URL(backgroundsOnly ? './installers.mjs' : './star.mjs', import.meta.url))],
+    entryPoints: [fileURLToPath(new URL(backgroundsOnly ? './installers.mjs' : './connection.mjs', import.meta.url))],
     bundle: true,
     loader: { '.svg': 'text' },
     write: false,
@@ -26,15 +26,16 @@ try {
     const page = await browser.newPage();
     await page.evaluate(bundle.outputFiles[0].text);
     const studyModes = ['hello', 'read', 'think'];
-    const connectionModes = ['search', 'puzzled'];
-    /** 按动作名、帧数和像素高度导出透明素材。安装动画按整周期采样，避免重复末帧。 */
+    const connectionModes = ['welcome', 'rest', 'waiting', 'error', 'success'];
+    /** 按动作名、帧数和像素高度导出透明素材。连接页使用固定宽高比。安装动画按整周期采样，避免重复末帧。 */
     async function render(mode, count, size = 160) {
         const frames = [];
         for (let i = 0; i < count; i++) {
             const progress = count === 1 ? 0 : i / (mode === 'install' ? count : count - 1);
             const data = await page.evaluate(
-                ({ mode, progress, size }) => window.renderStar(mode, progress, size),
-                { mode, progress, size },
+                ({ mode, progress, size, connection }) => connection
+                    ? window.renderConnection(mode, progress) : window.renderStar(mode, progress, size),
+                { mode, progress, size, connection: connectionModes.includes(mode) },
             );
             const file = join(temp, mode + '-' + i + '.png');
             writeFileSync(file, Buffer.from(data, 'base64'));
@@ -74,7 +75,8 @@ try {
     if (!backgroundsOnly && !installOnly) {
         for (const mode of connectionOnly ? connectionModes : studyOnly ? studyModes : [...studyModes, ...connectionModes]) {
             const sheet = await render(mode, 32, 192);
-            copyFileSync(sheet, join(destination, mode + '-frames.webp'));
+            const prefix = connectionModes.includes(mode) ? 'connection-' : '';
+            copyFileSync(sheet, join(destination, prefix + mode + '-frames.webp'));
         }
     }
     if (!backgroundsOnly && !studyOnly && !connectionOnly) {
