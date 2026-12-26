@@ -12,6 +12,10 @@
 | [refresh.webp](refresh.webp) | 448 × 448，1.32 秒 | 下拉触发刷新时点头一次 |
 | [mastered.webp](mastered.webp) | 160 × 160，1.20 秒 | 标记已熟悉成功后轻跳一次 |
 
+## 安卓连接页
+
+首次配置复用侧栏搭档。等待电脑响应时，小星星[左右张望](search-frames.webp)，每轮 1.92 秒。连接失败时[歪头停住](puzzled-frames.webp)，只播放一次，时长 0.8 秒。两张帧图均为八列四行，每格 192 × 192 像素。运行 `node scripts/brand/render-star.mjs --connection-only` 可单独导出这两个动作。安卓构建会自动打包这些素材。
+
 ## 整句学习
 
 学习页使用三张八列四行的透明帧图，每格 192 × 192 像素。新对话时[轻跳招呼](hello-frames.webp)，开始输入时[低头阅读](read-frames.webp)，等待回答时循环[抬眼思考](think-frames.webp)。玩偶常驻对话栏顶部，回复时[微笑](smile.png)点头，回复结束后回到[眨眼待机](blink.webp)。开启减少动态效果时使用[常态静图](idle.png)。仅重新导出这三个动作可运行 `node scripts/brand/render-star.mjs --study-only`。

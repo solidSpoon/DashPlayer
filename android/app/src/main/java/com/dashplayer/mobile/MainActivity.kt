@@ -66,14 +66,14 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PREFS_NAME = "dashplayer_web_shell"
         const val KEY_SERVER_URL = "server_url"
-        const val COLOR_BG = 0xFF0B0B0B.toInt()
-        const val COLOR_SURFACE = 0xFF151515.toInt()
-        const val COLOR_BORDER = 0x26FFFFFF
-        const val COLOR_TEXT = 0xFFEDEDED.toInt()
-        const val COLOR_MUTED = 0xFF8F8F8F.toInt()
-        const val COLOR_ACCENT = 0xFFF5C518.toInt()
-        const val COLOR_ACCENT_FG = 0xFF141103.toInt()
-        const val COLOR_ERROR = 0xFFEF4444.toInt()
+        const val COLOR_BG = 0xFF111216.toInt()
+        const val COLOR_SURFACE = 0xFF1C1E24.toInt()
+        const val COLOR_BORDER = 0x14FFFFFF
+        const val COLOR_TEXT = 0xFFF4F4F6.toInt()
+        const val COLOR_MUTED = 0xFFAAADB8.toInt()
+        const val COLOR_ACCENT = 0xFFFFCA42.toInt()
+        const val COLOR_ACCENT_FG = 0xFF29200E.toInt()
+        const val COLOR_ERROR = 0xFFFF8880.toInt()
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -83,18 +83,30 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var configOverlay: ScrollView
-    private lateinit var errorOverlay: LinearLayout
+    private lateinit var statusOverlay: ScrollView
+    private lateinit var statusTitle: TextView
+    private lateinit var statusAddress: EditText
+    private val statusStar by lazy { ConnectionStar(this) }
+    private lateinit var retryButton: Button
+    private var loading = false
+    private val pageTimeout = Runnable {
+        if (loading) {
+            showErrorOverlay("连接超时了，请检查电脑是否在线。\n确认手机和电脑连上了同一网络。")
+            webView.stopLoading()
+        }
+    }
 
     private lateinit var urlInput: EditText
-    private lateinit var configErrorText: TextView
+    private lateinit var configHint: TextView
     private lateinit var connectButton: Button
     private lateinit var cancelConfigButton: Button
-    private lateinit var errorMessageText: TextView
+    private lateinit var statusHint: TextView
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var currentServerUrl: String = ""
     private var pendingSharedUrl: String? = null
+    private var verificationId = 0
     private var isVerifying: Boolean = false
     private var safeTopDp: Float = 0f
     private var safeRightDp: Float = 0f
@@ -118,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
     /** 按当前播放状态配置系统小窗，安卓十二及以上交由系统处理回桌面手势。 */
     private fun pipParams(): PictureInPictureParams {
-        val playing = videoPlaying && configOverlay.visibility != View.VISIBLE && errorOverlay.visibility != View.VISIBLE
+        val playing = videoPlaying && configOverlay.visibility != View.VISIBLE && statusOverlay.visibility != View.VISIBLE
         val action = PendingIntent.getBroadcast(
             this, 0, Intent(toggleAction).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -145,7 +157,7 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipSupported && videoPlaying &&
             !isFinishing && !isInPictureInPictureMode && configOverlay.visibility != View.VISIBLE &&
-            errorOverlay.visibility != View.VISIBLE
+            statusOverlay.visibility != View.VISIBLE
         ) {
             enterPictureInPictureMode(pipParams())
         }
@@ -163,7 +175,7 @@ class MainActivity : ComponentActivity() {
         webView.evaluateJavascript("document.querySelector('video')?.pause()", null)
     }
 
-    /** 初始化播放器和小窗控制，仅在设备支持时注册接收器。 */
+    /** 启动时按已保存地址连接，首次使用直接显示配置页。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -226,12 +238,13 @@ class MainActivity : ComponentActivity() {
             getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(listener)
         }
         displayListener = null
+        mainHandler.removeCallbacks(pageTimeout)
         ioExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
 
-    /** 组装 WebView、原生服务器配置页、错误页与全屏视频容器。 */
+    /** 在网页和全屏视频之间放置连接状态页与地址表单。 */
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
         rootContainer = FrameLayout(this).apply {
@@ -255,24 +268,30 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(NativeBridge(), "DashPlayerNative")
 
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
+                /** 只在当前服务加载成功后撤下连接页，忽略失败后浏览器补发的完成事件。 */
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (!url.startsWith("$currentServerUrl/")) return
                     injectSafeAreaCssVars()
-                    if (errorOverlay.visibility != View.VISIBLE && configOverlay.visibility != View.VISIBLE) {
-                        webView.visibility = View.VISIBLE
+                    if (!loading) return
+                    loading = false
+                    mainHandler.removeCallbacks(pageTimeout)
+                    pendingSharedUrl = null
+                    statusOverlay.visibility = View.GONE
+                    refreshPictureInPicture()
+                }
+
+                /** 仅主文档断连时提示重试，图片和视频加载失败不打断网页。 */
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame && request.url.toString().startsWith("$currentServerUrl/") &&
+                        (loading || statusOverlay.visibility != View.VISIBLE)) {
+                        showErrorOverlay("请确认电脑端已开启「手机访问」，\n并且手机和电脑连上了同一网络。")
                     }
                 }
 
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        val reason = error?.description?.toString().orEmpty()
-                        showErrorOverlay(
-                            if (reason.isNotBlank()) "无法连接到电脑端服务（$reason）" else "无法连接到电脑端服务",
-                        )
+                /** 电脑端返回错误页面时保留重试入口。 */
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                    if (request.isForMainFrame && request.url.toString().startsWith("$currentServerUrl/")) {
+                        showErrorOverlay("电脑端返回错误（${response.statusCode}）。请检查地址或重启手机访问服务。")
                     }
                 }
             }
@@ -312,188 +331,158 @@ class MainActivity : ComponentActivity() {
         }
 
         configOverlay = buildConfigOverlay()
-        errorOverlay = buildErrorOverlay()
+        statusOverlay = buildStatusOverlay()
 
         val matchParent = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         rootContainer.addView(webView, matchParent)
-        rootContainer.addView(errorOverlay, matchParent)
+        rootContainer.addView(statusOverlay, matchParent)
         rootContainer.addView(configOverlay, matchParent)
         rootContainer.addView(fullscreenContainer, matchParent)
     }
 
-    /** 构建原生深色服务器地址配置页。 */
-    private fun buildConfigOverlay(): ScrollView {
-        val scroll = ScrollView(this).apply {
+    /** 将小星星与连接内容组合成自适应页面，避开键盘和系统栏。 */
+    private fun connectionPage(star: ConnectionStar, content: LinearLayout.() -> Unit): ScrollView {
+        val column = object : LinearLayout(this) {
+            /** 限制平板和横屏时的行宽，窄屏使用全部可用空间。 */
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec).coerceAtMost(dp(352))
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            content()
+        }
+        val outer = object : LinearLayout(this) {
+            /** 宽屏把形象放在表单左侧，避免操作按钮被挤出可视区。 */
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val wide = MeasureSpec.getSize(widthMeasureSpec) >= dp(620)
+                orientation = if (wide) HORIZONTAL else VERTICAL
+                (star.layoutParams as LayoutParams).rightMargin = if (wide) dp(44) else 0
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            addView(star, dp(140), dp(140))
+            addView(column)
+        }
+        return ScrollView(this).apply {
             setBackgroundColor(COLOR_BG)
             isFillViewport = true
             visibility = View.GONE
+            addView(outer)
+            isClickable = true
         }
-
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(48), dp(24), dp(32))
-        }
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBox(COLOR_SURFACE, dp(16), COLOR_BORDER)
-            setPadding(dp(20), dp(24), dp(20), dp(20))
-        }
-
-        val title = TextView(this).apply {
-            text = "连接 DashPlayer 电脑端"
-            setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTypeface(null, Typeface.BOLD)
-        }
-
-        val desc = TextView(this).apply {
-            text = "请先在电脑端 DashPlayer 开启手机访问，确保手机与电脑在同一局域网，再输入显示的地址。网页更新后刷新即可同步，无需重装 App。"
-            setTextColor(COLOR_MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(0, dp(8), 0, dp(18))
-        }
-
-        urlInput = EditText(this).apply {
-            hint = "http://192.168.1.10:3456"
-            setHintTextColor(COLOR_MUTED)
-            setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            background = roundedBox(COLOR_BG, dp(10), COLOR_BORDER)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-
-        configErrorText = TextView(this).apply {
-            setTextColor(COLOR_ERROR)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, dp(10), 0, 0)
-            visibility = View.GONE
-        }
-
-        connectButton = Button(this).apply {
-            text = "连接并保存"
-            isAllCaps = false
-            setTextColor(COLOR_ACCENT_FG)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTypeface(null, Typeface.BOLD)
-            background = roundedBox(COLOR_ACCENT, dp(12))
-            setOnClickListener { verifyAndSaveServerUrl() }
-        }
-
-        cancelConfigButton = Button(this).apply {
-            text = "返回"
-            isAllCaps = false
-            setTextColor(COLOR_MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = null
-            visibility = View.GONE
-            setOnClickListener {
-                configOverlay.visibility = View.GONE
-                refreshPictureInPicture()
-                if (errorOverlay.visibility != View.VISIBLE) {
-                    webView.visibility = View.VISIBLE
-                }
-            }
-        }
-
-        card.addView(title)
-        card.addView(desc)
-        card.addView(
-            urlInput,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)),
-        )
-        card.addView(configErrorText)
-        card.addView(
-            connectButton,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
-                topMargin = dp(16)
-            },
-        )
-        card.addView(
-            cancelConfigButton,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
-                topMargin = dp(6)
-            },
-        )
-
-        outer.addView(
-            card,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-        )
-        scroll.addView(outer)
-        return scroll
     }
 
-    /** 构建断连时的原生重试与切换服务器页面。 */
-    private fun buildErrorOverlay(): LinearLayout {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+    /** 创建标题、正文或辅助说明，字号跟随系统缩放。 */
+    private fun label(value: String, size: Float, color: Int = COLOR_MUTED, bold: Boolean = false) =
+        TextView(this).apply {
             gravity = Gravity.CENTER
-            setBackgroundColor(COLOR_BG)
-            setPadding(dp(28), dp(32), dp(28), dp(32))
-            visibility = View.GONE
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, Typeface.BOLD)
+            setLineSpacing(dp(4).toFloat(), 1f)
         }
 
-        val title = TextView(this).apply {
-            text = "连接失败"
-            setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
+    /** 统一主次操作的触控区域和按压反馈。 */
+    private fun action(title: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
+        text = title
+        textSize = 15f
+        stateListAnimator = null
+        isAllCaps = false
+        setTextColor(if (primary) COLOR_ACCENT_FG else COLOR_TEXT)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(if (primary) 0x24000000 else 0x14FFFFFF),
+            roundedBox(if (primary) COLOR_ACCENT else COLOR_BG, dp(14)), null,
+        )
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (primary) 24 else 4) }
+        minHeight = dp(50)
+        setOnClickListener { click() }
+    }
 
-        errorMessageText = TextView(this).apply {
-            setTextColor(COLOR_MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(22))
-        }
+    /** 各状态共享标题、两行说明和地址栏，避免切换时改变整页的居中位置。 */
+    private fun LinearLayout.addConnectionFields(title: TextView, hint: TextView, address: EditText) {
+        addView(title, -1, -2)
+        addView(hint.apply {
+            minLines = 2
+            setPadding(0, dp(10), 0, dp(26))
+        }, -1, -2)
+        addView(label("电脑端地址", 14f, COLOR_TEXT, true).apply {
+            gravity = Gravity.START
+            setPadding(dp(2), 0, 0, dp(8))
+        }, -1, -2)
+        addView(address, -1, -2)
+    }
 
-        val retryBtn = Button(this).apply {
-            text = "重新连接"
-            isAllCaps = false
-            setTextColor(COLOR_ACCENT_FG)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            setTypeface(null, Typeface.BOLD)
-            background = roundedBox(COLOR_ACCENT, dp(12))
-            setOnClickListener {
-                if (currentServerUrl.isNotBlank()) {
-                    loadRemoteApp(currentServerUrl)
-                } else {
-                    showConfigOverlay(allowCancel = false)
-                }
-            }
+    /** 展示和编辑使用相同的地址栏，查看状态下点击地址即可进入编辑。 */
+    private fun addressField(editable: Boolean) = EditText(this).apply {
+        hint = "例如 192.168.1.10:27182"
+        setHintTextColor(COLOR_MUTED)
+        setTextColor(COLOR_TEXT)
+        textSize = 16f
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        isSingleLine = true
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), roundedBox(COLOR_SURFACE, dp(14), COLOR_ACCENT))
+            addState(intArrayOf(), roundedBox(COLOR_SURFACE, dp(14), COLOR_BORDER))
         }
-
-        val changeBtn = Button(this).apply {
-            text = "修改服务器地址"
-            isAllCaps = false
-            setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = roundedBox(COLOR_SURFACE, dp(12), COLOR_BORDER)
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        if (!editable) {
+            isFocusable = false
+            isCursorVisible = false
             setOnClickListener { showConfigOverlay(allowCancel = true) }
+            return@apply
         }
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        setOnEditorActionListener { _, id, _ ->
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_GO) false
+            else { verifyAndSaveServerUrl(); true }
+        }
+    }
 
-        layout.addView(title)
-        layout.addView(errorMessageText)
-        layout.addView(
-            retryBtn,
-            LinearLayout.LayoutParams(dp(200), dp(44)),
-        )
-        layout.addView(
-            changeBtn,
-            LinearLayout.LayoutParams(dp(200), dp(44)).apply {
-                topMargin = dp(10)
-            },
-        )
-        return layout
+    /** 校验提示原位替换说明，首次使用时保留返回按钮占位。 */
+    private fun buildConfigOverlay() = connectionPage(ConnectionStar(this)) {
+        urlInput = addressField(editable = true)
+        configHint = label(getString(R.string.connection_config_hint), 14f)
+        addConnectionFields(label("连接 DashPlayer", 22f, COLOR_TEXT, true), configHint, urlInput)
+        connectButton = action("连接电脑", true) { verifyAndSaveServerUrl() }
+        cancelConfigButton = action("返回", false) { closeConfig() }
+        addView(connectButton)
+        addView(cancelConfigButton)
+    }
+
+    /** 等待和重试共用一个主按钮，修改地址始终留在同一位置。 */
+    private fun buildStatusOverlay() = connectionPage(statusStar) {
+        statusTitle = label("", 22f, COLOR_TEXT, true)
+        statusHint = label("", 14f)
+        statusAddress = addressField(editable = false)
+        addConnectionFields(statusTitle, statusHint, statusAddress)
+        retryButton = action("重新连接", true) { loadRemoteApp(currentServerUrl) }
+        addView(retryButton)
+        addView(action("修改地址", false) { showConfigOverlay(allowCancel = true) })
+    }
+
+    /** 退出配置时使未完成的校验失效，避免旧请求覆盖新地址。 */
+    private fun closeConfig() {
+        verificationId++
+        setVerifying(false)
+        configOverlay.visibility = View.GONE
+        WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
+        refreshPictureInPicture()
+    }
+
+    /** 校验期间禁止改写正在提交的地址。 */
+    private fun setVerifying(active: Boolean) {
+        isVerifying = active
+        urlInput.isEnabled = !active
+        connectButton.isEnabled = !active
+        connectButton.text = if (active) "正在连接…" else "连接电脑"
     }
 
     /** 校验用户输入的桌面端地址连通性并保存加载。 */
@@ -501,22 +490,20 @@ class MainActivity : ComponentActivity() {
         if (isVerifying) return
         val normalized = normalizeServerUrl(urlInput.text?.toString().orEmpty())
         if (normalized == null) {
-            showConfigError("地址格式无效，请输入如 http://192.168.1.10:3456 的局域网地址")
+            showConfigError("请输入电脑端显示的地址，例如 192.168.1.10:27182")
             return
         }
 
-        isVerifying = true
-        configErrorText.visibility = View.GONE
-        connectButton.isEnabled = false
-        connectButton.text = "正在连接…"
-
+        val attempt = ++verificationId
+        setVerifying(true)
+        configHint.setText(R.string.connection_config_hint)
+        configHint.setTextColor(COLOR_MUTED)
+        WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
         ioExecutor.execute {
             val checkError = probeServerHealth(normalized)
             mainHandler.post {
-                isVerifying = false
-                connectButton.isEnabled = true
-                connectButton.text = "连接并保存"
-
+                if (isDestroyed || isFinishing || attempt != verificationId) return@post
+                setVerifying(false)
                 if (checkError != null) {
                     showConfigError(checkError)
                 } else {
@@ -546,24 +533,31 @@ class MainActivity : ComponentActivity() {
                 return "目标地址不是有效的 DashPlayer 电脑端服务"
             }
             null
-        } catch (err: Exception) {
-            val detail = err.message?.takeIf { it.isNotBlank() } ?: "请确认电脑端已开启手机访问且在同一局域网"
-            "连接失败：$detail"
+        } catch (_: Exception) {
+            "无法连接，请检查地址和网络，并确认电脑端已开启手机访问。"
         } finally {
             conn?.disconnect()
         }
     }
 
-    /** 在 WebView 中加载远端电脑托管的手机网页版。 */
+    /** 加载时禁用原位的重试按钮，超时后保留分享内容供重试。 */
     private fun loadRemoteApp(origin: String) {
-        configOverlay.visibility = View.GONE
-        errorOverlay.visibility = View.GONE
-        webView.visibility = View.VISIBLE
+        closeConfig()
+        loading = true
+        statusTitle.text = "正在连接电脑…"
+        statusAddress.setText(origin)
+        statusStar.show(ConnectionStar.Pose.WAITING)
+        statusHint.setText(R.string.connection_waiting_hint)
+        retryButton.isEnabled = false
+        retryButton.text = "连接中…"
+        retryButton.alpha = 0.55f
+        statusOverlay.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(pageTimeout)
+        mainHandler.postDelayed(pageTimeout, 6000)
 
         videoPlaying = false
         refreshPictureInPicture()
         val shared = pendingSharedUrl
-        pendingSharedUrl = null
         val targetUrl = if (!shared.isNullOrBlank()) {
             val encoded = URLEncoder.encode(shared, Charsets.UTF_8.name())
             "$origin/#/download?url=$encoded"
@@ -573,28 +567,37 @@ class MainActivity : ComponentActivity() {
         webView.loadUrl(targetUrl)
     }
 
-    /** 打开服务器配置并暂停自动小窗。 */
+    /** 打开服务器配置，首次连接时隐藏返回操作并保留占位。 */
     private fun showConfigOverlay(allowCancel: Boolean) {
         urlInput.setText(currentServerUrl)
         urlInput.setSelection(urlInput.text.length)
-        configErrorText.visibility = View.GONE
-        cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.GONE
+        configHint.setText(R.string.connection_config_hint)
+        configHint.setTextColor(COLOR_MUTED)
+        cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.INVISIBLE
         configOverlay.visibility = View.VISIBLE
         refreshPictureInPicture()
     }
 
+    /** 在原说明区域显示校验错误，保持输入框和操作位置稳定。 */
     private fun showConfigError(message: String) {
-        configErrorText.text = message
-        configErrorText.visibility = View.VISIBLE
+        configHint.text = message
+        configHint.setTextColor(COLOR_ERROR)
     }
 
-    /** 页面加载失败时清除旧页面的播放标记。 */
+    /** 失败后保持已保存的地址和待分享链接，等待用户重试。 */
     private fun showErrorOverlay(message: String) {
+        loading = false
+        mainHandler.removeCallbacks(pageTimeout)
         videoPlaying = false
+        statusTitle.text = "未能连接电脑"
+        statusAddress.setText(currentServerUrl)
+        statusStar.show(ConnectionStar.Pose.ERROR)
+        statusHint.text = message
+        retryButton.isEnabled = true
+        retryButton.text = "重新连接"
+        retryButton.alpha = 1f
+        statusOverlay.visibility = View.VISIBLE
         refreshPictureInPicture()
-        errorMessageText.text = "$message\n当前地址：$currentServerUrl"
-        errorOverlay.visibility = View.VISIBLE
-        webView.visibility = View.INVISIBLE
     }
 
     /**
@@ -663,10 +666,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 监听系统栏、布局变化与屏幕旋转事件，实时刷新四向安全区并注入网页 `--safe-*` CSS 变量。
+     * 统一更新连接页边距和网页安全区，适配键盘、系统栏和屏幕旋转。
      */
     private fun setupDisplayCutoutInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
+            // 提前同步隐藏页面的边距，避免切换时等下一次系统通知才对齐。
+            val edges = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            configOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            statusOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
             rootContainer.post { refreshSafeAreaInsets() }
             windowInsets
         }
@@ -711,20 +719,19 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                /** 退出配置页后重新按播放状态启用小窗。 */
+                /** 关闭配置页时返回连接状态，避免退回浏览器错误页。 */
                 override fun handleOnBackPressed() {
                     if (customView != null) {
                         exitFullscreenVideo()
                         return
                     }
                     if (configOverlay.visibility == View.VISIBLE && currentServerUrl.isNotBlank()) {
-                        configOverlay.visibility = View.GONE
-                        refreshPictureInPicture()
+                        closeConfig()
                         return
                     }
                     val currentUrl = webView.url.orEmpty()
                     val isHome = currentUrl.endsWith("/") || currentUrl.endsWith("#/") || currentUrl.endsWith("#")
-                    if (!isHome && webView.canGoBack()) {
+                    if (statusOverlay.visibility != View.VISIBLE && !isHome && webView.canGoBack()) {
                         webView.goBack()
                         return
                     }
@@ -771,6 +778,7 @@ class MainActivity : ComponentActivity() {
             .apply()
     }
 
+    /** 补全省略的协议，只保留主机和有效端口。 */
     private fun normalizeServerUrl(raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
@@ -786,6 +794,7 @@ class MainActivity : ComponentActivity() {
             val scheme = uri.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") return null
             val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+            if (uri.port == 0 || uri.port > 65535) return null
             val portPart = if (uri.port > 0) ":${uri.port}" else ""
             "$scheme://$host$portPart"
         } catch (_: Exception) {

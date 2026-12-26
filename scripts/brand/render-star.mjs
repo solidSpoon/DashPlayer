@@ -10,7 +10,8 @@ const destination = fileURLToPath(new URL('../../assets/brand/star/', import.met
 const backgroundsOnly = process.argv.includes('--backgrounds-only');
 const installOnly = process.argv.includes('--install-only');
 const studyOnly = process.argv.includes('--study-only');
-if ([backgroundsOnly, installOnly, studyOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
+const connectionOnly = process.argv.includes('--connection-only');
+if ([backgroundsOnly, installOnly, studyOnly, connectionOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
 const bundle = await build({
     entryPoints: [fileURLToPath(new URL(backgroundsOnly ? './installers.mjs' : './star.mjs', import.meta.url))],
     bundle: true,
@@ -25,6 +26,7 @@ try {
     const page = await browser.newPage();
     await page.evaluate(bundle.outputFiles[0].text);
     const studyModes = ['hello', 'read', 'think'];
+    const connectionModes = ['search', 'puzzled'];
     /** 按动作名、帧数和像素高度导出透明素材。安装动画按整周期采样，避免重复末帧。 */
     async function render(mode, count, size = 160) {
         const frames = [];
@@ -50,7 +52,7 @@ try {
         }
         const output = join(temp, mode + '.webp');
         // 侧栏和学习页用八列四行的静态帧图，由页面控制重播，避免浏览器复用已播完的动图。
-        if (mode === 'duet' || mode === 'dock' || mode === 'gaze' || studyModes.includes(mode)) {
+        if (mode === 'duet' || mode === 'dock' || mode === 'gaze' || studyModes.includes(mode) || connectionModes.includes(mode)) {
             execFileSync('ffmpeg', [
                 '-v', 'error', '-i', join(temp, mode + '-%d.png'), '-vf', 'tile=8x4',
                 '-frames:v', '1', join(temp, mode + '-sheet.png'),
@@ -70,16 +72,16 @@ try {
         for (const [name, data] of Object.entries(images)) writeFileSync(new URL(name, assets), Buffer.from(data, 'base64'));
     }
     if (!backgroundsOnly && !installOnly) {
-        for (const mode of studyModes) {
+        for (const mode of connectionOnly ? connectionModes : studyOnly ? studyModes : [...studyModes, ...connectionModes]) {
             const sheet = await render(mode, 32, 192);
             copyFileSync(sheet, join(destination, mode + '-frames.webp'));
         }
     }
-    if (!backgroundsOnly && !studyOnly) {
+    if (!backgroundsOnly && !studyOnly && !connectionOnly) {
         const installer = await render('install', 56, 480);
         copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
     }
-    if (!backgroundsOnly && !installOnly && !studyOnly) {
+    if (!backgroundsOnly && !installOnly && !studyOnly && !connectionOnly) {
         const files = {
             'idle.png': await render('idle', 1, 512),
             'smile.png': await render('smile', 1, 512),

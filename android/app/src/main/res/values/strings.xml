@@ -2,4 +2,6 @@
     <string name="app_name">DashPlayer</string>
     <string name="pip_play">播放</string>
     <string name="pip_pause">暂停</string>
+    <string name="connection_config_hint">让手机和电脑连上同一网络。\n在电脑端「设置 → 手机访问」中查看地址。</string>
+    <string name="connection_waiting_hint">正在等待电脑端响应。\n如果电脑地址有变，可以直接修改。</string>
 </resources>
