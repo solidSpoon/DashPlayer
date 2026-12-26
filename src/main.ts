@@ -246,6 +246,8 @@ app.on('ready', async () => {
     } catch (error) {
         dialog.showErrorBox('预制词典更新失败', error instanceof Error ? error.message : String(error));
     }
+    await initProxyFeature();
+    logStartupPhase('proxy');
     // 数据库迁移完成后再解析控制器，避免服务的 postConstruct 提前访问未建表数据库。
     registerHandler(mainWindowRef);
     logStartupPhase('controllers');
@@ -260,8 +262,6 @@ app.on('ready', async () => {
         .recoverInterruptedTasks();
     logStartupPhase('background recovery');
     await runResyncAfterResetDbIfNeeded();
-    await initProxyFeature();
-    logStartupPhase('proxy');
     // 手机访问：设置里开启过就恢复监听；端口占用等失败只记日志并留给设置页提示。
     await container.get<MobileAccessService>(TYPES.MobileAccessService).startFromSettings();
     logStartupPhase('mobile access');

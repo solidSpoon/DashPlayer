@@ -107,9 +107,11 @@ export const parseWindowsReg = (output: string): SystemProxyInfo | null => {
     return { proxyUrl, noProxy };
 };
 
-/** 从标准代理环境变量读取系统代理（Linux 桌面环境常用）。 */
-const readFromEnv = (): SystemProxyInfo | null => {
-    const env = process.env;
+// 应用切换模式时会改写环境变量，系统模式只能使用启动时从父进程继承的值。
+const inheritedProxy = readFromEnv(process.env);
+
+/** 解析启动环境提供的代理和直连列表，避免把用户刚退出的自定义代理当成系统配置。 */
+export function readFromEnv(env: NodeJS.ProcessEnv): SystemProxyInfo | null {
     const proxyUrl = env.https_proxy ?? env.HTTPS_PROXY ?? env.http_proxy ?? env.HTTP_PROXY ?? env.all_proxy ?? env.ALL_PROXY;
     if (!proxyUrl) {
         return null;
@@ -119,7 +121,7 @@ const readFromEnv = (): SystemProxyInfo | null => {
         .map((entry) => entry.trim())
         .filter(Boolean);
     return { proxyUrl, noProxy };
-};
+}
 
 /**
  * 读取操作系统级代理配置。
@@ -133,15 +135,15 @@ const readFromEnv = (): SystemProxyInfo | null => {
  */
 export const readSystemProxy = async (): Promise<SystemProxyInfo | null> => {
     if (process.platform === 'darwin') {
-        const { stdout } = await execFileAsync('scutil', ['--proxy']);
+        const { stdout } = await execFileAsync('scutil', ['--proxy'], { timeout: 3000 });
         return parseMacScutil(stdout);
     }
     if (process.platform === 'win32') {
         const { stdout } = await execFileAsync('reg', [
             'query',
             'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
-        ]);
+        ], { timeout: 3000 });
         return parseWindowsReg(stdout);
     }
-    return readFromEnv();
+    return inheritedProxy;
 };
