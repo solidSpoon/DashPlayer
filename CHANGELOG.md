@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.6.0](https://github.com/solidSpoon/DashPlayer/compare/v7.5.0...v7.6.0) (2026-12-26)
+
+
+### Features
+
+* 补齐 [#434](https://github.com/solidSpoon/DashPlayer/issues/434) 的离线发音、词典整句朗读和设置页优化 ([4a51780](https://github.com/solidSpoon/DashPlayer/commit/4a51780675f6270a358098e2a3bf5bbca29c83e5))
+
 ## [7.5.0](https://github.com/solidSpoon/DashPlayer/compare/v7.4.0...v7.5.0) (2026-12-26)
 
 
