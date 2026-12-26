@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 
 /** Android 远程加载壳可选注入的极简原生桥接口。 */
 interface DashPlayerNativeBridge {
+    /** 浅色页面启用深色状态栏图标，视频舞台和深色页面关闭。 */
+    setLightStatusBar?: (light: boolean) => void;
     /** 使用设备设置允许的系统触觉反馈。 */
     tapFeedback?: () => void;
     /** 打开原生服务器地址配置页。 */

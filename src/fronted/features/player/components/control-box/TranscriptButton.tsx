@@ -1,7 +1,10 @@
 import React from 'react';
 import { codeBlock } from 'common-tags';
-import { Captions, ChevronDown } from 'lucide-react';
+import { Captions, ChevronDown, Square } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { mutate } from 'swr';
+import { SWR_KEY } from '@/fronted/lib/swr-util';
+import { transcriptApi } from '@/fronted/features/transcript/transcriptApi';
 import WithMarkdownTooltip from '@/fronted/components/shared/common/WithMarkdownTooltip';
 import TooltippedButton from '@/fronted/components/shared/common/TooltippedButton';
 import {
@@ -32,12 +35,62 @@ interface TranscriptButtonProps {
   className?: string;
 }
 
+/** 当前文件的进度按钮。取消请求被接受后等待任务退出，由任务状态更新恢复生成入口。 */
+function TranscriptionProgressButton({ file, status, progress, className }: {
+  file: string;
+  status: string;
+  progress?: number;
+  className: string;
+}) {
+  const { t } = useI18nTranslation('player');
+  const [cancelling, setCancelling] = React.useState(false);
+  const label = cancelling ? t('transcript.cancelling') : t('transcript.cancelHint', { status });
+
+  /** 只取消按钮正在展示的文件。任务已结束时重新核对列表，网络异常时允许重试。 */
+  const cancel = async (): Promise<void> => {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      if (!await transcriptApi.cancelTranscription(file)) {
+        toast.error(t('transcript.noActiveTask'));
+        await mutate(SWR_KEY.TRANSCRIPTION_TASKS);
+        setCancelling(false);
+      }
+    } catch (error) {
+      setCancelling(false);
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return (
+    <WithMarkdownTooltip md={label}>
+      <button type="button" aria-label={label} disabled={cancelling} onClick={cancel}
+        className={cn(className, 'group relative isolate justify-center overflow-hidden disabled:cursor-wait')}>
+        <span
+          aria-hidden
+          className={cn(
+            'absolute inset-y-0 left-0 -z-10 bg-rose-500/20 dark:bg-rose-400/25',
+            progress === undefined ? 'w-full motion-safe:animate-pulse' : 'motion-safe:transition-[width] motion-safe:duration-300',
+          )}
+          style={progress === undefined ? undefined : { width: `${progress}%` }}
+        >
+          {progress !== undefined && progress > 0 && (
+            <span className="absolute inset-y-0 right-0 w-0.5 bg-rose-500/80 dark:bg-rose-400" />
+          )}
+        </span>
+        <Captions aria-hidden className="size-5 text-rose-700 dark:text-rose-300 group-hover:hidden group-focus-visible:hidden" />
+        <Square aria-hidden className="hidden size-4 fill-current text-rose-700 dark:text-rose-300 group-hover:block group-focus-visible:block" />
+      </button>
+    </WithMarkdownTooltip>
+  );
+}
+
 /**
  * 展示当前视频的后端转录状态，并允许直接启动转录或切换分句长度风格。
  *
  * 左侧主按钮按当前全局默认分句风格生成字幕；右侧下拉触发区直接展示
  * 当前分句模式名与下拉箭头，点击后可切换「标准」或「完整句」全局默认分句风格，
- * 选择后仅保存设置，不自动触发转录。生成期间整行显示进度，悬停可查看具体阶段和百分比。
+ * 选择后仅保存设置，不自动触发转录。生成期间整行显示进度，悬停可查看具体阶段和百分比，点按同一按钮取消当前任务。
  * 字幕可疑（可能挂错或缺失）且该视频没有排队中/运行中的转录任务时，
  * 图标右上角显示小圆点，提示用户生成字幕。
  *
@@ -76,34 +129,9 @@ export default function TranscriptButton({ className }: TranscriptButtonProps) {
       if (progress !== undefined) return t('transcript.statusGenerating', { progress });
       return t('transcript.statusInProgress');
     };
-    const status = getStatusText();
-
     return (
-      <WithMarkdownTooltip md={status}>
-        <div
-          role="progressbar"
-          aria-label={t('transcript.button')}
-          aria-valuenow={progress}
-          aria-valuetext={status}
-          className={cn(containerClass, 'relative isolate justify-center overflow-hidden')}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              'absolute inset-y-0 left-0 -z-10 bg-rose-500/20 dark:bg-rose-400/25',
-              progress === undefined
-                ? 'w-full motion-safe:animate-pulse'
-                : 'motion-safe:transition-[width] motion-safe:duration-300',
-            )}
-            style={progress === undefined ? undefined : { width: `${progress}%` }}
-          >
-            {progress !== undefined && progress > 0 && (
-              <span className="absolute inset-y-0 right-0 w-0.5 bg-rose-500/80 dark:bg-rose-400" />
-            )}
-          </span>
-          <Captions aria-hidden className="size-5 text-rose-700 dark:text-rose-300" />
-        </div>
-      </WithMarkdownTooltip>
+      <TranscriptionProgressButton key={activeTask.file} file={activeTask.file}
+        status={getStatusText()} progress={progress} className={containerClass} />
     );
   }
 

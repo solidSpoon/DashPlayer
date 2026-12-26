@@ -1,3 +1,5 @@
+import { getNativeBridge } from './nativeBridge';
+
 /** 手机页主题。 */
 export type AppTheme = 'light' | 'dark';
 
@@ -27,9 +29,9 @@ export const readTheme = (): AppTheme => {
 };
 
 /**
- * 把状态栏颜色同步成当前页面该用的颜色。
+ * 同步网页顶栏底色与安卓状态栏图标，只有黑色视频舞台强制使用白色图标。
  *
- * 播放页顶端是黑色媒体栏（见 mobile.css 里 html[data-page='watch'] 那几条），
+ * 视频模式顶端是黑色媒体栏（见 mobile.css 里 html[data-page='watch'] 那几条），
  * 状态栏就该跟着变黑，否则浅色主题下会是一条奶油色的栏压在黑视频上面。
  *
  * @param theme 主题。
@@ -37,6 +39,7 @@ export const readTheme = (): AppTheme => {
 const syncChromeColor = (theme: AppTheme): void => {
     const onWatch = document.documentElement.dataset.page === 'watch';
     const nextColor = onWatch ? WATCH_CHROME_COLOR : THEME_COLORS[theme];
+    getNativeBridge()?.setLightStatusBar?.(!onWatch && theme === 'light');
     const existing = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (existing && existing.content === nextColor) {
         return;
@@ -63,14 +66,11 @@ export const applyTheme = (theme: AppTheme): void => {
 };
 
 /**
- * 标记当前页面是列表页还是播放页。
- *
- * 只用来切顶部媒体栏的配色（播放页黑、列表页跟主题），样式里靠
- * `html[data-page='watch']` 选择，避免为了一个色块在组件里写行内样式。
+ * 切换页面配色。视频舞台使用黑底，播客和列表使用当前主题的背景。
  *
  * @param page 页面标识。
  */
-export const setPageChrome = (page: 'list' | 'watch'): void => {
+export const setPageChrome = (page: 'list' | 'watch' | 'reader'): void => {
     document.documentElement.dataset.page = page;
     syncChromeColor(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 };

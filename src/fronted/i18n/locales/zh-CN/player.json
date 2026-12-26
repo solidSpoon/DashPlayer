@@ -207,6 +207,9 @@
     "transcript": {
         "button": "生成字幕",
         "modelMissing": "需要先下载字幕模型，请前往“设置中心 > 服务与资源”下载",
+        "cancelHint": "{{status}} · 点击取消字幕生成",
+        "cancelling": "正在取消字幕生成",
+        "noActiveTask": "未找到可取消的字幕任务",
         "statusInit": "准备中...",
         "statusPreparing": "预处理中...",
         "statusGenerating": "生成字幕 {{progress}}%",

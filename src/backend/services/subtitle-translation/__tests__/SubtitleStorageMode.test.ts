@@ -164,6 +164,28 @@ describe('字幕回退和主动使用轻量翻译共享独立的单句缓存', (
         expect(await service.clearTranslationCache()).toBe(2);
     });
 
+    it('轻量翻译只缩窄返回译文的中文间距，新旧缓存都保留原有空格', async () => {
+        const { mt } = setup('local-mt');
+        const old = '他们有奥巴马的 肖像展览 在2021年夏天。';
+        await memory.db.insert(sentenceTranslates).values({ sentence: 'old', translate: old, mode: lightweight });
+        const fresh = '这是 一个 Java Virtual Machine 的例子， 共有 12 组。\nNew York 1 000';
+        mt.translate.mockImplementation(async ({ targets }) => targets.map(({ key }) => ({ key, translation: fresh })));
+        const result = await service.translateTexts(['Old', 'New']);
+        expect(result.get('old')).toBe('他们有奥巴马的\u200A肖像展览\u200A在2021年夏天。');
+        expect(result.get('new')).toBe('这是\u200A一个 Java Virtual Machine 的例子，\u200A共有\u200A12\u200A组。\nNew York 1 000');
+        expect(memory.db.select().from(sentenceTranslates).all()).toMatchObject([
+            { sentence: 'old', translate: old },
+            { sentence: 'new', translate: fresh },
+        ]);
+    });
+
+    it('云端译文和缓存保留模型原有的中文空格', async () => {
+        const { model } = setup('openai');
+        model.translate.mockReset().mockResolvedValue([{ key: 'new', translation: '保留 空格' }]);
+        expect((await service.translateTexts(['New'])).get('new')).toBe('保留 空格');
+        expect(memory.db.select().from(sentenceTranslates).all()).toMatchObject([{ translate: '保留 空格' }]);
+    });
+
     it('主动使用轻量翻译时只补缺失句，重复原文共用缓存并回填到各自位置', async () => {
         const { pushed, mt } = setup('local-mt', 'zh', ['Good idea.', 'Hi.', 'Hi.']);
         await service.translateTexts(['Good idea.']);

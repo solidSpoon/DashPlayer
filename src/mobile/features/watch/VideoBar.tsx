@@ -1,8 +1,9 @@
 import React from 'react';
-import { Maximize, Minimize, Pause, Play } from 'lucide-react';
+import { LocateFixed, Maximize, Minimize, Pause, Play } from 'lucide-react';
 import { formatClock, t } from '../../shared/lib';
 
-interface VideoBarProps {
+/** 共用播放和进度操作，末尾按钮由媒体展示方式决定。 */
+type VideoBarProps = {
     /** 视频当前是否暂停。 */
     paused: boolean;
     /** 当前播放位置，单位秒。 */
@@ -17,11 +18,10 @@ interface VideoBarProps {
     forceVisible?: boolean;
     onTogglePlay: () => void;
     onSeek: (seconds: number) => void;
-    onFullscreen: () => void;
-}
+} & ({ onFullscreen: () => void; onLocate?: never } | { onLocate: () => void; onFullscreen?: never });
 
 /**
- * 压在视频下沿的播放控件：播放/暂停、进度条、时间、全屏。
+ * 视频和音频阅读页的悬浮播放控件：播放/暂停、进度条、时间、全屏。
  *
  * 为什么要自绘：`<video controls>` 会让 iOS 在暂停时浮出系统控件层（左上展开箭头、
  * 右上静音与全屏、中央播放与 ±10 秒），那些位置和我们叠在视频上的返回/设置圆钮
@@ -42,6 +42,7 @@ const VideoBar = ({
     onTogglePlay,
     onSeek,
     onFullscreen,
+    onLocate,
 }: VideoBarProps) => {
     /** 拖动中的预览位置；没在拖动时为 null，显示真实播放位置。 */
     const [scrub, setScrub] = React.useState<number | null>(null);
@@ -107,10 +108,10 @@ const VideoBar = ({
                 type="button"
                 className="vb-btn"
                 disabled={disabled}
-                aria-label={isFullscreen ? t('退出全屏', 'Exit fullscreen') : t('全屏', 'Fullscreen')}
-                onClick={onFullscreen}
+                aria-label={onLocate ? t('回到当前句', 'Locate sentence') : isFullscreen ? t('退出全屏', 'Exit fullscreen') : t('全屏', 'Fullscreen')}
+                onClick={onLocate ?? onFullscreen}
             >
-                {isFullscreen
+                {onLocate ? <LocateFixed size={19} aria-hidden /> : isFullscreen
                     ? <Minimize size={18} strokeWidth={2} aria-hidden />
                     : <Maximize size={18} strokeWidth={2} aria-hidden />}
             </button>

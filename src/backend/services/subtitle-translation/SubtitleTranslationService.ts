@@ -46,6 +46,16 @@ import TimeUtil from '@/common/utils/TimeUtil';
 /** 轻量引擎不使用上下文和翻译风格，主动选择和故障回退共用此分区。 */
 const LIGHTWEIGHT_MODE = buildSubtitleStorageMode('local-mt', LOCAL_MT_MODEL_ID, 'zh', '');
 
+/**
+ * 将轻量模型中文译文中的普通空格缩成细间隔，保留原有分隔位置。
+ * 仅格式化返回文本，英文词距、数字分组、换行和缓存原文保持不变。
+ */
+function formatLightweightSpacing(text: string): string {
+    return text
+        .replace(/(?<=\p{Script=Han}) +(?=[\p{Script=Han}\p{Nd}，。！？、；：,.!?;:“”‘’（）《》「」"])/gu, '\u200A')
+        .replace(/(?<=[\p{Nd}，。！？、；：,.!?;:“”‘’（）《》「」"]) +(?=\p{Script=Han})/gu, '\u200A');
+}
+
 /** 已校验的批次结果。根据实际引擎隔离缓存，渲染时仍使用请求的播放会话。 */
 interface TranslatedBatch {
     source: TranslationProvider;
@@ -898,7 +908,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
 
     /**
      * 轻量翻译的统一入口，按单句键读写独立缓存，只翻译缺失的原文。
-     * 同一句在播放窗口可出现多次，返回时恢复每个播放定位键。
+     * 按原样缓存模型译文，仅在回填播放定位键时缩窄中文间距。
      */
     private async translateLightweight(input: SubtitleBatchTranslationInput): Promise<Map<string, string>> {
         const unique = new Map<string, string>();
@@ -923,7 +933,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         for (const { key, text } of input.targets) {
             const translation = cached.get(buildSentenceStorageKey(text));
             if (!translation) throw new Error('轻量翻译缺少对应的单句译文');
-            result.set(key, translation);
+            result.set(key, formatLightweightSpacing(translation));
         }
         return result;
     }

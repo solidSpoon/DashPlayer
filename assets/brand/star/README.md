@@ -14,7 +14,9 @@
 
 ## 安卓连接页
 
-首次配置复用侧栏搭档。等待电脑响应时，小星星[左右张望](search-frames.webp)，每轮 1.92 秒。连接失败时[歪头停住](puzzled-frames.webp)，只播放一次，时长 0.8 秒。两张帧图均为八列四行，每格 192 × 192 像素。运行 `node scripts/brand/render-star.mjs --connection-only` 可单独导出这两个动作。安卓构建会自动打包这些素材。
+电脑固定在左侧，星星的最低点与显示器底座对齐。进入时[探头](connection-welcome-frames.webp)，[待机](connection-rest-frames.webp)时眨眼并看向电脑，[等待](connection-waiting-frames.webp)时屏幕指示灯交替闪烁。当前轮次结束后，按实际结果[歪头](connection-error-frames.webp)或[微笑起跳](connection-success-frames.webp)，落稳后再淡出。
+
+运行 `node scripts/brand/render-star.mjs --connection-only` 导出五张八列四行的透明帧图，每格 468 × 288 像素。安卓构建只打包连接页使用的这组素材。
 
 ## 整句学习
 
