@@ -85,22 +85,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var configOverlay: ScrollView
     private lateinit var statusOverlay: ScrollView
     private lateinit var statusTitle: TextView
-    private lateinit var statusAddress: TextView
+    private lateinit var statusAddress: EditText
     private val statusStar by lazy { ConnectionStar(this) }
     private lateinit var retryButton: Button
     private var loading = false
     private val pageTimeout = Runnable {
         if (loading) {
-            showErrorOverlay("连接超时了。请检查电脑是否在线，\n以及手机和电脑是否连接同一网络。")
+            showErrorOverlay("连接超时了，请检查电脑是否在线。\n确认手机和电脑连上了同一网络。")
             webView.stopLoading()
         }
     }
 
     private lateinit var urlInput: EditText
-    private lateinit var configErrorText: TextView
+    private lateinit var configHint: TextView
     private lateinit var connectButton: Button
     private lateinit var cancelConfigButton: Button
-    private lateinit var errorMessageText: TextView
+    private lateinit var statusHint: TextView
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -376,12 +376,6 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             addView(outer)
             isClickable = true
-            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-                val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-                setPadding(edges.left, edges.top, edges.right, edges.bottom)
-                insets
-            }
         }
     }
 
@@ -412,55 +406,64 @@ class MainActivity : ComponentActivity() {
         setOnClickListener { click() }
     }
 
-    /** 允许省略协议，提交前保留已保存的地址。 */
-    private fun buildConfigOverlay() = connectionPage(ConnectionStar(this)) {
-        addView(label("连接 DashPlayer", 22f, COLOR_TEXT, true))
-        addView(label("让手机和电脑连上同一网络。\n在电脑端「设置 → 手机访问」中查看地址。", 14f).apply {
+    /** 各状态共享标题、两行说明和地址栏，避免切换时改变整页的居中位置。 */
+    private fun LinearLayout.addConnectionFields(title: TextView, hint: TextView, address: EditText) {
+        addView(title, -1, -2)
+        addView(hint.apply {
+            minLines = 2
             setPadding(0, dp(10), 0, dp(26))
-        })
+        }, -1, -2)
         addView(label("电脑端地址", 14f, COLOR_TEXT, true).apply {
             gravity = Gravity.START
             setPadding(dp(2), 0, 0, dp(8))
         }, -1, -2)
-        urlInput = EditText(context).apply {
-            hint = "例如 192.168.1.10:27182"
-            setHintTextColor(COLOR_MUTED)
-            setTextColor(COLOR_TEXT)
-            textSize = 16f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), roundedBox(COLOR_SURFACE, dp(14), COLOR_ACCENT))
-                addState(intArrayOf(), roundedBox(COLOR_SURFACE, dp(14), COLOR_BORDER))
-            }
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
-            setOnEditorActionListener { _, id, _ ->
-                if (id != android.view.inputmethod.EditorInfo.IME_ACTION_GO) false
-                else { verifyAndSaveServerUrl(); true }
-            }
+        addView(address, -1, -2)
+    }
+
+    /** 展示和编辑使用相同的地址栏，查看状态下点击地址即可进入编辑。 */
+    private fun addressField(editable: Boolean) = EditText(this).apply {
+        hint = "例如 192.168.1.10:27182"
+        setHintTextColor(COLOR_MUTED)
+        setTextColor(COLOR_TEXT)
+        textSize = 16f
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        isSingleLine = true
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), roundedBox(COLOR_SURFACE, dp(14), COLOR_ACCENT))
+            addState(intArrayOf(), roundedBox(COLOR_SURFACE, dp(14), COLOR_BORDER))
         }
-        configErrorText = label("", 14f, COLOR_ERROR).apply {
-            setPadding(0, dp(12), 0, 0)
-            visibility = View.GONE
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        if (!editable) {
+            isFocusable = false
+            isCursorVisible = false
+            setOnClickListener { showConfigOverlay(allowCancel = true) }
+            return@apply
         }
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        setOnEditorActionListener { _, id, _ ->
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_GO) false
+            else { verifyAndSaveServerUrl(); true }
+        }
+    }
+
+    /** 校验提示原位替换说明，首次使用时保留返回按钮占位。 */
+    private fun buildConfigOverlay() = connectionPage(ConnectionStar(this)) {
+        urlInput = addressField(editable = true)
+        configHint = label(getString(R.string.connection_config_hint), 14f)
+        addConnectionFields(label("连接 DashPlayer", 22f, COLOR_TEXT, true), configHint, urlInput)
         connectButton = action("连接电脑", true) { verifyAndSaveServerUrl() }
         cancelConfigButton = action("返回", false) { closeConfig() }
-        addView(urlInput, -1, -2)
-        addView(configErrorText)
         addView(connectButton)
         addView(cancelConfigButton)
     }
 
-    /** 连接和断连共用同一页，等待期间也可直接更改地址。 */
+    /** 等待和重试共用一个主按钮，修改地址始终留在同一位置。 */
     private fun buildStatusOverlay() = connectionPage(statusStar) {
-        statusTitle = label("", 21f, COLOR_TEXT, true).apply { setPadding(0, dp(10), 0, dp(6)) }
-        statusAddress = label("", 14f)
-        errorMessageText = label("", 14f).apply { setPadding(0, dp(18), 0, 0) }
+        statusTitle = label("", 22f, COLOR_TEXT, true)
+        statusHint = label("", 14f)
+        statusAddress = addressField(editable = false)
+        addConnectionFields(statusTitle, statusHint, statusAddress)
         retryButton = action("重新连接", true) { loadRemoteApp(currentServerUrl) }
-        addView(statusTitle)
-        addView(statusAddress)
-        addView(errorMessageText)
         addView(retryButton)
         addView(action("修改地址", false) { showConfigOverlay(allowCancel = true) })
     }
@@ -493,7 +496,8 @@ class MainActivity : ComponentActivity() {
 
         val attempt = ++verificationId
         setVerifying(true)
-        configErrorText.visibility = View.GONE
+        configHint.setText(R.string.connection_config_hint)
+        configHint.setTextColor(COLOR_MUTED)
         WindowCompat.getInsetsController(window, rootContainer).hide(WindowInsetsCompat.Type.ime())
         ioExecutor.execute {
             val checkError = probeServerHealth(normalized)
@@ -536,15 +540,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 加载期间立即显示目标地址，超时后保留分享内容供重试。 */
+    /** 加载时禁用原位的重试按钮，超时后保留分享内容供重试。 */
     private fun loadRemoteApp(origin: String) {
         closeConfig()
         loading = true
         statusTitle.text = "正在连接电脑…"
-        statusAddress.text = Uri.parse(origin).authority
+        statusAddress.setText(origin)
         statusStar.show(ConnectionStar.Pose.WAITING)
-        errorMessageText.visibility = View.GONE
-        retryButton.visibility = View.GONE
+        statusHint.setText(R.string.connection_waiting_hint)
+        retryButton.isEnabled = false
+        retryButton.text = "连接中…"
+        retryButton.alpha = 0.55f
         statusOverlay.visibility = View.VISIBLE
         mainHandler.removeCallbacks(pageTimeout)
         mainHandler.postDelayed(pageTimeout, 6000)
@@ -561,19 +567,21 @@ class MainActivity : ComponentActivity() {
         webView.loadUrl(targetUrl)
     }
 
-    /** 打开服务器配置并暂停自动小窗。 */
+    /** 打开服务器配置，首次连接时隐藏返回操作并保留占位。 */
     private fun showConfigOverlay(allowCancel: Boolean) {
         urlInput.setText(currentServerUrl)
         urlInput.setSelection(urlInput.text.length)
-        configErrorText.visibility = View.GONE
-        cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.GONE
+        configHint.setText(R.string.connection_config_hint)
+        configHint.setTextColor(COLOR_MUTED)
+        cancelConfigButton.visibility = if (allowCancel && currentServerUrl.isNotBlank()) View.VISIBLE else View.INVISIBLE
         configOverlay.visibility = View.VISIBLE
         refreshPictureInPicture()
     }
 
+    /** 在原说明区域显示校验错误，保持输入框和操作位置稳定。 */
     private fun showConfigError(message: String) {
-        configErrorText.text = message
-        configErrorText.visibility = View.VISIBLE
+        configHint.text = message
+        configHint.setTextColor(COLOR_ERROR)
     }
 
     /** 失败后保持已保存的地址和待分享链接，等待用户重试。 */
@@ -582,11 +590,12 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(pageTimeout)
         videoPlaying = false
         statusTitle.text = "未能连接电脑"
-        statusAddress.text = Uri.parse(currentServerUrl).authority
+        statusAddress.setText(currentServerUrl)
         statusStar.show(ConnectionStar.Pose.ERROR)
-        errorMessageText.text = message
-        errorMessageText.visibility = View.VISIBLE
-        retryButton.visibility = View.VISIBLE
+        statusHint.text = message
+        retryButton.isEnabled = true
+        retryButton.text = "重新连接"
+        retryButton.alpha = 1f
         statusOverlay.visibility = View.VISIBLE
         refreshPictureInPicture()
     }
@@ -657,10 +666,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 监听系统栏、布局变化与屏幕旋转事件，实时刷新四向安全区并注入网页 `--safe-*` CSS 变量。
+     * 统一更新连接页边距和网页安全区，适配键盘、系统栏和屏幕旋转。
      */
     private fun setupDisplayCutoutInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
+            // 提前同步隐藏页面的边距，避免切换时等下一次系统通知才对齐。
+            val edges = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            configOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            statusOverlay.setPadding(edges.left, edges.top, edges.right, edges.bottom)
             rootContainer.post { refreshSafeAreaInsets() }
             windowInsets
         }
