@@ -415,7 +415,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const busy = finishing || downloadingBundle;
     const icons = { tts: Volume2, transcription: Captions, mt: Languages };
     const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
-    const description = screen === 'download' && upgrade ? 'upgrade' : screen;
     const intro = screen === 'storage' || screen === 'download';
     const message = statusError || bundleError;
     const manualEntry = resources.find(entry => entry.key === manualKey);
@@ -449,7 +448,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                         {t('steps.' + screen + (intro ? '.heroTitle' : '.title'))}
                     </h1>
                     <p className="ui-caption mt-2 h-14 overflow-y-auto">
-                        {t('steps.' + description + (intro ? '.heroDesc' : '.desc'))}
+                        {t('steps.' + screen + (intro ? '.heroDesc' : '.desc'))}
                     </p>
 
                     <div className="grid grid-cols-1 grid-rows-[222px_72px_auto]">

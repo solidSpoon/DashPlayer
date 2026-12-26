@@ -33,7 +33,7 @@
         },
         "download": {
             "heroTitle": "Download offline resources",
-            "heroDesc": "Only missing resources will be downloaded.",
+            "heroDesc": "Resources marked as ready won’t be downloaded again.",
             "action": "Download",
             "downloadingEnv": "Downloading resources…",
             "verifying": "Verifying…",
@@ -70,8 +70,7 @@
             "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
         },
         "upgrade": {
-            "label": "Resource update",
-            "heroDesc": "This update only downloads the new voices for words and sentences."
+            "label": "Resource update"
         }
     },
     "startUsing": "Start using"

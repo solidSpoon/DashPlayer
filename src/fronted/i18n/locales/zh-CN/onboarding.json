@@ -33,7 +33,7 @@
         },
         "download": {
             "heroTitle": "下载离线资源",
-            "heroDesc": "只下载尚未安装的资源，完成后即可离线使用。",
+            "heroDesc": "已就绪的资源不会重复下载。",
             "action": "下载",
             "downloadingEnv": "正在下载…",
             "verifying": "正在校验…",
@@ -70,8 +70,7 @@
             "method2Desc": "按住 Ctrl 或 Command，同时选中视频和字幕文件，就可以一起打开。"
         },
         "upgrade": {
-            "label": "资源更新",
-            "heroDesc": "本次只更新单词与例句发音，下载后可在设置中切换男声和女声。"
+            "label": "资源更新"
         }
     },
     "startUsing": "开始使用"
