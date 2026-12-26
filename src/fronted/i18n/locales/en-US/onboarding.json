@@ -27,7 +27,7 @@
             "ttsSize": "88 MB",
             "mtSize": "296 MB",
             "transcriptionSize": "640 MB",
-            "ttsDesc": "Choose a male or female voice in Settings",
+            "ttsDesc": "Listen to words and example sentences as you look them up",
             "mtDesc": "Translate English subtitles into Chinese",
             "transcriptionDesc": "Generate subtitles from speech in videos"
         },

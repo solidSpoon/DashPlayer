@@ -27,7 +27,7 @@
             "ttsSize": "88 MB",
             "mtSize": "296 MB",
             "transcriptionSize": "640 MB",
-            "ttsDesc": "在设置中切换男声和女声",
+            "ttsDesc": "查词时可以听单词和例句的发音",
             "mtDesc": "将英文字幕翻译为中文",
             "transcriptionDesc": "把视频里说的话转成字幕"
         },
