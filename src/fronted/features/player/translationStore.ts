@@ -257,14 +257,14 @@ const useTranslation = create(
             if (state.openAiMode === mode) {
                 return;
             }
-            if ((state.engine === 'openai' || state.engine === 'local')) {
+            if (state.engine === 'openai') {
                 clearPendingDemand();
                 releaseSession(state.activeFileHash);
             }
             set({
                 ...state,
                 openAiMode: mode,
-                translations: (state.engine === 'openai' || state.engine === 'local')
+                translations: state.engine === 'openai'
                     ? new Map()
                     : state.translations,
             });
@@ -300,7 +300,7 @@ const shouldAcceptTranslation = (
     if (item.provider !== state.engine || state.activeFileHash !== item.fileHash) {
         return false;
     }
-    if ((item.provider === 'openai' || item.provider === 'local')) {
+    if (item.provider === 'openai') {
         return (item.mode ?? 'zh') === state.openAiMode;
     }
     return true;

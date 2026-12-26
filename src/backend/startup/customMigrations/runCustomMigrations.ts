@@ -9,6 +9,7 @@ import { transcriptionEngineSherpaDefaultMigrationV1 } from './migrations/transc
 import { storeSchemaDictionaryYoudaoMigrationV2 } from './migrations/storeSchemaDictionaryYoudaoMigrationV2';
 import { storeSchemaCloudAiEndpointMigrationV3 } from './migrations/storeSchemaCloudAiEndpointMigrationV3';
 import { transcriptionEngineDropSherpaMigrationV1 } from './migrations/transcriptionEngineDropSherpaMigrationV1';
+import { retireLocalEnhancement } from './migrations/retireLocalEnhancement';
 import { retireTencentTranslation } from './migrations/retireTencentTranslation';
 
 const logger = getMainLogger('custom-migrations');
@@ -26,6 +27,7 @@ const customMigrations: CustomMigration[] = [
     storeSchemaCloudAiEndpointMigrationV3,
     transcriptionEngineDropSherpaMigrationV1,
     retireTencentTranslation,
+    retireLocalEnhancement,
 ];
 
 /**

@@ -31,7 +31,6 @@ import type { StorageSettingVO } from '@/common/contracts/storage-setting-vo';
 import { getSubtitleDefaultStyle } from '@/common/constants/openaiSubtitlePrompts';
 import { AI_API_FORMATS } from '@/common/utils/cloud-ai-api-format';
 import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import type LocalAiService from '@/backend/services/LocalAiService';
 import {
     TRANSCRIPTION_SEGMENTATION_MODES,
     type TranscriptionSegmentationMode,
@@ -45,7 +44,7 @@ import {
 import { SUBTITLE_TRANSLATION_ENGINES, type TranslationProvider } from '@/common/types/TranslationResult';
 
 /** 词典引擎的合法取值。 */
-const DICTIONARY_ENGINES = ['openai', 'local', 'none'] as const;
+const DICTIONARY_ENGINES = ['openai', 'none'] as const;
 
 /** 功能占用提示与报错文案共用的功能中文名。 */
 const OPEN_AI_FEATURE_LABELS: Record<OpenAiModelUsageFeature, string> = {
@@ -97,7 +96,8 @@ export default interface SettingService {
     getCurrentTranslationProvider(): Promise<TranslationProvider | null>;
     getOpenAiSubtitleTranslationMode(): Promise<'zh' | 'simple_en' | 'custom'>;
     getOpenAiSubtitleCustomStyle(): Promise<string>;
-    getCurrentDictionaryProvider(): Promise<'openai' | 'local' | null>;
+    /** 返回词典补充服务，仅使用内置词典时返回空值。 */
+    getCurrentDictionaryProvider(): Promise<'openai' | null>;
     /**
      * 读取本地语音识别的字幕生成分句长度风格。
      *
@@ -117,7 +117,6 @@ export class SettingServiceImpl implements SettingService {
     @inject(TYPES.AiProviderService) private aiProviderService!: AiProviderService;
     @inject(TYPES.SettingsStore) private settingsStore!: SettingsStore;
     @inject(TYPES.StorageDirectoryProvider) private storageDirectoryProvider!: StorageDirectoryProvider;
-    @inject(TYPES.LocalAiService) private localAi!: LocalAiService;
     private logger = getMainLogger('SettingServiceImpl');
 
     /**
@@ -580,8 +579,6 @@ export class SettingServiceImpl implements SettingService {
         } else {
             await this.setValue('providers.dictionary', dictionaryEngine);
         }
-        // 引擎切换即时反映到本地模型常驻策略：切到 local 后台预加载，切走后恢复空闲卸载。
-        this.localAi.syncEngineResidency();
 
         await this.setValue('features.openai.enableSentenceLearning', settings.openai.enableSentenceLearning ? 'true' : 'false');
         if (subtitleTranslationMode === null) {
@@ -815,16 +812,14 @@ export class SettingServiceImpl implements SettingService {
         return getSubtitleDefaultStyle('custom');
     }
 
-    public async getCurrentDictionaryProvider(): Promise<'openai' | 'local' | null> {
+    /** 验证词典设置，仅在用户选择云端时启用在线补充。 */
+    public async getCurrentDictionaryProvider(): Promise<'openai' | null> {
         const engine = this.requireEnumValue(
             this.getValue('providers.dictionary'),
             DICTIONARY_ENGINES,
             'providers.dictionary',
         );
-        if (engine === 'local' || engine === 'openai') {
-            return engine;
-        }
-        return null;
+        return engine === 'none' ? null : engine;
     }
 
     /** {@inheritDoc SettingService.getTranscriptionSegmentationMode} */

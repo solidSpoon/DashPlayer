@@ -49,7 +49,7 @@ export interface SubtitleBatchTranslationInput {
 }
 
 /**
- * 云端和本地增强翻译共用的输入，模型在创建任务时确定。
+ * 云端翻译的输入，模型在创建任务时确定。
  */
 export interface ModelSubtitleBatchTranslationInput extends SubtitleBatchTranslationInput {
     /** 本批次请求和缓存共用的模型标识。 */

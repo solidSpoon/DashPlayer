@@ -86,7 +86,7 @@ export interface DictionaryRequest {
 export interface DictionaryCard {
     entry: OpenAIDictionaryResult | null;
     context: ContextDefinition | null;
-    provider: 'openai' | 'local' | null;
+    provider: 'openai' | null;
     /** 仅原形被修正时返回，补足字幕加载时未命中的生词状态。 */
     correctedWordInVocabulary?: boolean;
     failed?: boolean;

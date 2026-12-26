@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import 'reflect-metadata';
-import type LocalAiService from '@/backend/services/LocalAiService';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
 import { app, BrowserWindow, dialog, type Session } from 'electron';
@@ -265,8 +264,6 @@ app.on('ready', async () => {
     // 手机访问：设置里开启过就恢复监听；端口占用等失败只记日志并留给设置页提示。
     await container.get<MobileAccessService>(TYPES.MobileAccessService).startFromSettings();
     logStartupPhase('mobile access');
-    // 本地引擎启用时后台预加载模型常驻内存；失败只记日志，不阻塞也不影响启动流程。
-    container.get<LocalAiService>(TYPES.LocalAiService).syncEngineResidency();
     // 生命周期标记：会话何时开始、以什么配置运行，便于回溯“有活动却无日志”的问题。
     logger.info('app ready', {
         version: app.getVersion(),
@@ -296,9 +293,6 @@ app.on('window-all-closed', () => {
     if (getMigrationFailure() === null) {
         try {
             container.get<SubtitleTranslationService>(TYPES.SubtitleTranslationService).releaseAllSessions();
-            void container.get<LocalAiService>(TYPES.LocalAiService).unload().catch((error) => {
-                logger.warn('local AI unload on window close failed', { error });
-            });
             void container.get<LocalMtService>(TYPES.LocalMtService).unload().catch((error) => {
                 logger.warn('local MT unload on window close failed', { error });
             });
@@ -310,7 +304,6 @@ app.on('window-all-closed', () => {
 /**
  * 优雅停机收尾等待上限（毫秒）。
  *
- * 正常退出是秒级：本地模型子进程最多等 3s 自然退出，手机访问只是关监听。
  * 超时说明某项后台服务自身挂起，不再继续拦住退出流程。
  */
 const SHUTDOWN_GRACE_TIMEOUT_MS = 5_000;
@@ -362,7 +355,7 @@ const armForceExitWatchdog = (): void => {
 };
 
 /**
- * 退出前释放本地模型进程和手机访问监听，避免后台遗留进程、端口占用和长连接卡住退出。
+ * 退出前释放本地翻译会话和手机访问监听，避免后台遗留进程、端口占用和长连接卡住退出。
  *
  * 这段收尾会把退出拦下来（preventDefault），所以这里必须保证最终还能退出：
  * - 收尾期间重复的退出请求（右键 Dock 退出、Cmd+Q 连按、系统注销）直接忽略，
@@ -387,10 +380,6 @@ app.on('before-quit', (event) => {
     armForceExitWatchdog();
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
     try {
-        const localAiShutdown = container.get<LocalAiService>(TYPES.LocalAiService).shutdown()
-            .catch((error) => {
-                logger.error('local AI shutdown failed', { error });
-            });
         const localMtShutdown = container.get<LocalMtService>(TYPES.LocalMtService).shutdown()
             .catch((error) => {
                 logger.error('local MT shutdown failed', { error });
@@ -416,7 +405,6 @@ app.on('before-quit', (event) => {
         });
         void Promise.race([
             Promise.allSettled([
-                localAiShutdown,
                 localMtShutdown,
                 mobileAccessShutdown,
                 piDownloadShutdown,
@@ -453,9 +441,6 @@ app.on('activate', () => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
-        if (getMigrationFailure() === null) {
-            container.get<LocalAiService>(TYPES.LocalAiService).syncEngineResidency();
-        }
     }
 });
 

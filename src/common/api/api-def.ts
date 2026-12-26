@@ -1,10 +1,8 @@
 import type {DpTask} from '@/common/contracts/dp-task';
-import type { LocalAiSpeedTestResult, LocalAiStatus } from '@/common/contracts/local-ai';
 import type { LocalMtStatus } from '@/common/contracts/local-mt';
 import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallback';
 import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status';
 import type { MigrationFailureDetail } from '@/common/contracts/migration-failure';
-import type { GpuAcceleration } from '@/common/contracts/system-info';
 import type { SubtitleResolution } from '@/common/contracts/subtitle-resolution';
 import type { DictionaryCard, DictionaryRequest } from '@/common/types/DictionaryResult';
 import type {SrtSentence, Sentence} from '@/common/types/SentenceC';
@@ -82,12 +80,6 @@ import type {
 
 /** 跨进程请求与返回值契约。 */
 interface ApiDefinition {
-    'local-ai/status': { params: void, return: LocalAiStatus };
-    'local-ai/use': { params: { modelId: string }, return: void };
-    'local-ai/download': { params: { modelId: string }, return: void };
-    'local-ai/cancel-download': { params: void, return: void };
-    'local-ai/delete': { params: { modelId: string }, return: void };
-    'local-ai/speed-test': { params: { modelId: string }, return: LocalAiSpeedTestResult };
     'local-mt/status': { params: void, return: LocalMtStatus };
     'local-mt/download': { params: void, return: void };
     'local-mt/cancel-download': { params: void, return: void };
@@ -131,12 +123,6 @@ interface SystemDef {
             isMac: boolean,
             isLinux: boolean,
             pathSeparator: string,
-            /** 物理内存总量（GB，保留一位小数）。 */
-            totalMemoryGb: number,
-            /** 逻辑 CPU 核数。 */
-            cpuCount: number,
-            /** 可用的 GPU 推理后端；none 表示会走 CPU 推理。 */
-            gpuAcceleration: GpuAcceleration,
             /**
              * 是否为开发/未打包运行（与 main 进程 `isDevelopmentMode()` 同源）。
              * renderer 没有同步可知的 dev 标志，调试/QA 能力一律以它为准，生产构建为 false。

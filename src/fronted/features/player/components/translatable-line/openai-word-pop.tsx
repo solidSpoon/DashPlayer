@@ -99,7 +99,7 @@ const OpenAIWordPop = ({
                     <p className="text-[13px] text-muted-foreground">{t('wordContextSetup')}</p>
                 )}
                 {canGenerate && !enabled && <>
-                    <p className="text-[13px] leading-relaxed text-muted-foreground">{t(card.provider === 'local' ? 'wordConsentLocal' : 'wordConsentCloud')}</p>
+                    <p className="text-[13px] leading-relaxed text-muted-foreground">{t('wordConsentCloud')}</p>
                     <button type="button" className="text-sm font-medium text-emerald-800 hover:underline underline-offset-4 dark:text-emerald-300"
                         onClick={() => void save('player.dictionaryContext', 'true').catch(e => toast.error(String(e)))}>
                         {t('wordEnable')}
