@@ -732,7 +732,7 @@ const WatchPlayer = ({
                             ref={videoRef}
                             playsInline
                             preload="metadata"
-                            poster={TRANSPARENT_VIDEO_POSTER}
+                            poster={detail.isAudio ? TRANSPARENT_VIDEO_POSTER : detail.thumbnailUrl}
                             src={detail.streamUrl}
                             onLoadedMetadata={() => {
                                 setVideoReady(true);
@@ -867,7 +867,7 @@ const WatchPlayer = ({
                                                     className="word"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        lookupWord(token.value);
+                                                        lookupWord(token.value, token.start, Math.max(0, currentIndex));
                                                     }}
                                                 >
                                                     {token.value}
@@ -903,7 +903,7 @@ const WatchPlayer = ({
                             translation={currentTranslation}
                             showEnglish={showEnglish}
                             showTranslation={showTranslation}
-                            onWord={lookupWord}
+                            onWord={(word, start) => lookupWord(word, start, Math.max(0, currentIndex))}
                             onLongPress={openSettings}
                         />
                     </div>
@@ -977,7 +977,7 @@ const WatchPlayer = ({
             />
 
             <Snackbar state={snackbar} onDismiss={dismiss} />
-            <DictionaryBar ref={dictRef} dict={dict} />
+            <DictionaryBar ref={dictRef} dict={dict} subtitle />
         </div>
     );
 };

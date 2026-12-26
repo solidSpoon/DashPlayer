@@ -252,6 +252,8 @@ export const formatRelative = (iso: string): string => {
 export interface SubtitleToken {
     type: 'text' | 'word';
     value: string;
+    /** 在原句中的起始位置，区分同一句中多次出现的单词。 */
+    start: number;
 }
 
 /**
@@ -267,13 +269,13 @@ export const tokenizeSubtitle = (text: string): SubtitleToken[] => {
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
         if (match.index > lastIndex) {
-            tokens.push({ type: 'text', value: text.slice(lastIndex, match.index) });
+            tokens.push({ type: 'text', start: lastIndex, value: text.slice(lastIndex, match.index) });
         }
-        tokens.push({ type: 'word', value: match[0] });
+        tokens.push({ type: 'word', start: match.index, value: match[0] });
         lastIndex = match.index + match[0].length;
     }
     if (lastIndex < text.length) {
-        tokens.push({ type: 'text', value: text.slice(lastIndex) });
+        tokens.push({ type: 'text', start: lastIndex, value: text.slice(lastIndex) });
     }
     return tokens;
 };

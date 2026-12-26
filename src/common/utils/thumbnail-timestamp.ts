@@ -1,3 +1,8 @@
+/** 返回播放位置所属的预览区间起点（秒），供图片地址和取帧逻辑复用。 */
+export function thumbnailIntervalStart(seconds: number): number {
+    return Math.floor(seconds / 15) * 15;
+}
+
 /**
  * 计算与后端封面截图一致的视频时间戳（单位：秒）。
  *
@@ -16,7 +21,7 @@ export function calculateThumbnailTimestamp(timestamp: number | undefined, durat
 
     const requestedTimestamp = timestamp ?? duration / 2;
     const timestampInRange = Math.min(Math.max(requestedTimestamp, 0), duration);
-    const intervalMiddle = Math.floor(timestampInRange / 15) * 15 + 7;
+    const intervalMiddle = thumbnailIntervalStart(timestampInRange) + 7;
     const latestSafeTimestamp = Math.max(Math.floor(duration) - 1, 0);
     return Math.min(intervalMiddle, latestSafeTimestamp);
 }

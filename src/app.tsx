@@ -162,7 +162,7 @@ export const App = () => {
                             <Route path="home" element={<HomePage />} />
                             <Route element={<TitleBarLayout />}>
                                 <Route
-                                    path="player/:videoId"
+                                    path="player/:videoId?"
                                     element={<PlayerPage />}
                                 />
                                 <Route path="*" element={<Layout />}>

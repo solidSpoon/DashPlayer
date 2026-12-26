@@ -61,6 +61,8 @@
 .launch-nav a:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 
 .launch-content {
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     padding: 17px clamp(22px, 3.5vw, 54px) 32px clamp(16px, 2vw, 32px);
 }
@@ -133,12 +135,23 @@
     gap: clamp(14px, 1.55vw, 24px);
 }
 
-.launch-earlier { margin-top: 34px; }
+/* 让较早记录占满首屏剩余空间，加载按钮排在首屏下方。 */
+.launch-content > * { flex-shrink: 0; }
+.launch-content:has(.launch-earlier) { padding-bottom: 0; }
+.launch-earlier {
+    --more-height: 4rem;
+    position: relative;
+    flex: 1 0 0;
+    min-height: 0;
+    margin-top: 34px;
+}
+.launch-page { min-height: 100%; }
+.launch-more { min-height: var(--more-height); }
+/* 最后只追加一条记录时，保留原按钮占用的滚动距离，避免页面回弹。 */
+.launch-page[data-expanded="true"] { min-height: calc(100% + var(--more-height)); }
 .launch-earlier h2 { font: var(--ui-section); margin-bottom: 8px; }
 
 .launch-content[data-empty="true"] {
-    display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: safe center;
     background: radial-gradient(ellipse 45% 36% at 50% 37%, var(--wash), transparent);

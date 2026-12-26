@@ -40,8 +40,8 @@ const expandButton = cn(
 
 const panelIcon = 'col-start-1 row-start-1 motion-safe:transition-opacity duration-150';
 
-/** 两种布局共用同一圆钮，图标在同一网格内交叉淡入淡出，保持中心位置不变。 */
-export default function ControlButton() {
+/** 两种布局共用同一圆钮。仅主动点击进入沉浸模式时触发播放，展开控制面板时不干预。 */
+export default function ControlButton({ onEnter }: { onEnter: () => void }) {
     const { t } = useTranslation('player');
     const changeSideBar = useLayout((s) => s.changeSideBar);
     const showSideBar = useLayout((s) => s.showSideBar);
@@ -94,10 +94,11 @@ export default function ControlButton() {
                     <TooltipTrigger asChild>
                         <button
                             type="button"
-                            onClick={async () => {
-                                await swrApiMutate('watch-history/list');
+                            onClick={() => {
                                 pauseMeasurement();
-                                changeSideBar(!showSideBar);
+                                if (showSideBar) onEnter();
+                                else changeSideBar(true);
+                                void swrApiMutate('watch-history/list');
                             }}
                             className={showSideBar ? expandButton : floatingButton}
                             aria-label={panelLabel}

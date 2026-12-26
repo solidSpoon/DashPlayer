@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Stats } from 'node:fs';
 
 import type {
+    MobileDictionaryCard,
     MobileDownloadContext,
     MobileDownloadSessionDetail,
     MobileDownloadSessionSummary,
@@ -20,8 +22,20 @@ import type {
 } from '@/common/contracts/mobile-web';
 import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { DictionaryContext, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { getMainLogger } from '@/backend/infrastructure/logger';
+
+/** 限制语境输入规模并核实选中的词确实位于原句对应位置。 */
+const subtitleLookup = z.object({
+    mode: z.enum(['preview', 'generate']),
+    context: z.object({
+        sentence: z.string().min(1).max(4096),
+        previous: z.string().max(12290).optional(),
+        next: z.string().max(12290).optional(),
+        start: z.number().int().nonnegative(),
+        surface: z.string().min(1).max(64).regex(/^[A-Za-z]+(?:['’-][A-Za-z]+)*$/),
+    }).refine(({ sentence, start, surface }) => sentence.startsWith(surface, start)),
+});
 
 /**
  * 手机页 HTTP 服务需要的数据来源。
@@ -41,13 +55,15 @@ export interface MobileWebDataSource {
     /** 解析观看记录对应的视频文件绝对路径。 */
     resolveVideoFile(id: string): Promise<string>;
     /** 生成或读取观看记录的大图，返回图片文件的绝对路径。 */
-    getThumbnail(id: string): Promise<string>;
+    getThumbnail(id: string, time: number): Promise<string>;
     /** 读取观看记录的最新播放位置（单位秒）。 */
     getProgress(id: string): Promise<number>;
     /** 保存播放进度。 */
     saveProgress(id: string, position: number): Promise<void>;
     /** 查询单词释义。 */
     lookupWord(word: string): Promise<OpenAIDictionaryResult | null>;
+    /** 根据选中位置读取或生成字幕词卡。 */
+    lookupSubtitle(context: DictionaryContext, mode: 'preview' | 'generate'): Promise<MobileDictionaryCard>;
     /** 批量翻译字幕行，返回与入参顺序一致的结果。 */
     translateTexts(texts: string[]): Promise<string[]>;
     /** 列出可用于随机漫游的词汇列表（仅包含有效片段）。 */
@@ -444,8 +460,18 @@ export default class MobileWebServer {
             }
 
             if (pathname === '/api/dictionary') {
+                if (request.method === 'POST') {
+                    const parsed = subtitleLookup.safeParse(await readJsonBody(request));
+                    if (!parsed.success) {
+                        this.sendJson(response, 400, { error: '查词位置或字幕内容无效' });
+                        return;
+                    }
+                    const { context, mode } = parsed.data;
+                    this.sendJson(response, 200, await this.source.lookupSubtitle(context, mode));
+                    return;
+                }
                 if (request.method !== 'GET') {
-                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
                     return;
                 }
                 const word = (url.searchParams.get('word') ?? '').trim();
@@ -730,7 +756,12 @@ export default class MobileWebServer {
                         this.sendJson(response, 405, { error: '只支持 GET' });
                         return;
                     }
-                    await this.serveThumbnail(request, response, id);
+                    const time = url.searchParams.get('t');
+                    if (time === null || !/^\d+$/.test(time) || !Number.isSafeInteger(Number(time))) {
+                        this.sendJson(response, 400, { error: '缺少合法的封面时间' });
+                        return;
+                    }
+                    await this.serveThumbnail(request, response, id, Number(time));
                     return;
                 }
                 if (action === '/progress') {
@@ -853,13 +884,15 @@ export default class MobileWebServer {
      * @param request HTTP 请求。
      * @param response HTTP 响应。
      * @param id 观看记录 ID。
+     * @param time 封面参考位置，单位为秒。
      */
     private async serveThumbnail(
         request: IncomingMessage,
         response: ServerResponse,
         id: string,
+        time: number,
     ): Promise<void> {
-        const filePath = await this.source.getThumbnail(id);
+        const filePath = await this.source.getThumbnail(id, time);
         const stat = await fs.promises.stat(filePath);
         if (!stat.isFile()) {
             this.sendJson(response, 404, { error: '缩略图不存在' });

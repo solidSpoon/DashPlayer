@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
-import useLayout from '@/fronted/hooks/useLayout';
 import useFile from '@/fronted/features/file-browser/fileStore';
 import ProjectListCard from '@/fronted/features/file-browser/components/project-list-card';
 import { Button } from '@/fronted/components/ui/button';
@@ -33,20 +32,40 @@ const HomePage = () => {
     const { t } = useI18nTranslation('nav');
     const { t: tc } = useI18nTranslation('common');
     const navigate = useNavigate();
-    const changeSideBar = useLayout((s) => s.changeSideBar);
 
     /** 在播放器尺寸下打开指定记录，同时收起导航。 */
     async function handleClickById(vId: string) {
-        await fileBrowserApi.changeWindowSize('player');
-        changeSideBar(false);
-        navigate(`/player/${vId}`);
+        await FileAction.openAndPlay(navigate, vId);
     }
 
     const { data: history, error: failed } = useWatchHistory();
     const clear = useFile((s) => s.clear);
-    const [num, setNum] = React.useState(4);
+    const earlierRef = React.useRef<HTMLElement>(null);
+    const [pageSize, setPageSize] = React.useState(4);
+    const [extra, setExtra] = React.useState(0);
+    const visibleCount = 3 + pageSize + extra;
+    const firstEarlierId = history?.[3]?.id;
+
+    // 按首行实际高度计算可完整展示的条数，窗口过矮时仍保留一条供滚动查看。
+    React.useLayoutEffect(() => {
+        const section = earlierRef.current;
+        const page = section?.querySelector<HTMLElement>('.launch-page');
+        const row = page?.querySelector<HTMLElement>('[role="button"]');
+        if (!section || !page || !row) return;
+
+        /** 使用布局偏移量，避免入场动画和滚动位置影响首屏容量。 */
+        const measure = () => {
+            const available = section.clientHeight - row.offsetTop - parseFloat(getComputedStyle(page).paddingBottom);
+            setPageSize(Math.max(1, Math.floor(available / row.getBoundingClientRect().height)));
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(section);
+        observer.observe(row);
+        return () => observer.disconnect();
+    }, [firstEarlierId]);
     const [downloadUrl, setDownloadUrl] = React.useState('');
-    const earlier = history?.slice(3, num + 3);
+    const earlier = history?.slice(3, visibleCount);
 
     /**
      * 提交启动页输入的在线视频链接，切到下载工作台并尝试自动开始下载。
@@ -134,16 +153,20 @@ const HomePage = () => {
                         </div>
                     )}
                     {earlier && earlier.length > 0 && (
-                        <section className="launch-earlier">
-                            <h2>{tc('earlierRecords')}</h2>
-                            {earlier.map((video) => (
-                                <ProjectListItem key={video.id} video={video} onSelected={() => handleClickById(video.id)} />
-                            ))}
-                            {history && num + 3 < history.length && (
-                                <Button variant="ghost" size="sm" className="mx-auto mt-3 flex rounded-full"
-                                    onClick={() => setNum(num + 10)}>
-                                    {tc('loadMore')} <ChevronsDown className="size-4" />
-                                </Button>
+                        <section ref={earlierRef} className="launch-earlier">
+                            <div className="launch-page pb-6" data-expanded={extra > 0}>
+                                <h2>{tc('earlierRecords')}</h2>
+                                {earlier.map((video) => (
+                                    <ProjectListItem key={video.id} video={video} onSelected={() => handleClickById(video.id)} />
+                                ))}
+                            </div>
+                            {history && visibleCount < history.length && (
+                                <div className="launch-more flex items-center pt-2 pb-6">
+                                    <Button variant="ghost" size="sm" className="mx-auto flex rounded-full"
+                                        onClick={() => setExtra(extra + 10)}>
+                                        {tc('loadMore')} <ChevronsDown className="size-4" />
+                                    </Button>
+                                </div>
                             )}
                         </section>
                     )}
