@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { thumbnailIntervalStart } from '@/common/utils/thumbnail-timestamp';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,11 @@ import MobileDownloadAdapter from '@/backend/services/mobile/MobileDownloadAdapt
 import MobileTranscriptionAdapter from '@/backend/services/mobile/MobileTranscriptionAdapter';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
 import { buildSentenceStorageKey } from '@/backend/services/subtitle-translation/SubtitleTranslationCacheKey';
+
+/** 列表与播放页使用同一张进度封面，跨预览区间才更新图片地址。 */
+function watchThumbnailUrl(id: string, position: number): string {
+    return `/api/videos/${encodeURIComponent(id)}/thumb?t=${thumbnailIntervalStart(position)}`;
+}
 
 /** 最近播放列表最多返回的条数；手机页不需要加载完整历史。 */
 const RECENT_LIMIT = 50;
@@ -344,7 +350,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 getWatchDetail: (id) => this.getWatchDetail(id),
                 tryAutoClipOnWatch: (id) => this.tryAutoClipOnWatch(id),
                 resolveVideoFile: (id) => this.watchHistoryService.videoPath(id),
-                getThumbnail: (id) => this.getThumbnail(id),
+                getThumbnail: (id, time) => this.getThumbnail(id, time),
                 getProgress: (id) => this.getProgress(id),
                 saveProgress: (id, position) => this.saveProgress(id, position),
                 lookupWord: (word) => this.translateService.transWord(word),
@@ -439,7 +445,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 isAudio: MediaUtil.isAudio(displayName),
                 updatedAt: history.updatedAt.toISOString(),
                 position: history.current_position,
-                thumbnailUrl: `/api/videos/${encodeURIComponent(history.id)}/thumb`,
+                thumbnailUrl: watchThumbnailUrl(history.id, history.current_position),
             };
         });
     }
@@ -447,15 +453,15 @@ export class MobileAccessServiceImpl implements MobileAccessService {
     /**
      * 生成或读取观看记录的大图。
      *
-     * 使用视频中点附近的一帧，保证同一个文件始终对应同一张缓存图；手机端只取
-     * 800px 宽的 JPG，够列表展示又不会让 ffmpeg 生成过大的图片。
+     * 与电脑端共用进度分段，手机列表使用宽度为 800 像素的预览图。
      *
-     * @param id 观看记录 ID。
+     * @param id 观看记录标识。
+     * @param time 预览区间起点，单位为秒。
      * @returns 缩略图文件的绝对路径。
      */
-    private async getThumbnail(id: string): Promise<string> {
+    private async getThumbnail(id: string, time: number): Promise<string> {
         const filePath = await this.watchHistoryService.videoPath(id);
-        return this.mediaService.thumbnail(filePath, undefined, {
+        return this.mediaService.thumbnail(filePath, time, {
             quality: 'medium',
             width: 800,
             format: 'jpg',
@@ -536,6 +542,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
             subtitle: detail.isFolder ? fileName : folderName,
             isAudio: MediaUtil.isAudio(displayName),
             streamUrl: `/api/videos/${encodeURIComponent(detail.id)}/stream`,
+            thumbnailUrl: watchThumbnailUrl(detail.id, detail.current_position),
             currentPosition: detail.current_position,
             subtitles,
             subtitleMismatchSuspected: subtitle.mismatchSuspected,

@@ -58,6 +58,8 @@ export interface MobileWatchDetail {
     isAudio: boolean;
     /** 视频流地址，支持 Range 请求。 */
     streamUrl: string;
+    /** 视频首帧就绪前展示的进度封面，与最近播放列表共用缓存。 */
+    thumbnailUrl: string;
     /** 上次播放位置，单位秒。 */
     currentPosition: number;
     /** 字幕行；没有匹配到字幕时为空数组。 */

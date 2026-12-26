@@ -41,7 +41,7 @@ export interface MobileWebDataSource {
     /** 解析观看记录对应的视频文件绝对路径。 */
     resolveVideoFile(id: string): Promise<string>;
     /** 生成或读取观看记录的大图，返回图片文件的绝对路径。 */
-    getThumbnail(id: string): Promise<string>;
+    getThumbnail(id: string, time: number): Promise<string>;
     /** 读取观看记录的最新播放位置（单位秒）。 */
     getProgress(id: string): Promise<number>;
     /** 保存播放进度。 */
@@ -730,7 +730,12 @@ export default class MobileWebServer {
                         this.sendJson(response, 405, { error: '只支持 GET' });
                         return;
                     }
-                    await this.serveThumbnail(request, response, id);
+                    const time = url.searchParams.get('t');
+                    if (time === null || !/^\d+$/.test(time) || !Number.isSafeInteger(Number(time))) {
+                        this.sendJson(response, 400, { error: '缺少合法的封面时间' });
+                        return;
+                    }
+                    await this.serveThumbnail(request, response, id, Number(time));
                     return;
                 }
                 if (action === '/progress') {
@@ -853,13 +858,15 @@ export default class MobileWebServer {
      * @param request HTTP 请求。
      * @param response HTTP 响应。
      * @param id 观看记录 ID。
+     * @param time 封面参考位置，单位为秒。
      */
     private async serveThumbnail(
         request: IncomingMessage,
         response: ServerResponse,
         id: string,
+        time: number,
     ): Promise<void> {
-        const filePath = await this.source.getThumbnail(id);
+        const filePath = await this.source.getThumbnail(id, time);
         const stat = await fs.promises.stat(filePath);
         if (!stat.isFile()) {
             this.sendJson(response, 404, { error: '缩略图不存在' });

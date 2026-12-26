@@ -13,7 +13,8 @@ import { formatClock, formatRelative, t, tapFeedback } from '../../shared/lib';
  * @param item 最近播放条目。
  */
 const RecentCard = ({ item }: { item: MobileRecentItem }) => {
-    const [thumbFailed, setThumbFailed] = React.useState(false);
+    const [failedUrl, setFailedUrl] = React.useState<string>();
+    const thumbFailed = failedUrl === item.thumbnailUrl;
     const showImage = !item.isAudio && !thumbFailed;
     const mediaClass = [
         'item-media',
@@ -30,7 +31,7 @@ const RecentCard = ({ item }: { item: MobileRecentItem }) => {
                         loading="lazy"
                         decoding="async"
                         src={item.thumbnailUrl}
-                        onError={() => setThumbFailed(true)}
+                        onError={() => setFailedUrl(item.thumbnailUrl)}
                     />
                 )}
                 <div className="item-fallback">

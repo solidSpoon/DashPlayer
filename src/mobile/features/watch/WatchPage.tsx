@@ -732,7 +732,7 @@ const WatchPlayer = ({
                             ref={videoRef}
                             playsInline
                             preload="metadata"
-                            poster={TRANSPARENT_VIDEO_POSTER}
+                            poster={detail.isAudio ? TRANSPARENT_VIDEO_POSTER : detail.thumbnailUrl}
                             src={detail.streamUrl}
                             onLoadedMetadata={() => {
                                 setVideoReady(true);
