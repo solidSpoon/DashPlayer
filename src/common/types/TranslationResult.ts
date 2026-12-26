@@ -1,5 +1,5 @@
 /** 字幕结果来源，本地推理与云端分别缓存。 */
-export const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local', 'local-mt', 'none'] as const;
+export const SUBTITLE_TRANSLATION_ENGINES = ['openai', 'local-mt', 'none'] as const;
 
 /** 实际可执行翻译的引擎。 */
 export type TranslationProvider = Exclude<typeof SUBTITLE_TRANSLATION_ENGINES[number], 'none'>;

@@ -196,10 +196,7 @@ export class LocalMtRuntime implements LocalMtService {
     /**
      * 逐文件下载、SHA256 校验并原子重命名；全部文件就绪后写入 .complete。
      *
-     * 已完整的文件跳过；未完成的续传（Range 请求），与 LocalAiRuntime 的
-     * 安装策略一致：损坏数据显式报错，不做静默重下。
-     * TODO: 与 LocalAiRuntime 的安装段是同一「可续传文件安装」不变量的两份
-     * 实现，应提取共享的 resumable installer 基建，两处只声明文件清单。
+     * 已完整的文件跳过；未完成的续传，损坏数据显式报错。
      */
     private async install(signal: AbortSignal): Promise<void> {
         const modelPath = await this.modelPath();

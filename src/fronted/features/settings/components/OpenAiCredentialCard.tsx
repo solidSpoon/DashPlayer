@@ -189,9 +189,17 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
                                     <TableRow key={model}>
                                         <TableCell className="font-mono text-sm">{model}</TableCell>
                                         <TableCell>
-                                            {usage.length > 0
-                                                ? usage.map((feature) => usageLabelMap[feature]).join(' / ')
-                                                : t('serviceCredentials.openai.usageNone')}
+                                            {/* 按全部用途预留换行空间，切换下方服务时保持表格尺寸不变。 */}
+                                            <div className="grid items-center">
+                                                <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+                                                    {Object.values(usageLabelMap).join(' / ')}
+                                                </span>
+                                                <span className="col-start-1 row-start-1">
+                                                    {usage.length > 0
+                                                        ? usage.map((feature) => usageLabelMap[feature]).join(' / ')
+                                                        : t('serviceCredentials.openai.usageNone')}
+                                                </span>
+                                            </div>
                                         </TableCell>
                                         <TableCell>
                                             {result ? (

@@ -33,7 +33,7 @@ describe('单词查询的预置词典优先链路', () => {
      * @param options 服务商、预置词表与可控制输出进度的模型。
      */
     const buildService = (options: {
-        dictionaryProvider: Promise<'openai' | 'local' | null>;
+        dictionaryProvider: Promise<'openai' | null>;
         model?: MockLanguageModelV4;
         words: Parameters<typeof createBuiltinDictionaryFixture>[0];
     }) => {
@@ -53,22 +53,52 @@ describe('单词查询的预置词典优先链路', () => {
                 if (path === 'dictionary/progress') previews.push(preview);
             },
         } as unknown as RendererGateway;
+        const replies: Array<unknown> = [];
+        const prompts: string[] = [];
+        const cloud = new MockLanguageModelV4({
+            /** 按队列返回云端响应，保留真实的流式解析、错误处理和入库校验。 */
+            async doStream({ prompt }) {
+                prompts.push(JSON.stringify(prompt));
+                const reply = replies.shift();
+                if (reply instanceof Error) throw reply;
+                if (!reply) throw new Error('未提供词典响应');
+                return {
+                    stream: new ReadableStream<LanguageModelV4StreamPart>({
+                        /** 可分段发送词卡内容，模拟用户在生成中途再次悬停。 */
+                        async start(controller) {
+                            controller.enqueue({ type: 'text-start', id: '1' });
+                            const parts = Array.isArray(reply) ? reply : [JSON.stringify(reply)];
+                            for (const part of parts) {
+                                controller.enqueue({ type: 'text-delta', id: '1', delta: await part });
+                            }
+                            controller.enqueue({ type: 'text-end', id: '1' });
+                            controller.enqueue({
+                                type: 'finish', finishReason: { unified: 'stop', raw: 'stop' },
+                                usage: {
+                                    inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                                    outputTokens: { total: 20, text: 20, reasoning: 0 },
+                                },
+                            });
+                            controller.close();
+                        },
+                    }),
+                };
+            },
+        });
         const aiProviderService = {
-            getModel: vi.fn().mockReturnValue(options.model ?? null),
+            getModel: vi.fn().mockReturnValue(options.model ?? cloud),
         } as unknown as AiProviderService;
         const wordTranslatesRepository = new WordTranslatesRepositoryImpl(memoryDb.db);
         const builtinDictionaryStore = new BuiltinDictionaryStoreImpl(memoryDb.db, new WinkEnglishTextAnalyzer());
 
-        const local = { getActiveModelId: async () => 'fixture', generate: vi.fn() };
         const service = new TranslateServiceImpl(
             rendererGateway,
             aiProviderService,
             settingService,
             wordTranslatesRepository,
             builtinDictionaryStore,
-            local,
         );
-        return { service, aiProviderService, wordTranslatesRepository, local, previews };
+        return { service, aiProviderService, wordTranslatesRepository, replies, prompts, previews };
     };
 
     it('未配置任何词典服务时，命中预置词典仍能返回释义', async () => {
@@ -116,41 +146,38 @@ describe('单词查询的预置词典优先链路', () => {
         expect(await wordTranslatesRepository.findOne('cancel', 'openai')).toBeNull();
     });
 
-    it('本地词典预览去重并共享给再次悬停的词卡，完整回复通过校验后才保存', async () => {
-        const { service, local, previews, wordTranslatesRepository } = buildService({
-            dictionaryProvider: Promise.resolve('local'), words: [],
+    it('云端词典预览去重并共享给再次悬停的词卡，完整回复通过校验后才保存', async () => {
+        const { service, replies, previews, wordTranslatesRepository } = buildService({
+            dictionaryProvider: Promise.resolve('openai'), words: [],
         });
         const request = {
             word: 'idea', mode: 'generate' as const,
             context: { sentence: 'Good idea.', surface: 'idea', start: 5 },
         };
-        const full = Promise.withResolvers<unknown>();
-        local.generate.mockImplementationOnce((_prompt, _schema, _model, options) => {
-            const partial = { context: { lemma: 'idea', meaning: '主意' } };
-            options.onProgress(partial);
-            options.onProgress(partial);
-            return full.promise;
-        });
+        const context = {
+            lemma: 'idea', meaning: '主意', sentence: 'Good 【idea】.', translation: '好主意。',
+            expression: null, explanation: '这里是在赞同建议。',
+        };
+        const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
+        const full = Promise.withResolvers<string>();
+        const prefix = '{"context":{"lemma":"idea","meaning":"主意"';
+        replies.push([prefix, ' ', full.promise]);
         const first = service.lookup({ ...request, requestId: 'first' });
         await vi.waitFor(() => expect(previews[0]?.context?.meaning).toBe('主意'));
         const second = service.lookup({ ...request, requestId: 'second' });
         await vi.waitFor(() => expect(previews.map(p => p.requestId)).toEqual(['first', 'second']));
         const key = contextKey(request.context);
-        expect(await wordTranslatesRepository.findOne(key, 'local')).toBeNull();
-        const context = {
-            lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
-            meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
-        };
-        full.resolve({ entry: { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] }, context });
+        expect(await wordTranslatesRepository.findOne(key, 'openai')).toBeNull();
+        full.resolve(JSON.stringify({ context, entry }).slice(prefix.length));
         expect((await first).context).toEqual(context);
         expect(await second).toEqual(await first);
-        expect(JSON.parse((await wordTranslatesRepository.findOne(key, 'local'))!.translate!)).toEqual(context);
+        expect(JSON.parse((await wordTranslatesRepository.findOne(key, 'openai'))!.translate!)).toEqual(context);
     });
 
     it('词典模型请求失败后，再次悬停同一个词可以立即获取语境释义', async () => {
         const entry = { phonetic: 'aɪˈdiːə', definitions: [{ partOfSpeech: 'n.', meaning: '想法' }] };
-        const { service, local } = buildService({
-            dictionaryProvider: Promise.resolve('local'), words: [{ word: 'idea', ...entry }],
+        const { service, replies } = buildService({
+            dictionaryProvider: Promise.resolve('openai'), words: [{ word: 'idea', ...entry }],
         });
         const request = {
             word: 'idea', mode: 'generate' as const,
@@ -160,7 +187,7 @@ describe('单词查询的预置词典优先链路', () => {
             lemma: 'idea', sentence: 'Good 【idea】.', translation: '好主意。',
             meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
         };
-        local.generate.mockRejectedValueOnce(new Error('连接超时')).mockResolvedValueOnce({ entry, context });
+        replies.push(new Error('连接超时'), { entry, context });
         expect(await service.lookup({ ...request, requestId: 'first' })).toMatchObject({
             failed: true, entry: { word: 'idea', ...entry }, context: null,
         });
@@ -187,29 +214,10 @@ describe('单词查询的预置词典优先链路', () => {
             meaning: '主意', expression: null, explanation: '这里是在赞同建议。',
         };
         const firstReply = malformed ? '{"entry":\n  {"phonetic":"test"' : JSON.stringify({ entry });
-        const model = new MockLanguageModelV4({
-            doStream: [firstReply, JSON.stringify({ entry, context })].map(result => ({
-                stream: new ReadableStream<LanguageModelV4StreamPart>({
-                    /** 第一次返回异常内容，第二次返回符合约定的完整词卡。 */
-                    start(controller) {
-                        controller.enqueue({ type: 'text-start', id: '1' });
-                        controller.enqueue({ type: 'text-delta', id: '1', delta: result });
-                        controller.enqueue({ type: 'text-end', id: '1' });
-                        controller.enqueue({
-                            type: 'finish', finishReason: { unified: 'stop', raw: 'stop' },
-                            usage: {
-                                inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-                                outputTokens: { total: 20, text: 20, reasoning: 0 },
-                            },
-                        });
-                        controller.close();
-                    },
-                }),
-            })),
+        const { service, wordTranslatesRepository, replies } = buildService({
+            dictionaryProvider: Promise.resolve('openai'), words: [{ word: 'idea', ...entry }],
         });
-        const { service, wordTranslatesRepository } = buildService({
-            dictionaryProvider: Promise.resolve('openai'), words: [{ word: 'idea', ...entry }], model,
-        });
+        replies.push([firstReply], { entry, context });
         capture.mockRestore();
         const target = { sentence: 'Good idea.', surface: 'idea', start: 5 };
         const request = { word: 'idea', context: target, mode: 'generate' as const };
@@ -279,20 +287,20 @@ describe('单词查询的预置词典优先链路', () => {
     });
 
     it('首次生成两段释义后，同句不同位置只共用通用释义', async () => {
-        const { service, local, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
+        const { service, replies, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('openai'), words: [] });
         const target = { surface: 'fine', sentence: 'A fine is fine.', start: 2 };
         const request = { requestId: 'first', word: 'fine', context: target };
         const entry = { phonetic: 'faɪn', definitions: [{ partOfSpeech: 'n.', meaning: '罚款' }] };
         const context = { lemma: 'fine', sentence: 'A 【fine】 is fine.', expression: 'a fine', meaning: '罚款', explanation: '冠词后是名词。', translation: '罚款也行。' };
-        local.generate.mockResolvedValueOnce({ entry, context });
+        replies.push({ entry, context });
         expect(await service.lookup({ ...request, mode: 'preview' })).toMatchObject({ entry: null, context: null });
         expect(await service.lookup({ ...request, mode: 'generate' })).toMatchObject({ entry, context });
         const second = { ...request, context: { ...target, start: 10 } };
         expect(await service.lookup({ ...second, mode: 'preview' })).toMatchObject({ entry, context: null });
         const adjective = { ...context, sentence: 'A fine is 【fine】.', expression: null, meaning: '可以接受', explanation: '第二个 fine 说明说话人可以接受罚款。' };
-        await wordTranslatesRepository.upsert(contextKey(second.context), 'local', JSON.stringify({ ...adjective, explanation: null }));
+        await wordTranslatesRepository.upsert(contextKey(second.context), 'openai', JSON.stringify({ ...adjective, explanation: null }));
         expect(await service.lookup({ ...second, mode: 'preview' })).toMatchObject({ entry, context: null });
-        local.generate.mockResolvedValueOnce({
+        replies.push({
             entry: { phonetic: 'faɪn', definitions: [{ partOfSpeech: 'adj.', meaning: '好的' }] },
             context: adjective,
         });
@@ -304,27 +312,27 @@ describe('单词查询的预置词典优先链路', () => {
     });
 
     it('重复查同一个词只生成一次，关闭后再打开能读到纠正后的原形和释义', async () => {
-        const { service, local, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
+        const { service, replies, prompts, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('openai'), words: [] });
         const request = { word: 'leave', context: { sentence: 'Turn left.', surface: 'left', start: 5 } };
         const entry = { phonetic: 'left', definitions: [{ partOfSpeech: 'adv.', meaning: '向左' }] };
         const context = { lemma: 'left', sentence: 'Turn 【left】.', expression: 'turn left', meaning: '向左转', explanation: '表示方向。', translation: '左转。' };
-        local.generate.mockResolvedValueOnce({ entry, context });
+        replies.push({ entry, context });
         const [first, second] = await Promise.all(['closed', 'reopened'].map(requestId =>
             service.lookup({ ...request, requestId, mode: 'generate' })));
         expect(first).toMatchObject({ entry: { ...entry, word: 'left' }, context });
         expect(second).toEqual(first);
-        expect(local.generate).toHaveBeenCalledTimes(1);
-        const [prompt] = local.generate.mock.calls[0];
+        expect(prompts).toHaveLength(1);
+        const [prompt] = prompts;
         expect(prompt).toContain('Turn 【left】.');
         expect(prompt).not.toContain('leave');
         expect(prompt).not.toContain('候选原形');
-        expect(await wordTranslatesRepository.findOne('leave', 'local')).toBeNull();
+        expect(await wordTranslatesRepository.findOne('leave', 'openai')).toBeNull();
         expect(await service.lookup({ ...request, requestId: 'again', mode: 'preview' })).toEqual(first);
         expect(await service.transWord('left')).toEqual(first.entry);
     });
 
     it('带点的称谓按小写保留句点，空白原形不能覆盖已保存的词卡', async () => {
-        const { service, local } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
+        const { service, replies } = buildService({ dictionaryProvider: Promise.resolve('openai'), words: [] });
         const request = {
             requestId: 'title', word: 'mr.',
             context: { sentence: 'Hello, Mr.', next: 'Smith.', surface: 'Mr.', start: 7 },
@@ -334,17 +342,17 @@ describe('单词查询的预置词典优先链路', () => {
             lemma: ' Mr. ', sentence: 'Hello, 【Mr.】 Smith.', translation: '你好，史密斯先生。',
             expression: null, meaning: '先生', explanation: '放在姓氏前表示尊称。',
         };
-        local.generate.mockResolvedValueOnce({ entry, context });
+        replies.push({ entry, context });
         const card = await service.lookup({ ...request, mode: 'generate' });
         expect(card).toMatchObject({ entry: { word: 'mr.' }, context: { ...context, lemma: 'mr.' } });
 
-        local.generate.mockResolvedValueOnce({ entry, context: { ...context, lemma: '   ' } });
+        replies.push({ entry, context: { ...context, lemma: '   ' } });
         expect((await service.lookup({ ...request, mode: 'refresh' })).failed).toBe(true);
         expect(await service.lookup({ ...request, mode: 'preview' })).toEqual(card);
     });
 
     it('一句话分散在多条字幕里时，保存包含所选单词的完整原句和译文', async () => {
-        const { service, local, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('local'), words: [] });
+        const { service, replies, wordTranslatesRepository } = buildService({ dictionaryProvider: Promise.resolve('openai'), words: [] });
         const request = {
             requestId: 'split', word: 'pick',
             context: { previous: "Fine. I'll", sentence: 'pick you', next: 'up at eight. Thanks!', surface: 'pick', start: 0 },
@@ -353,20 +361,20 @@ describe('单词查询的预置词典优先链路', () => {
             lemma: 'pick', sentence: "I'll 【pick】 you up at eight.", translation: '我八点来接你。',
             expression: 'pick sb. up', meaning: '接某人', explanation: '代词放在中间。',
         };
-        local.generate.mockResolvedValueOnce({
+        replies.push({
             entry: { phonetic: 'pɪk', definitions: [{ partOfSpeech: 'v.', meaning: '挑选' }] },
             context: { ...context, sentence: "I'll【pick】 you up at eight." },
         });
         const card = await service.lookup({ ...request, mode: 'generate' });
         expect(card.context).toEqual(context);
-        const general = await wordTranslatesRepository.findOne('pick', 'local');
-        const specific = await wordTranslatesRepository.findOne(contextKey(request.context), 'local');
+        const general = await wordTranslatesRepository.findOne('pick', 'openai');
+        const specific = await wordTranslatesRepository.findOne(contextKey(request.context), 'openai');
         expect(JSON.parse(general!.translate!)).toEqual({
             word: 'pick', phonetic: 'pɪk', definitions: [{ partOfSpeech: 'v.', meaning: '挑选', examples: [] }],
         });
         expect(JSON.parse(specific!.translate!)).toEqual(context);
         expect((await service.lookup({ ...request, mode: 'preview' })).context).toEqual(context);
-        local.generate.mockResolvedValueOnce({
+        replies.push({
             entry: { phonetic: 'pɪk', definitions: [{ partOfSpeech: 'v.', meaning: '挑选' }] },
             context: { ...context, sentence: "I'll 【pick】 you up tomorrow." },
         });
@@ -375,8 +383,8 @@ describe('单词查询的预置词典优先链路', () => {
     });
 
     it('预测的原形命中预制词时，纠正只替换本句的词条', async () => {
-        const { service, local } = buildService({
-            dictionaryProvider: Promise.resolve('local'),
+        const { service, replies } = buildService({
+            dictionaryProvider: Promise.resolve('openai'),
             words: [
                 { word: 'leave', phonetic: 'liːv', definitions: [{ partOfSpeech: 'v.', meaning: '离开' }] },
                 { word: 'left', phonetic: 'left', definitions: [{ partOfSpeech: 'n.', meaning: '左边' }] },
@@ -384,7 +392,7 @@ describe('单词查询的预置词典优先链路', () => {
         });
         const request = { requestId: 'test', word: 'leave', context: { sentence: 'Turn left.', surface: 'left', start: 5 } };
         expect((await service.lookup({ ...request, mode: 'preview' })).entry?.word).toBe('leave');
-        local.generate.mockResolvedValueOnce({
+        replies.push({
             entry: { phonetic: 'left', definitions: [{ partOfSpeech: 'adv.', meaning: '向左' }] },
             context: { lemma: 'left', sentence: 'Turn 【left】.', expression: 'turn left', meaning: '向左转', explanation: '表示方向。', translation: '左转。' },
         });

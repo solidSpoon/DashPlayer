@@ -39,7 +39,6 @@ const TYPES = {
     RendererGateway: Symbol('RendererGateway'),
     RendererEvents: Symbol('RendererEvents'),
     AiFuncService: Symbol('AiFuncService'),
-    LocalAiService: Symbol('LocalAiService'),
     WhisperCppCli: Symbol('WhisperCppCli'),
     SpeechRecognitionGateway: Symbol('SpeechRecognitionGateway'),
     WhisperCppModelService: Symbol('WhisperCppModelService'),
@@ -63,7 +62,6 @@ const TYPES = {
     // Clients
     AiProviderService: Symbol('AiProviderService'),
     OpenAiSubtitleBatchTranslator: Symbol('OpenAiSubtitleBatchTranslator'),
-    LocalSubtitleBatchTranslator: Symbol('LocalSubtitleBatchTranslator'),
     LocalMtService: Symbol('LocalMtService'),
     ResourceFallbackService: Symbol('ResourceFallbackService'),
     LocalMtSubtitleBatchTranslator: Symbol('LocalMtSubtitleBatchTranslator'),

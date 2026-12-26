@@ -5,8 +5,6 @@ import type CacheService from '@/backend/services/CacheService';
 import type ModelRoutingService from '@/backend/services/ModelRoutingService';
 import type SettingService from '@/backend/services/SettingService';
 import type ResourceFallbackService from '@/backend/services/ResourceFallbackService';
-import type LocalAiService from '@/backend/services/LocalAiService';
-import type LocalSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalSubtitleBatchTranslator';
 import type LocalMtSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalMtSubtitleBatchTranslator';
 import type OpenAiSubtitleBatchTranslator from '@/backend/services/gateways/translate/OpenAiSubtitleBatchTranslator';
 import type {
@@ -244,9 +242,8 @@ const isCancellationError = (error: unknown, signal?: AbortSignal): boolean => {
 
 /** 批次失败提示里的引擎展示名；新引擎接入时在此补一行。 */
 const PROVIDER_LABELS: Record<TranslationProvider, string> = {
-    'local-mt': '轻量翻译',
-    local: '本地模型',
-    openai: 'OpenAI',
+    'local-mt': '本地',
+    openai: '云端',
 };
 
 /**
@@ -260,13 +257,11 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     constructor(
         @inject(TYPES.SettingService) private readonly settingService: Pick<SettingService,
             'getCurrentTranslationProvider' | 'getOpenAiSubtitleTranslationMode' | 'getOpenAiSubtitleCustomStyle'>,
-        @inject(TYPES.LocalAiService) private readonly localAiService: Pick<LocalAiService, 'getActiveModelId'>,
         @inject(TYPES.CacheService) private readonly cacheService: CacheService,
         @inject(TYPES.ModelRoutingService) private readonly modelRoutingService: ModelRoutingService,
         @inject(TYPES.SentenceTranslatesRepository) private readonly sentenceTranslatesRepository: SentenceTranslatesRepository,
         @inject(TYPES.RendererGateway) private readonly rendererGateway: Pick<RendererGateway, 'fireAndForget'>,
         @inject(TYPES.OpenAiSubtitleBatchTranslator) private readonly openAiSubtitleTranslator: OpenAiSubtitleBatchTranslator,
-        @inject(TYPES.LocalSubtitleBatchTranslator) private readonly localSubtitleTranslator: LocalSubtitleBatchTranslator,
         @inject(TYPES.LocalMtSubtitleBatchTranslator) private readonly localMtSubtitleTranslator: LocalMtSubtitleBatchTranslator,
         @inject(TYPES.ResourceFallbackService) private readonly resourceFallback: ResourceFallbackService,
     ) {}
@@ -434,13 +429,6 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             ? await this.settingService.getOpenAiSubtitleCustomStyle()
             : undefined;
         const resolved = resolveSubtitleStyleWithSignature(mode, customStyle);
-        if (provider === 'local') {
-            const modelId = await this.localAiService.getActiveModelId();
-            // 本地引擎缺少模型标识时显式失败，不滑入云端路由掩盖配置问题。
-            if (!modelId) throw new Error('本地字幕翻译模型未配置');
-            const storageMode = buildSubtitleStorageMode('local', modelId, mode, resolved.signature);
-            return { mode, storageMode, style: resolved.style, profileKey: `${storageMode}:${modelId}`, modelId };
-        }
         const routed = this.modelRoutingService.resolveOpenAiModel('subtitleTranslation');
         if (!routed) throw new Error('OpenAI 字幕翻译模型未配置');
         const storageMode = buildSubtitleStorageMode('openai', routed.modelId, mode, resolved.signature);
@@ -734,8 +722,8 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             .map((sentence) => ({
                 index: sentence.index,
                 publishKey: sentence.translationKey,
-                // 依赖上下文的引擎（OpenAI/本地 LLM）用三句键，独立句翻译引擎（轻量翻译）用单句键。
-                storageKey: provider === 'openai' || provider === 'local'
+                // 云端按上下文缓存，本地按单句缓存。
+                storageKey: provider === 'openai'
                     ? buildContextStorageKeyForSentence(sentence, sentencesByIndex)
                     : buildSentenceStorageKey(sentence.text),
                 text: sentence.text,
@@ -879,10 +867,8 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         if (provider === 'local-mt') {
             return { source: provider, translations: await this.translateLightweight(input) };
         }
-        const from = provider === 'local' ? modelId : provider;
         try {
-            const translator = provider === 'local' ? this.localSubtitleTranslator : this.openAiSubtitleTranslator;
-            const items = await translator.translate({ ...input, modelId });
+            const items = await this.openAiSubtitleTranslator.translate({ ...input, modelId });
             const translations = this.validateGatewayItems(input.targets, items);
             this.resourceFallback.clear('subtitleTranslation');
             return { source: provider, translations };
@@ -890,11 +876,11 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
             if (isCancellationError(error, input.signal)) throw error;
             if (input.queueSignal) this.throwIfAborted(input.queueSignal);
             const reason = error instanceof Error ? error.message : String(error);
-            this.logger.warn('字幕翻译引擎失败，回退到轻量翻译', { provider, from, reason });
+            this.logger.warn('字幕翻译引擎失败，回退到轻量翻译', { provider, reason });
             try {
                 const result = await this.translateLightweight(input);
                 // 仅登记展示状态（设置页可见），不依据它短路后续批次。
-                this.resourceFallback.markFallback('subtitleTranslation', from, 'local-mt', reason);
+                this.resourceFallback.markFallback('subtitleTranslation', provider, 'local-mt', reason);
                 return { source: 'local-mt', translations: result };
             } catch (fallbackError) {
                 if (isCancellationError(fallbackError, input.signal)) throw fallbackError;

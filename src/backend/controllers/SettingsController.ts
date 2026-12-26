@@ -5,9 +5,7 @@ import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status'
 import type SherpaTtsModelService from '@/backend/services/SherpaTtsModelService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
 import type LocalMtService from '@/backend/services/LocalMtService';
-import type LocalAiService from '@/backend/services/LocalAiService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
-import { readSystemInfo } from '@/backend/utils/systemInfo';
 import type Controller from '@/backend/controllers/Controller';
 import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
@@ -42,7 +40,6 @@ export default class SettingsController implements Controller {
     @inject(TYPES.SherpaTtsModelService) private sherpaTtsModelService!: SherpaTtsModelService;
     @inject(TYPES.WhisperCppModelService) private whisperCppModelService!: WhisperCppModelService;
     @inject(TYPES.LocalMtService) private localMtService!: LocalMtService;
-    @inject(TYPES.LocalAiService) private localAiService!: LocalAiService;
     @inject(TYPES.MobileAccessService) private mobileAccessService!: MobileAccessService;
     private logger = getMainLogger('SettingsController');
 
@@ -94,22 +91,18 @@ export default class SettingsController implements Controller {
     }
 
     /**
-     * 获取资源状态聚合快照：三项资源包、本地增强、硬件与回退状态一次拿齐。
+     * 获取资源状态聚合快照：一次读取本地资源和翻译回退状态。
      */
     public async getResourceStatusDetail(): Promise<ResourceStatusSnapshot> {
-        const [tts, transcription, localMt, localAi, hardware] = await Promise.all([
+        const [tts, transcription, localMt] = await Promise.all([
             this.sherpaTtsModelService.getStatus(),
             this.whisperCppModelService.getStatus(),
             this.localMtService.getStatus(),
-            this.localAiService.getStatus(),
-            readSystemInfo(),
         ]);
         return {
             tts,
             transcription,
             localMt,
-            localAi,
-            hardware,
             fallback: this.resourceFallback.getSnapshot(),
         };
     }

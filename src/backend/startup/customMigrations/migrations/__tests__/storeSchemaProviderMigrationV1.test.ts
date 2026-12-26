@@ -1,3 +1,4 @@
+import { retireLocalEnhancement } from '../retireLocalEnhancement';
 import { createMemoryDb } from '@/test/database';
 import { sentenceTranslates } from '@/backend/infrastructure/db/tables/sentenceTranslates';
 import { getMainLogger } from '@/backend/infrastructure/logger';
@@ -137,4 +138,38 @@ describe('下线腾讯翻译的升级行为', () => {
             }
         },
     );
+});
+
+describe('下线本地增强后的服务选择', () => {
+    it.each([
+        ['local', 'local', 'local-mt', 'none'],
+        ['openai', 'local', 'openai', 'none'],
+        ['local', 'openai', 'local-mt', 'openai'],
+        ['none', 'none', 'none', 'none'],
+    ])('原字幕服务为 %s、词典为 %s 时只迁移退役选项，重复升级也不覆盖后续选择', async (subtitle, dictionary, nextSubtitle, nextDictionary) => {
+        const { db, close } = createMemoryDb();
+        try {
+            const persisted = new Map([
+                ['providers.subtitleTranslation', subtitle],
+                ['providers.dictionary', dictionary],
+                ['models.local.active', 'custom:example.gguf'],
+            ]);
+            const settings: CustomMigrationSettings = {
+                getPersisted: name => persisted.get(name) ?? null,
+                hasPersisted: name => persisted.has(name),
+                set: (name, value) => Boolean(value && persisted.set(name, value)),
+                delete: name => persisted.delete(name),
+            };
+            const ctx = { db, settings, logger: getMainLogger('migration-test') };
+            await retireLocalEnhancement.run(ctx);
+            expect(Object.fromEntries(persisted)).toEqual({
+                'providers.subtitleTranslation': nextSubtitle, 'providers.dictionary': nextDictionary,
+            });
+            persisted.set('providers.subtitleTranslation', 'openai');
+            await retireLocalEnhancement.run(ctx);
+            expect(persisted.get('providers.subtitleTranslation')).toBe('openai');
+        } finally {
+            close();
+        }
+    });
 });

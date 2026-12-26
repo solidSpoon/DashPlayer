@@ -10,7 +10,6 @@ import type RendererGateway from '@/backend/services/gateways/renderer/RendererG
 import type AiProviderService from '@/backend/services/AiProviderService';
 import type SettingService from '@/backend/services/SettingService';
 import type BuiltinDictionaryStore from '@/backend/services/gateways/translate/BuiltinDictionaryStore';
-import type LocalAiService from '@/backend/services/LocalAiService';
 import { concurrency } from '@/backend/utils/concurrency';
 import { cachedContextSchema, contextKey, definitionPreview, definitionPrompt, definitionSchema, extractQuote } from './dictionary/definition';
 
@@ -56,7 +55,6 @@ export class TranslateServiceImpl implements TranslateService {
         @inject(TYPES.SettingService) private readonly settings: SettingService,
         @inject(TYPES.WordTranslatesRepository) private readonly cache: WordTranslatesRepository,
         @inject(TYPES.BuiltinDictionaryStore) private readonly builtin: BuiltinDictionaryStore,
-        @inject(TYPES.LocalAiService) private readonly local: Pick<LocalAiService, 'getActiveModelId' | 'generate'>,
     ) {}
 
     /** 独立查词保留原词优先和变形查询，同一引擎下的相同请求共享结果。 */
@@ -133,7 +131,7 @@ export class TranslateServiceImpl implements TranslateService {
         const schema = definitionSchema(!!target);
         const prompt = definitionPrompt(target ?? word);
         let lastPreview = '';
-        /** 本地与云端共用预览校验，只向仍在等待的词卡推送有变化的内容。 */
+        /** 只向仍在等待的词卡推送有变化的内容。 */
         const publishPreview = (partial: unknown) => {
             const preview = definitionPreview(partial, word, target, !!card.entry);
             if (!preview) return;
@@ -147,22 +145,15 @@ export class TranslateServiceImpl implements TranslateService {
         };
         let generated: z.infer<typeof schema>;
         try {
-            if (provider === 'local') {
-                const modelId = await this.local.getActiveModelId();
-                generated = schema.parse(await this.local.generate(prompt, z.toJSONSchema(schema), modelId, {
-                    priority: 'interactive', onProgress: publishPreview,
-                }));
-            } else {
-                const model = this.ai.getModel('dictionary');
-                if (!model) throw new Error('词典模型未配置');
-                await concurrency.waitTurn('gpt');
-                const result = streamText({
-                    model, prompt, maxRetries: 0,
-                    output: Output.object({ schema }),
-                });
-                for await (const partial of result.partialOutputStream) publishPreview(partial);
-                generated = await result.output;
-            }
+            const model = this.ai.getModel('dictionary');
+            if (!model) throw new Error('词典模型未配置');
+            await concurrency.waitTurn('gpt');
+            const result = streamText({
+                model, prompt, maxRetries: 0,
+                output: Output.object({ schema }),
+            });
+            for await (const partial of result.partialOutputStream) publishPreview(partial);
+            generated = await result.output;
             if (target && generated.context) {
                 const sentence = extractQuote(target, generated.context.sentence);
                 if (!sentence) return { ...card, failed: true };

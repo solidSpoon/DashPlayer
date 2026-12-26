@@ -24,8 +24,8 @@ const buildDemand = (overrides: Partial<SubtitleTranslationDemand<TestContext>> 
     demandId: 1,
     rendererSessionId: 'renderer-1',
     sentenceIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    profileKey: 'local#model#zh#sig',
-    context: { tag: 'local' },
+    profileKey: 'local-mt#opus-mt-en-zh#zh#',
+    context: { tag: 'local-mt' },
     ...overrides,
 });
 

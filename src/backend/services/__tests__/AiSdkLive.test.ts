@@ -181,7 +181,6 @@ describeLive('AI SDK 真实连接测试（门控）', () => {
                 settingService,
                 wordRepo,
                 new BuiltinDictionaryStoreImpl(memoryDb.db, new WinkEnglishTextAnalyzer()),
-                { getActiveModelId: vi.fn(), generate: vi.fn() },
             );
 
             const result = await service.transWord('serendipity', true);

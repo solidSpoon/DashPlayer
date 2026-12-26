@@ -27,7 +27,7 @@ describe('computeCloudModelUsage', () => {
         const usage = computeCloudModelUsage({
             sentenceLearningEnabled: true,
             subtitleTranslationEngine: 'openai',
-            dictionaryEngine: 'local',
+            dictionaryEngine: 'none',
             modelSlots: {
                 sentenceLearning: 'gpt-5.4-nano',
                 subtitleTranslation: 'deepseek-flash',

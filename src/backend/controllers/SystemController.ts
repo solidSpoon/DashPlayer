@@ -4,7 +4,6 @@ import path from 'path';
 import { clearDB } from '@/backend/infrastructure/db/db';
 import type { WindowState } from '@/common/types/Types';
 import { checkUpdate } from '@/backend/services/CheckUpdate';
-import { readSystemInfo } from '@/backend/utils/systemInfo';
 import { isDevelopmentMode } from '@/backend/utils/runtimeEnv';
 import { inject, injectable } from 'inversify';
 import type Controller from '@/backend/controllers/Controller';
@@ -43,9 +42,9 @@ export default class SystemController implements Controller {
     @inject(TYPES.SystemConfigService)
     private systemConfigService!: SystemConfigService;
 
+    /** 返回当前平台、路径分隔符和开发模式，供界面选择平台行为。 */
     public async info() {
         const platform = process.platform;
-        const hardware = await readSystemInfo();
         return {
             isWindows: platform === 'win32',
             isMac: platform === 'darwin',
@@ -53,7 +52,6 @@ export default class SystemController implements Controller {
             pathSeparator: path.sep,
             // 与 main 进程判定同源：打包后为 false，renderer 的调试/QA 能力据此开关
             devMode: isDevelopmentMode(),
-            ...hardware,
         };
     }
 

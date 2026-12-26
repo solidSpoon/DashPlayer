@@ -15,32 +15,16 @@ import { SubtitleTranslationServiceImpl } from '../SubtitleTranslationService';
  * 否则切换后会把旧配置的译文当作缓存命中复用。
  */
 describe('字幕翻译缓存键按配置隔离', () => {
-    it('本地引擎的缓存键包含使用中的模型 ID，不同模型互不复用缓存', () => {
-        const catalog = buildSubtitleStorageMode('local', 'qwen3.5-2b-q4_k_m', 'zh', 'sig');
-        const custom = buildSubtitleStorageMode('local', 'custom:my-qwen.gguf', 'zh', 'sig');
-        expect(catalog).toBe('local#v2#qwen3.5-2b-q4_k_m#zh#sig');
-        expect(custom).toBe('local#v2#custom:my-qwen.gguf#zh#sig');
-        expect(catalog).not.toBe(custom);
-    });
-
-    it('本地引擎编入策略版本，策略进位后旧策略的缓存键不再命中', () => {
-        const current = buildSubtitleStorageMode('local', 'qwen3.5-2b-q4_k_m', 'zh', 'sig');
-        // 升级前的缓存键没有版本段；策略变化后旧分区必须失效，
-        // 否则用户升级后继续读到按旧策略（本版要修的坏译文）缓存的字幕。
-        const legacy = 'local#qwen3.5-2b-q4_k_m#zh#sig';
-        expect(current).not.toBe(legacy);
-    });
-
     it('云端引擎的缓存键包含路由到的模型 ID，与本地引擎互不复用缓存', () => {
         const cloud = buildSubtitleStorageMode('openai', 'gpt-5.4-nano', 'zh', 'sig');
-        const local = buildSubtitleStorageMode('local', 'gpt-5.4-nano', 'zh', 'sig');
+        const local = buildSubtitleStorageMode('local-mt', 'gpt-5.4-nano', 'zh', 'sig');
         expect(cloud).toBe('openai#gpt-5.4-nano#zh#sig');
         expect(cloud).not.toBe(local);
     });
 
     it('模型 ID 自带的下划线不会破坏 # 分段，各段都能正确辨认', () => {
-        const mode = buildSubtitleStorageMode('local', 'qwen3.5-2b-q4_k_m', 'simple_en', 'abc123');
-        expect(mode.split('#')).toEqual(['local', 'v2', 'qwen3.5-2b-q4_k_m', 'simple_en', 'abc123']);
+        const mode = buildSubtitleStorageMode('openai', 'cloud_model', 'simple_en', 'abc123');
+        expect(mode.split('#')).toEqual(['openai', 'cloud_model', 'simple_en', 'abc123']);
     });
 
     it('不同的翻译模式或风格签名产生不同的缓存键', () => {
@@ -54,7 +38,7 @@ describe('字幕翻译缓存键按配置隔离', () => {
         // 专用 MT 引擎固定输出中文、无风格概念，业务层固定传空签名。
         const mt = buildSubtitleStorageMode('local-mt', 'opus-mt-en-zh', 'zh', '');
         expect(mt).toBe('local-mt#opus-mt-en-zh#zh#');
-        expect(mt).not.toBe(buildSubtitleStorageMode('local', 'opus-mt-en-zh', 'zh', ''));
+        expect(mt).not.toBe(buildSubtitleStorageMode('openai', 'opus-mt-en-zh', 'zh', ''));
     });
 });
 
@@ -69,7 +53,7 @@ describe('字幕回退和主动使用轻量翻译共享独立的单句缓存', (
     });
 
     /** 使用真实调度器和内存库，让模型首次失败，第二次恢复，记录实际推送的字幕。 */
-    const setup = (provider: 'openai' | 'local' | 'local-mt', mode: TranslationMode = 'zh', lines = ['Good idea.']) => {
+    const setup = (provider: 'openai' | 'local-mt', mode: TranslationMode = 'zh', lines = ['Good idea.']) => {
         memory = createMemoryDb();
         const cache = new CacheServiceImpl();
         cache.set('cache:srt', 'video', {
@@ -96,7 +80,6 @@ describe('字幕回退和主动使用轻量翻译共享独立的单句缓存', (
                 getOpenAiSubtitleTranslationMode: async () => mode,
                 getOpenAiSubtitleCustomStyle: async () => '请翻译成法语',
             },
-            { getActiveModelId: async () => 'local-model' },
             cache,
             { resolveOpenAiModel: () => ({ providerId: 'openai', modelId: 'cloud', fullModelId: 'openai/cloud' }) },
             new SentenceTranslatesRepositoryImpl(memory.db),
@@ -108,15 +91,16 @@ describe('字幕回退和主动使用轻量翻译共享独立的单句缓存', (
                     }
                 },
             },
-            model, model, mt,
+            model, mt,
             new ResourceFallbackServiceImpl(),
         );
         return { pushed, model, mt, selection };
     };
 
-    it.each(['openai', 'local'] as const)('%s 回退译文与恢复后的原模型译文分别存储', async provider => {
+    it('云端回退译文与恢复后的原模型译文分别存储', async () => {
+        const provider = 'openai';
         setup(provider);
-        const expected = provider === 'local' ? 'local-model译文' : 'cloud译文';
+        const expected = 'cloud译文';
         expect([...(await service.translateTexts(['Good idea.'])).values()]).toEqual(['轻量译文']);
         expect(memory.db.select().from(sentenceTranslates).all()).toMatchObject([
             { translate: '轻量译文', mode: lightweight },

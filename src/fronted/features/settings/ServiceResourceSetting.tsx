@@ -14,13 +14,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fron
 import { cn } from '@/fronted/lib/utils';
 import { Textarea } from '@/fronted/components/ui/textarea';
 import { ResourcePackCard } from '@/fronted/features/settings/components/ResourcePackCard';
-import { LocalLlmCard } from '@/fronted/features/settings/components/LocalLlmCard';
 import { OpenAiCredentialCard } from '@/fronted/features/settings/components/OpenAiCredentialCard';
 import { PiRuntimeCard } from '@/fronted/features/settings/components/PiRuntimeCard';
 import { SETTINGS_DETAIL_SWR_OPTIONS, settingsApi } from '@/fronted/features/settings/settingsApi';
 import { useAutoSaveSettingsForm } from '@/fronted/features/settings/useAutoSaveSettingsForm';
 import { OPENAI_SUBTITLE_DEFAULT_STYLES } from '@/common/constants/openaiSubtitlePrompts';
-import type { LocalAiModelStatus } from '@/common/contracts/local-ai';
 import {
     TRANSCRIPTION_SEGMENTATION_MODES,
     type TranscriptionSegmentationMode,
@@ -32,15 +30,6 @@ import {
     type OpenAiModelUsageFeature,
     OPEN_AI_MODEL_USAGE_FEATURES,
 } from '@/common/utils/cloud-model-usage';
-
-/** 内存低于该值（GB）时，本地增强模型跑起来会比较吃力。 */
-const ENHANCE_MIN_MEMORY_GB = 8;
-
-/** GPU 后端在提示文案里的显示名（专有名词，不翻译）。 */
-const GPU_ACCELERATION_LABELS: Record<'metal' | 'vulkan', string> = {
-    metal: 'Metal',
-    vulkan: 'Vulkan',
-};
 
 /** 标注各资源支持的功能。 */
 interface CapabilityIcon {
@@ -58,14 +47,6 @@ const CAPABILITY_DOWNLOAD: CapabilityIcon = { icon: Download, labelKey: 'resourc
 const CAPABILITY_SENTENCE: CapabilityIcon = { icon: Sparkles, labelKey: 'resources.capability.sentence', configurable: true };
 const CAPABILITY_TRANSCRIPTION: CapabilityIcon = { icon: Captions, labelKey: 'resources.capability.transcription', configurable: false };
 const CAPABILITY_TTS: CapabilityIcon = { icon: Volume2, labelKey: 'resources.capability.tts', configurable: false };
-
-/** 本地增强模型的下载进度事件携带的数据。 */
-interface LocalAiDownloadProgress {
-    modelId: string;
-    downloaded: number;
-    total: number;
-    phase: LocalAiModelStatus['phase'];
-}
 
 /**
  * 拆开下拉项的值：云端选项形如 `openai:<model>`，其余选项就是引擎枚举值本身。
@@ -101,14 +82,12 @@ const ServiceResourceSetting: React.FC = () => {
         () => settingsApi.getEngineSelection(),
         SETTINGS_DETAIL_SWR_OPTIONS,
     );
-    /** 资源状态聚合：三项资源包、本地增强、硬件与回退状态都在这一份里。 */
+    /** 资源状态聚合：本地资源与翻译回退状态都在这一份里。 */
     const { data: resourceStatus, mutate: refreshResourceStatus } = useSWR(
         'settings/resource-status/detail',
         () => settingsApi.getResourceStatus(),
     );
-    const hardware = resourceStatus?.hardware;
     const fallbackState = resourceStatus?.fallback ?? null;
-    const localAiStatus = resourceStatus?.localAi ?? null;
 
     const credentialForm = useForm<ServiceCredentialSettingDetailVO>();
     const preferenceForm = useForm<EngineSelectionSettingVO>();
@@ -144,25 +123,12 @@ const ServiceResourceSetting: React.FC = () => {
     const { setValue } = preferenceForm;
     const watched = useWatch({ control: preferenceForm.control });
     const subtitleEngine = watched.providers?.subtitleTranslationEngine;
-    const styleEnabled = subtitleEngine === 'local' || subtitleEngine === 'openai';
-    // 基础翻译固定为中文，切回模型时沿用原先保存的风格。
+    const styleEnabled = subtitleEngine === 'openai';
+    // 本地翻译固定为中文，切回云端时沿用原先保存的风格。
     const subtitleMode = subtitleEngine === 'local-mt' ? 'zh' : watched.openai?.subtitleTranslationMode;
-    /** 词典补充是否走本地增强资源包 / 云端模型。 */
     const dictionaryEngine = watched.providers?.dictionaryEngine;
-    const dictionaryEnabled = dictionaryEngine === 'local' || dictionaryEngine === 'openai';
-    /** 提示与说明共用同一格，切换到尚未安装的本地模型时按较高的文本预留空间。 */
-    const engineDescription = (description: string, local: boolean) => {
-        const unavailable = local && !localAiStatus?.models.some(model => model.ready);
-        return (
-            <span className="grid">
-                <span className={cn('col-start-1 row-start-1', unavailable && 'invisible')}>{description}</span>
-                <span className={cn('col-start-1 row-start-1 text-destructive', !unavailable && 'invisible')}>
-                    {t('resources.preference.notReadyHint')}
-                </span>
-            </span>
-        );
-    };
-    /** 哪些引擎是开启的：决定缓存清理行是否展示、清理时跳过谁。 */
+    const dictionaryEnabled = dictionaryEngine === 'openai';
+    /** 哪些引擎是开启的：决定清理按钮是否可用及清理范围。 */
     const cacheTargets = {
         subtitle: subtitleEngine !== undefined && subtitleEngine !== 'none' && subtitleEngine !== 'invalid',
         dictionary: dictionaryEngine !== undefined && dictionaryEngine !== 'none' && dictionaryEngine !== 'invalid',
@@ -172,17 +138,7 @@ const ServiceResourceSetting: React.FC = () => {
     const [testingOpenAiModel, setTestingOpenAiModel] = React.useState<string | null>(null);
     const [openAiTestResults, setOpenAiTestResults] = React.useState<Record<string, { success: boolean; message: string } | null>>({});
 
-    // 本地增强模型
-    const [localAiBusy, setLocalAiBusy] = React.useState(false);
     const [clearingCache, setClearingCache] = React.useState(false);
-    const [testingModelId, setTestingModelId] = React.useState<string | null>(null);
-    const [testResultsMap, setTestResultsMap] = React.useState<Record<string, {
-        success: boolean;
-        warmSec: string;
-        tps: string;
-        errorMessage?: string;
-    } | null>>({});
-
     React.useEffect(() => {
         if (!settings) return;
         initializeCredentials(settings);
@@ -238,27 +194,6 @@ const ServiceResourceSetting: React.FC = () => {
     }, [watched]);
 
     /**
-     * 本地增强模型的下载进度：只改动聚合快照里对应那一行，结束后重新拉取完整状态。
-     */
-    React.useEffect(() => {
-        const handler = (event: Event) => {
-            const progress = (event as CustomEvent<LocalAiDownloadProgress>).detail;
-            void refreshResourceStatus((current) => current ? {
-                ...current,
-                localAi: {
-                    ...current.localAi,
-                    models: current.localAi.models.map((model) => model.modelId === progress.modelId
-                        ? { ...model, downloaded: progress.downloaded, total: progress.total, phase: progress.phase }
-                        : model),
-                },
-            } : current, { revalidate: false });
-            if (progress.phase === 'idle') void refreshResourceStatus();
-        };
-        window.addEventListener('local-ai-model-download-progress', handler);
-        return () => window.removeEventListener('local-ai-model-download-progress', handler);
-    }, [refreshResourceStatus]);
-
-    /**
      * 清除当前配置产生的字幕翻译与查词缓存。
      *
      * 只清已启用的引擎：关闭的档位没有缓存，对应接口会直接报"未启用"，
@@ -281,75 +216,6 @@ const ServiceResourceSetting: React.FC = () => {
         }
     };
 
-    /** 内置模型在提示里统一显示为「内置模型」，自定义模型显示用户自己的文件名。 */
-    const localAiDisplayName = (model: LocalAiModelStatus): string =>
-        model.custom ? model.name : t('serviceCredentials.localAi.builtinModelName');
-
-    /** 对指定本地增强模型执行操作并提示结果。 */
-    const runLocalAiAction = async (model: LocalAiModelStatus, action: () => Promise<unknown>, successMessage: string) => {
-        setLocalAiBusy(true);
-        try {
-            await action();
-            toast.success(`${localAiDisplayName(model)}: ${successMessage}`);
-        } catch (error) {
-            toast.error(`${localAiDisplayName(model)}: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            setLocalAiBusy(false);
-            await refreshResourceStatus();
-        }
-    };
-
-    /** 下载指定本地增强模型。 */
-    const downloadLocalAi = async (modelId: string) => {
-        const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-        void refreshResourceStatus((current) => current ? {
-            ...current,
-            localAi: {
-                ...current.localAi,
-                models: current.localAi.models.map((item) => item.modelId === modelId ? { ...item, phase: 'downloading' } : item),
-            },
-        } : current, { revalidate: false });
-        try {
-            await settingsApi.downloadLocalAi(modelId);
-            toast.success(t('common.downloadDone'));
-        } catch (error) {
-            // 状态未加载完时找不到模型名，也要把失败显式露出来，不能静默吞掉。
-            const prefix = model ? `${localAiDisplayName(model)}: ` : '';
-            toast.error(`${prefix}${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            await refreshResourceStatus();
-        }
-    };
-
-    /** 对本地增强模型测速。 */
-    const testLocalAiModel = async (modelId: string) => {
-        setTestingModelId(modelId);
-        try {
-            const result = await settingsApi.speedTestLocalAi(modelId);
-            setTestResultsMap((prev) => ({
-                ...prev,
-                [modelId]: {
-                    success: true,
-                    warmSec: (result.warmMs / 1000).toFixed(1),
-                    tps: result.tokensPerSecond === null ? '—' : result.tokensPerSecond.toFixed(1),
-                },
-            }));
-        } catch (error) {
-            setTestResultsMap((prev) => ({
-                ...prev,
-                [modelId]: {
-                    success: false,
-                    warmSec: '—',
-                    tps: '—',
-                    errorMessage: error instanceof Error ? error.message : String(error),
-                },
-            }));
-        } finally {
-            setTestingModelId(null);
-            await refreshResourceStatus();
-        }
-    };
-
     /** 复制文本到剪贴板。 */
     const copyText = async (value: string) => {
         try {
@@ -364,16 +230,6 @@ const ServiceResourceSetting: React.FC = () => {
     const openUrl = async (url: string) => {
         try {
             await settingsApi.openUrl(url);
-        } catch (error) {
-            toast.error(error instanceof Error ? error.message : String(error));
-        }
-    };
-
-    /** 打开文件所在文件夹。 */
-    const openFolder = async (path?: string) => {
-        if (!path) return;
-        try {
-            await settingsApi.openFolderForFile(path);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
         }
@@ -425,7 +281,7 @@ const ServiceResourceSetting: React.FC = () => {
         modelField: 'openai.featureModels.subtitleTranslation' | 'openai.featureModels.dictionary',
     ) => {
         const { engine, model } = parseEngineValue(value);
-        setValue(engineKey, engine as 'openai' | 'local' | 'local-mt' | 'none', { shouldDirty: true });
+        setValue(engineKey, engine as 'openai' | 'local-mt' | 'none', { shouldDirty: true });
         setValue(modelField, model ?? '', { shouldDirty: true });
     };
 
@@ -474,26 +330,15 @@ const ServiceResourceSetting: React.FC = () => {
         setValue('openai.featureModels.downloadAgent', model ?? '', { shouldDirty: true });
     };
 
-    /** 渲染云端模型选项；各下拉共用，展平不分组。 */
-    const renderCloudModels = (prefix: string) => availableModels.map((model) => (
-        <SelectItem key={`${prefix}-${model}`} value={`openai:${model}`}>{model}</SelectItem>
-    ));
+    /** 翻译和查词共用云端标记，多项可选时显示名称以便区分。 */
+    const cloudLabel = (model: string) => availableModels.length === 1 && availableModels[0] === model
+        ? t('resources.preference.engineCloud')
+        : t('resources.preference.engineCloud') + ' · ' + model;
 
-    /** 本地增强资源包的硬件条件提示；硬件信息未就绪时为 undefined。 */
-    const enhanceHardwareHint = React.useMemo(() => {
-        if (!hardware) return undefined;
-        const params = { memory: hardware.totalMemoryGb, cores: hardware.cpuCount };
-        if (hardware.totalMemoryGb < ENHANCE_MIN_MEMORY_GB) {
-            return t('resources.enhance.hardwareHintLowSpec', params);
-        }
-        if (hardware.gpuAcceleration === 'none') {
-            return t('resources.enhance.hardwareHintNoGpu', params);
-        }
-        return t('resources.enhance.hardwareHintGpu', {
-            ...params,
-            gpu: GPU_ACCELERATION_LABELS[hardware.gpuAcceleration],
-        });
-    }, [hardware, t]);
+    /** 渲染可用云端服务，其他功能直接显示所选模型名。 */
+    const renderCloudModels = (prefix: string) => availableModels.map((model) => (
+        <SelectItem key={`${prefix}-${model}`} value={`openai:${model}`}>{prefix === 'subtitle' || prefix === 'dictionary' ? cloudLabel(model) : model}</SelectItem>
+    ));
 
     /** 仅在实际发生回退的资源上提示。 */
     const fallbackFrom = fallbackState?.subtitleTranslation?.from;
@@ -597,51 +442,6 @@ const ServiceResourceSetting: React.FC = () => {
                             localMtStatus={resourceStatus?.localMt ?? null}
                             onRefresh={() => { void refreshResourceStatus(); }}
                         />
-                        <LocalLlmCard
-                            capabilities={renderCapabilityIcons([
-                                CAPABILITY_TRANSLATION,
-                                CAPABILITY_DICTIONARY,
-                            ], subtitleEngine === 'local' && !!fallbackFrom && fallbackFrom === localAiStatus?.activeModelId)}
-                            status={localAiStatus}
-                            busy={localAiBusy}
-                            testingModelId={testingModelId}
-                            hardwareHint={enhanceHardwareHint}
-                            deleteLabel={t('resources.enhance.delete')}
-                            deleteConfirmTitle={t('resources.enhance.deleteConfirmTitle')}
-                            testResultsMap={testResultsMap}
-                            onUseModel={(modelId) => {
-                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                                if (!model) return;
-                                void runLocalAiAction(
-                                    model,
-                                    () => settingsApi.useLocalAiModel(modelId),
-                                    t('serviceCredentials.localAi.useSuccess'),
-                                );
-                            }}
-                            onTestModel={(modelId) => testLocalAiModel(modelId).catch(() => null)}
-                            onDownloadModel={(modelId) => downloadLocalAi(modelId).catch(() => null)}
-                            onCancelDownload={() => {
-                                setLocalAiBusy(true);
-                                settingsApi.cancelLocalAiDownload()
-                                    .catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
-                                    .finally(() => {
-                                        setLocalAiBusy(false);
-                                        void refreshResourceStatus();
-                                    });
-                            }}
-                            onDeleteModel={(modelId) => {
-                                const model = localAiStatus?.models.find((item) => item.modelId === modelId);
-                                if (!model) return;
-                                void runLocalAiAction(
-                                    model,
-                                    () => settingsApi.deleteLocalAi(modelId),
-                                    t('serviceCredentials.localAi.deleteSuccess'),
-                                );
-                            }}
-                            onOpenFolder={(path) => openFolder(path).catch(() => null)}
-                            onCopy={(text) => copyText(text).catch(() => null)}
-                            onOpenUrl={(url) => openUrl(url).catch(() => null)}
-                        />
                         <PiRuntimeCard capabilities={renderCapabilityIcons([CAPABILITY_DOWNLOAD, CAPABILITY_SENTENCE])} />
                     </div>
                 </SettingCard>
@@ -682,7 +482,7 @@ const ServiceResourceSetting: React.FC = () => {
                     <SettingGroup label={t('resources.preference.subtitleLabel')}>
                         <SettingRow
                             title={t('resources.preference.subtitleLabel')}
-                            description={engineDescription(t('resources.preference.subtitleDesc'), subtitleEngine === 'local')}
+                            description={t('resources.preference.subtitleDesc')}
                             icon={Languages}
                         >
                             <Select
@@ -701,11 +501,10 @@ const ServiceResourceSetting: React.FC = () => {
                                         && !!watched.openai?.featureModels?.subtitleTranslation
                                         && !availableModels.includes(watched.openai.featureModels.subtitleTranslation) && (
                                         <SelectItem value={`openai:${watched.openai.featureModels.subtitleTranslation}`} disabled>
-                                            {watched.openai.featureModels.subtitleTranslation}
+                                            {cloudLabel(watched.openai.featureModels.subtitleTranslation)}
                                         </SelectItem>
                                     )}
-                                    <SelectItem value="local-mt">{t('resources.preference.engineLocalBase')}</SelectItem>
-                                    <SelectItem value="local">{t('resources.preference.engineLocalAi')}</SelectItem>
+                                    <SelectItem value="local-mt">{t('resources.preference.engineLocal')}</SelectItem>
                                     <SelectItem value="none">{t('resources.preference.engineNone')}</SelectItem>
                                 </SelectContent>
                             </Select>
@@ -747,7 +546,7 @@ const ServiceResourceSetting: React.FC = () => {
                     <SettingGroup label={t('resources.preference.dictionaryLabel')}>
                         <SettingRow
                             title={t('resources.preference.dictionaryLabel')}
-                            description={engineDescription(t('resources.preference.dictionaryDesc'), dictionaryEngine === 'local')}
+                            description={t('resources.preference.dictionaryDesc')}
                             icon={Languages}
                         >
                             <Select
@@ -766,11 +565,10 @@ const ServiceResourceSetting: React.FC = () => {
                                         && !!watched.openai?.featureModels?.dictionary
                                         && !availableModels.includes(watched.openai.featureModels.dictionary) && (
                                         <SelectItem value={`openai:${watched.openai.featureModels.dictionary}`} disabled>
-                                            {watched.openai.featureModels.dictionary}
+                                            {cloudLabel(watched.openai.featureModels.dictionary)}
                                         </SelectItem>
                                     )}
-                                    <SelectItem value="local">{t('resources.preference.engineLocalAi')}</SelectItem>
-                                    <SelectItem value="none">{t('resources.preference.engineNoSupplement')}</SelectItem>
+                                    <SelectItem value="none">{t('resources.preference.engineLocal')}</SelectItem>
                                 </SelectContent>
                             </Select>
                         </SettingRow>
@@ -852,26 +650,24 @@ const ServiceResourceSetting: React.FC = () => {
                         </Select>
                     </SettingRow>
 
-                    {(cacheTargets.subtitle || cacheTargets.dictionary) && (
-                        <SettingRow
-                            title={t('resources.preference.cacheLabel')}
-                            description={t('resources.preference.cacheDesc')}
-                            icon={Eraser}
+                    <SettingRow
+                        title={t('resources.preference.cacheLabel')}
+                        description={t('resources.preference.cacheDesc')}
+                        icon={Eraser}
+                    >
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={clearingCache || (!cacheTargets.subtitle && !cacheTargets.dictionary)}
+                            onClick={() => { void clearCaches(); }}
                         >
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={clearingCache}
-                                onClick={() => { void clearCaches(); }}
-                            >
-                                {clearingCache
-                                    ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                    : <Eraser className="mr-1.5 h-3.5 w-3.5" />}
-                                {t('resources.preference.clearCache')}
-                            </Button>
-                        </SettingRow>
-                    )}
+                            {clearingCache
+                                ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                : <Eraser className="mr-1.5 h-3.5 w-3.5" />}
+                            {t('resources.preference.clearCache')}
+                        </Button>
+                    </SettingRow>
                 </SettingCard>
             </SettingsPageShell>
         </form>

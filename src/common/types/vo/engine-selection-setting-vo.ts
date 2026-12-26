@@ -26,7 +26,7 @@ export type EngineSelectionSettingVO = {
         /** 字幕翻译引擎；`'local-mt'` 为 OPUS-MT 轻量翻译引擎，`'invalid'` 表示存储值非法，等待用户重新选择。 */
         subtitleTranslationEngine: TranslationProvider | 'none' | 'invalid';
         /** 词典引擎；`'invalid'` 表示存储值非法（含已移除的 youdao 旧值），等待用户重新选择。 */
-        dictionaryEngine: 'openai' | 'local' | 'none' | 'invalid';
+        dictionaryEngine: 'openai' | 'none' | 'invalid';
     };
     /** 本地语音识别的字幕生成分句偏好。 */
     transcription: {
