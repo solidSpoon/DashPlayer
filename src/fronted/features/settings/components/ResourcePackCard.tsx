@@ -78,12 +78,6 @@ interface PackItem {
     remove: () => Promise<void>;
 }
 
-/** 两种音色共用相同的单词和例句，方便比较单独发音和句中读音。 */
-const VOICE_SAMPLES = [
-    { label: 'resources.pack.previewWord', text: 'comfortable' },
-    { label: 'resources.pack.previewSentence', text: 'This chair is surprisingly comfortable.' },
-] as const;
-
 /**
  * 本地基础资源包卡片：发音、字幕识别、轻量翻译三合一。
  *
@@ -120,17 +114,15 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     const [activeItemKey, setActiveItemKey] = React.useState<PackItemKey | null>(null);
     const voice = useSetting(state => state.setting('player.ttsVoice'));
     const saveSetting = useSetting(state => state.setSetting);
-    const [previewing, setPreviewing] = React.useState<string | null>(null);
+    const [previewing, setPreviewing] = React.useState(false);
 
-    /** 使用当前音色朗读所选样例，合成期间只替换对应按钮的图标。 */
-    const preview = async (text: string) => {
-        setPreviewing(text);
+    /** 一次合成单词和例句，用句号自然停顿，两段始终使用同一音色。 */
+    const preview = async () => {
+        setPreviewing(true);
         try {
-            await playAudioUrl(await getTtsUrl(text));
-        } catch (error) {
-            toast.error(String(error));
+            await playAudioUrl(await getTtsUrl('Comfortable. This chair is surprisingly comfortable.'));
         } finally {
-            setPreviewing(null);
+            setPreviewing(false);
         }
     };
 
@@ -416,34 +408,25 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                     )}
                 </div>
             </div>
-            <div className="grid gap-2 border-t border-border/50 pt-3">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="ui-body font-medium">{t('resources.pack.voice')}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                <span className="ui-body">{t('resources.pack.voice')}</span>
+                <div className="ml-auto flex items-center gap-2">
                     <div role="group" aria-label={t('resources.pack.voice')} className="flex rounded-lg bg-foreground/5 p-0.5">
                         {(['otis', 'eleanor'] as const).map(value => (
                             <Button key={value} type="button" variant="ghost" size="sm"
                                 className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm"
-                                aria-pressed={voice === value} disabled={previewing !== null}
+                                aria-pressed={voice === value} disabled={previewing}
                                 onClick={() => void saveSetting('player.ttsVoice', value).catch(error => toast.error(String(error)))}>
                                 {t(value === 'otis' ? 'resources.pack.male' : 'resources.pack.female')}
                             </Button>
                         ))}
                     </div>
-                </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
-                    {VOICE_SAMPLES.map(({ label, text }) => (
-                        <React.Fragment key={label}>
-                            <span lang="en" className="ui-body break-words select-text">{text}</span>
-                            <Button type="button" size="sm" variant="outline"
-                                disabled={!ttsStatus?.ready || previewing !== null}
-                                aria-busy={previewing === text}
-                                title={!ttsStatus?.ready ? t('resources.pack.needDownload') : undefined}
-                                onClick={() => void preview(text)}>
-                                {previewing === text ? <Loader2 className="size-4 animate-spin" /> : <Volume2 className="size-4" />}
-                                {t(label)}
-                            </Button>
-                        </React.Fragment>
-                    ))}
+                    <Button type="button" size="sm" variant="outline" disabled={!ttsStatus?.ready || previewing}
+                        title={!ttsStatus?.ready ? t('resources.pack.needDownload') : undefined}
+                        onClick={() => void preview().catch(error => toast.error(String(error)))}>
+                        {previewing ? <Loader2 className="size-4 animate-spin" /> : <Volume2 className="size-4" />}
+                        {t('resources.pack.preview')}
+                    </Button>
                 </div>
             </div>
 
