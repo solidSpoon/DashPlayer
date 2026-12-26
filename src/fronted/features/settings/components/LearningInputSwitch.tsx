@@ -29,9 +29,9 @@ export default function LearningInputSwitch() {
     };
 
     return (
-        <label className="block cursor-pointer px-2.5 pb-3 pt-1">
-            <span className="flex items-center justify-between gap-4">
-                <span className="ui-control">{t('shortcut.items.aiChat.inInputs')}</span>
+        <label className="settings-option block cursor-pointer px-2.5 pb-3 pt-1">
+            <span className="settings-option-heading flex items-center justify-between gap-4">
+                <span className="settings-option-title ui-control">{t('shortcut.items.aiChat.inInputs')}</span>
                 <Switch checked={enabled} disabled={saving} onCheckedChange={change}
                     aria-label={t('shortcut.items.aiChat.inInputs')} aria-describedby={descriptionId} />
             </span>

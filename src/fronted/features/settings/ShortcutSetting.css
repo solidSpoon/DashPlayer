@@ -13,15 +13,26 @@
 }
 
 .shortcut-section + .shortcut-section {
-    margin-top: 22px;
-    padding-top: 24px;
-    border-top: 1px solid hsl(var(--border) / 65%);
+    margin-top: var(--section-gap);
 }
 
 .shortcut-section h2 {
-    font: var(--ui-section);
-    letter-spacing: -.02em;
     margin: 0 10px 8px;
+}
+
+.shortcut-section {
+    --edit-icon: 16px;
+    --edit-gap: 14px;
+    --row-inset: 10px;
+    --row-end: 4px;
+}
+
+/* 与按键右沿对齐，留出编辑和重置按钮的位置。 */
+.shortcut-section .settings-option {
+    padding: 2px calc(var(--row-inset) + var(--row-end) + var(--edit-icon) + var(--edit-gap)) 12px var(--row-inset);
+    margin-bottom: 6px;
+    background: var(--settings-group-bg);
+    border-radius: 0 0 14px 14px;
 }
 
 .shortcut-row {
@@ -29,23 +40,24 @@
     display: flex;
     align-items: center;
     border-radius: 12px;
-    padding-right: 4px;
-    transition: background-color 130ms;
+    padding-right: var(--row-end);
 }
 
-.shortcut-row:hover, .shortcut-row:focus-within {
-    background: hsl(var(--muted) / 55%);
+/* 附加开关与主快捷键共用一块底色，悬停时只显示编辑图标。 */
+.shortcut-row:has(+ .settings-option) {
+    background: var(--settings-group-bg);
+    border-radius: 14px 14px 0 0;
 }
 
 .shortcut-edit {
     flex: 1;
     min-width: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(46%) 16px;
+    grid-template-columns: minmax(0, 1fr) fit-content(46%) var(--edit-icon);
     align-items: center;
-    gap: 14px;
+    gap: var(--edit-gap);
     text-align: left;
-    padding: 10px;
+    padding: var(--row-inset);
     cursor: pointer;
     border-radius: inherit;
 }
@@ -116,7 +128,9 @@
 .shortcut-recorder kbd { font-size: 16px; min-height: 36px; min-width: 38px; }
 
 @container (max-width: 440px) {
-    .shortcut-edit { gap: 8px; grid-template-columns: minmax(0, 1fr) 16px; }
+    .shortcut-section { --edit-gap: 8px; }
+    .shortcut-section .settings-option { padding-right: var(--row-inset); }
+    .shortcut-edit { grid-template-columns: minmax(0, 1fr) var(--edit-icon); }
     .shortcut-edit .shortcut-keys { grid-row: 2; justify-content: flex-start; }
     .shortcut-pencil { grid-row: 1; grid-column: 2; }
 }

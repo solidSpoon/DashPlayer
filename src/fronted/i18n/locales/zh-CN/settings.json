@@ -225,8 +225,8 @@
                 "shortcutLabel": "学习页快捷键",
                 "editShortcut": "修改快捷键",
                 "inInputs": "打字时也能用快捷键",
-                "slashHint": "开启时，按 / 打开或关闭学习页。\n关闭时，按 / 输入斜杠。",
-                "inputHint": "开启时，按快捷键打开或关闭学习页。\n关闭时，按键保留原来的功能。",
+                "slashHint": "开启后，按 / 会打开或关闭学习页，无法输入斜杠。",
+                "inputHint": "开启后，快捷键会打开或关闭学习页，原按键功能失效。",
                 "unboundHint": "请先设置学习页快捷键。"
             },
             "addClip": {
@@ -492,8 +492,8 @@
             "dictionaryLabel": "词典查询",
             "dictionaryDesc": "本地可查 2 万多个单词和短语。云端可补充释义并解释本句用法。",
             "wordContext": "自动解释本句用法",
-            "wordContextDesc": "选择云端后，在词卡停留 300 毫秒即可自动解释词义。",
-            "wordContextCloud": "使用云端模型时，会发送目标词、当前英文字幕及前后各最多三条英文字幕，可能产生费用。",
+            "wordContextDesc": "选择云端后，鼠标在词卡上停留 300 毫秒即可查看解释。",
+            "wordContextCloud": "云端会收到目标词、当前英文字幕及前后各最多 3 条英文字幕，可能产生费用。",
             "voice": "朗读音色",
             "voiceDesc": "用于朗读单词和例句。",
             "male": "男声",

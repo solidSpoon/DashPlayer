@@ -573,28 +573,25 @@ const ServiceResourceSetting: React.FC = () => {
                                 </SelectContent>
                             </Select>
                         </SettingRow>
-                        <SettingRow
-                            alignTop
-                            aria-disabled={!dictionaryEnabled}
-                            title={t('resources.preference.wordContext')}
-                            description={
-                                <span id="dictionary-context-description">
-                                    {t('resources.preference.wordContextDesc')}
-                                    <span className="block">{t('resources.preference.wordContextCloud')}</span>
-                                </span>
-                            }
-                        >
-                            <Switch
-                                aria-label={t('resources.preference.wordContext')}
-                                aria-describedby="dictionary-context-description"
-                                disabled={!dictionaryEnabled}
-                                checked={dictionaryEnabled && contextEnabled}
-                                onCheckedChange={checked => {
-                                    void saveSetting('player.dictionaryContext', String(checked))
-                                        .catch(error => toast.error(String(error)));
-                                }}
-                            />
-                        </SettingRow>
+                        <label className="settings-option">
+                            <span className="settings-option-heading">
+                                <span className="settings-option-title">{t('resources.preference.wordContext')}</span>
+                                <Switch
+                                    aria-label={t('resources.preference.wordContext')}
+                                    aria-describedby="dictionary-context-description"
+                                    disabled={!dictionaryEnabled}
+                                    checked={dictionaryEnabled && contextEnabled}
+                                    onCheckedChange={checked => {
+                                        void saveSetting('player.dictionaryContext', String(checked))
+                                            .catch(error => toast.error(String(error)));
+                                    }}
+                                />
+                            </span>
+                            <span id="dictionary-context-description" className="ui-caption">
+                                {t('resources.preference.wordContextDesc')}
+                                <span className="block">{t('resources.preference.wordContextCloud')}</span>
+                            </span>
+                        </label>
                     </SettingGroup>
 
                     <ReadingVoiceSetting ready={resourceStatus.tts?.ready === true} />

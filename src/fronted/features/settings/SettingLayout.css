@@ -84,7 +84,14 @@
 .settings-category-label { flex: 0 0 calc(var(--expanded-rail) - 72px); }
 .settings-workspace[data-compact="true"] .settings-category-label { opacity: 0; }
 
+/* 分组、字段和说明共用同一套层级，保留按钮和输入框原有的字号。 */
 .settings-content {
+    --ui-section: 600 18px/26px var(--ui-family);
+    --settings-group-bg: hsl(var(--foreground) / 2.5%);
+    --settings-label: 500 15px/22px var(--ui-family);
+    --ui-caption: 400 14px/22px var(--ui-family);
+    --section-gap: clamp(32px, 4.5vh, 48px);
+    --muted-foreground: 25 5% 39%;
     container-type: inline-size;
     min-width: 0;
     overflow: hidden;
@@ -94,6 +101,45 @@
     color: hsl(var(--foreground));
     background: hsl(var(--card));
     box-shadow: 0 1px 3px #00000005, 0 8px 28px #241b0a0a;
+}
+
+.dark .settings-content {
+    --muted-foreground: 24 5% 70%;
+    --settings-group-bg: hsl(var(--foreground) / 4%);
+}
+
+.settings-content h2 {
+    font: var(--ui-section);
+    text-wrap: balance;
+}
+
+.settings-content h3, .settings-content .settings-label { font: var(--settings-label); }
+
+.settings-content :is(.settings-caption, .appearance-row p, .ui-caption) {
+    max-inline-size: 38em;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+/* 子项与主项的文字对齐，开关在右侧相对整段说明居中。 */
+.settings-content .settings-option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 16px;
+    align-items: center;
+    cursor: pointer;
+}
+.settings-content .settings-option-heading { display: contents; }
+.settings-content .settings-option-title {
+    font: var(--ui-body);
+    font-weight: 500;
+}
+.settings-content .settings-option [role="switch"] { grid-area: 1 / 2 / 3 / 3; }
+.settings-content .settings-option:has([role="switch"]:disabled) { cursor: default; color: hsl(var(--muted-foreground)); }
+.settings-content .settings-option > .ui-caption {
+    margin: 0;
+    max-inline-size: 46em;
+    font: 400 13px/20px var(--ui-family);
 }
 
 /* 借用面板右侧留白放置滚动条，滑块与表单控件分开。 */

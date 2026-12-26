@@ -148,7 +148,7 @@ const RecordDialog = ({
             <DialogTrigger asChild>
                 <button type="button" className="shortcut-edit" title={t('shortcut.edit')}>
                     <span className="min-w-0">
-                        <span className="block ui-body font-medium">{title}</span>
+                        <span className="block settings-label">{title}</span>
                         <span className="mt-0.5 block ui-caption">{description}</span>
                     </span>
                     <KeyBadge keys={value} />

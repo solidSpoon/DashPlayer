@@ -337,9 +337,9 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
         <div className="space-y-2">
             <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-[1_1_210px] flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="ui-body font-medium">{t('resources.pack.title')}</h3>
+                    <h3>{t('resources.pack.title')}</h3>
                     <InstallationBadge installed={allReady} />
-                    <span className="text-xs text-muted-foreground">
+                    <span className="ui-meta tabular-nums whitespace-nowrap">
                         {allReady
                             ? t('resources.pack.sizeHint')
                             : t('resources.pack.progressHint', {
@@ -352,7 +352,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 {capabilities}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 flex-[1_1_200px] ui-caption">{t('resources.pack.description')}</p>
+                <p className="min-w-0 flex-[1_1_200px] self-start ui-caption">{t('resources.pack.description')}</p>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                     {allReady ? (
                         <AlertDialog>
@@ -416,14 +416,14 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
-                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="flex items-center gap-1.5 ui-control text-muted-foreground transition-colors hover:text-foreground"
             >
                 {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 {expanded ? t('resources.pack.hideDetails') : t('resources.pack.showDetails')}
             </button>
 
             {expanded && (
-                <div className="space-y-4 border-t border-border/50 pt-3">
+                <div className="space-y-4 pt-2">
                     {items.map((item) => (
                         <div key={item.key} className="space-y-2">
                             <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -441,7 +441,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-xs text-muted-foreground">{item.description}</p>
+                                    <p className="ui-caption">{item.description}</p>
                                 </div>
                                 {item.ready && (
                                     <Button

@@ -128,12 +128,12 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
         <div className="space-y-5">
             <div className="grid items-start gap-4 @min-[560px]:grid-cols-[minmax(0,1fr)_13rem]">
                 <div className="space-y-2">
-                    <Label htmlFor="cloud-api-key">API Key</Label>
+                    <Label className="settings-label block" htmlFor="cloud-api-key">API Key</Label>
                     <Input id="cloud-api-key" type="password" {...register('openai.key')} placeholder="sk-..." />
-                    <div className="text-xs text-muted-foreground">{t('serviceCredentials.openai.keyHint')}</div>
+                    <div className="ui-caption">{t('serviceCredentials.openai.keyHint')}</div>
                 </div>
                 <div className="space-y-2">
-                    <Label htmlFor="cloud-format">{t('serviceCredentials.openai.apiFormatLabel')}</Label>
+                    <Label className="settings-label block" htmlFor="cloud-format">{t('serviceCredentials.openai.apiFormatLabel')}</Label>
                     <Select
                         value={apiFormat}
                         onValueChange={(value: AiApiFormat) => setValue('openai.apiFormat', value, { shouldDirty: true })}
@@ -149,7 +149,7 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
             </div>
             <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                    <Label htmlFor="cloud-endpoint">Endpoint</Label>
+                    <Label className="settings-label block" htmlFor="cloud-endpoint">Endpoint</Label>
                     <Button
                         type="button"
                         variant="outline"
@@ -165,13 +165,13 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
                     {...register('openai.endpoint')}
                     placeholder={t('serviceCredentials.openai.endpointPlaceholder')}
                 />
-                <div className="text-xs text-muted-foreground">{t('serviceCredentials.openai.endpointHint')}</div>
+                <div className="ui-caption">{t('serviceCredentials.openai.endpointHint')}</div>
             </div>
             <div className="space-y-2">
-                <Label>{t('serviceCredentials.openai.modelsLabel')}</Label>
-                <div className="rounded-xl border border-border/70 overflow-hidden">
+                <Label className="settings-label block">{t('serviceCredentials.openai.modelsLabel')}</Label>
+                <div className="rounded-xl bg-foreground/[0.035] overflow-hidden">
                     <Table>
-                        <TableHeader>
+                        <TableHeader className="[&_tr]:border-0">
                             <TableRow>
                                 <TableHead>{t('serviceCredentials.openai.tableModel')}</TableHead>
                                 <TableHead>{t('serviceCredentials.openai.tableUsage')}</TableHead>
@@ -186,8 +186,8 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
                                 const usage = usageByModel.get(model) ?? [];
 
                                 return (
-                                    <TableRow key={model}>
-                                        <TableCell className="font-mono text-sm">{model}</TableCell>
+                                    <TableRow key={model} className="border-0 even:bg-foreground/[0.025]">
+                                        <TableCell className="font-mono text-[13px]">{model}</TableCell>
                                         <TableCell>
                                             {/* 按全部用途预留换行空间，切换下方服务时保持表格尺寸不变。 */}
                                             <div className="grid items-center">
@@ -271,7 +271,7 @@ export const OpenAiCredentialCard: React.FC<OpenAiCredentialCardProps> = ({
                         {t('serviceCredentials.openai.addButton')}
                     </Button>
                 </div>
-                <div className="text-xs text-muted-foreground">{t('serviceCredentials.openai.usedByHint')}</div>
+                <div className="ui-caption">{t('serviceCredentials.openai.usedByHint')}</div>
             </div>
 
             {/* 厂商预设弹窗：选择后回填接口地址与 API 类型 */}

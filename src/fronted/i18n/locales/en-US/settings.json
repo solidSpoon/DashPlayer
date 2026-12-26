@@ -225,8 +225,8 @@
                 "shortcutLabel": "Learning shortcut",
                 "editShortcut": "Edit shortcut",
                 "inInputs": "Use shortcut while typing",
-                "slashHint": "On: Press / to open or close the learning page.\nOff: Press / to type a slash.",
-                "inputHint": "On: The shortcut opens or closes the learning page.\nOff: The keys work as usual.",
+                "slashHint": "When enabled, pressing / toggles the learning page instead of typing a slash.",
+                "inputHint": "When enabled, the shortcut toggles the learning page even in text fields.",
                 "unboundHint": "Set a learning shortcut first."
             },
             "addClip": {

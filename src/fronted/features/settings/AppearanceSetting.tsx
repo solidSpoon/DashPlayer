@@ -177,7 +177,7 @@ const AppearanceSetting = () => {
                 </div>
                 <div>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="ui-body font-medium" id="appearance-preview">{t('appearance.subtitlePreviewTitle')}</h3>
+                        <h3 id="appearance-preview">{t('appearance.subtitlePreviewTitle')}</h3>
                         <div className="flex gap-4" role="group" aria-labelledby="appearance-preview">
                             {(['main', 'side'] as const).map(mode => (
                                 <button

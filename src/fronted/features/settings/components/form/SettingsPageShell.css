@@ -5,19 +5,35 @@
     height: 100%;
     overflow-y: auto;
     padding: clamp(26px, 4vh, 52px) 5px 36px;
-    --section-gap: clamp(24px, 4vh, 40px);
 }
 
 .settings-section, .settings-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: clamp(18px, 3vh, 28px);
+    gap: 16px;
+}
+
+.settings-fields { gap: clamp(18px, 2.5vh, 24px); }
+
+.service-preferences .settings-fields { gap: 28px; }
+
+/* 只有带附加开关的主项使用底色，左右留白不改变控件对齐。 */
+.settings-detail:has(.service-preferences) {
+    --group-bleed: clamp(5px, var(--settings-inset) - 18px, 12px);
+    margin-inline-start: calc(5px - var(--group-bleed));
+    padding-inline-start: var(--group-bleed);
+}
+.settings-group:has(> .settings-option) {
+    margin-inline: calc(-1 * var(--group-bleed));
+    padding: 12px var(--group-bleed);
+    border-radius: 14px;
+    background: var(--settings-group-bg);
 }
 
 .settings-group {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 14px;
+    row-gap: 12px;
 }
 
 /* 图标独占左侧一列，主项说明和子项共用文字起点。 */
@@ -30,24 +46,12 @@
     min-width: 0;
     max-width: calc(100% - 1.5rem);
 }
-.settings-group > .settings-field:not(:first-child) {
-    position: relative;
-}
-.settings-group > .settings-field:not(:first-child)::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: -1rem;
-    inset-block: 2px;
-    border-inline-start: 2px solid hsl(var(--border));
-}
-.settings-group > .settings-field:not(:first-child) h3 { font: var(--ui-control); }
+.settings-group > .settings-field:not(:first-child) h3 { font: var(--ui-body); font-weight: 500; }
 
 .settings-group > .settings-field[aria-disabled="true"] h3 { color: hsl(var(--muted-foreground)); }
 
 .settings-detail > section + .settings-section, .settings-actions {
     margin-top: var(--section-gap);
-    padding-top: var(--section-gap);
-    border-top: 1px solid hsl(var(--border) / 65%);
 }
 
 .settings-detail > [role="alert"] { margin-bottom: 20px; }
@@ -66,19 +70,14 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    font: var(--ui-section);
-    letter-spacing: -.02em;
 }
 .settings-section-heading h2 svg { width: 19px; height: 19px; stroke-width: 1.75; }
 .settings-field > :first-child { flex: 1 1 190px; min-width: 0; }
 .settings-field > :last-child { max-width: 100%; }
-.settings-field h3 { font: var(--ui-body); font-weight: 500; }
 .settings-caption {
     margin-top: 4px;
     color: hsl(var(--muted-foreground));
     font: var(--ui-caption);
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
 }
 
 .proxy-modes {
