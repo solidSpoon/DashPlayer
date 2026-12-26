@@ -28,7 +28,7 @@ const DefinitionSkeleton = ({ label, context = false }: { label: string; context
     </div>
 );
 
-/** 分段展示流式释义，引用只在原句与译文一同返回后显示，收藏只使用完整词条。 */
+/** 原句与译文齐备后展示引用，保留高亮并只朗读英文原句。 */
 const OpenAIWordPop = ({
     sentence, token, enabled, onFavorite, isFavorited, isFavoriting,
 }: Omit<WordSubParam, 'referenceElement'> & { enabled: boolean }) => {
@@ -90,7 +90,14 @@ const OpenAIWordPop = ({
                         : loadingContext && <DefinitionSkeleton context label={t('wordContextLoading')} />}
                     {quote && quote.length === 2 && (
                         <div className="space-y-1">
-                            <p>{quote[0]}<mark className="rounded-sm bg-primary/35 px-0.5 font-semibold text-inherit dark:bg-primary/25">{token.text}</mark>{quote[1]}</p>
+                            <p>
+                                <Playable
+                                    label={t('speakSentence')}
+                                    display={<>{quote[0]}<mark className="rounded-sm bg-primary/35 px-0.5 font-semibold text-inherit dark:bg-primary/25">{token.text}</mark>{quote[1]}</>}
+                                >
+                                    {quote.join(token.text)}
+                                </Playable>
+                            </p>
                             <p className="text-muted-foreground">{context.translation}</p>
                         </div>
                     )}

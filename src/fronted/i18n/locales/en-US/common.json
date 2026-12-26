@@ -82,6 +82,7 @@
     "renameTag": "Rename tag",
     "newTagName": "New tag name",
     "createTag": "Create tag \"{{name}}\"",
+    "speakSentence": "Read full sentence aloud",
     "speakText": "Read aloud",
     "explainWord": "Explain selected word",
     "polishSentence": "Polish sentence",

@@ -47,6 +47,25 @@ describe('Playable Component', () => {
         expect(AudioPlayer.playAudioUrl).not.toHaveBeenCalled();
     });
 
+    it('整句保留单词高亮，点击扬声器只播放一次纯英文原句', async () => {
+        render(
+            <Playable label="朗读整句" display={<>She <mark>runs</mark> fast.</>}>
+                She runs fast.
+            </Playable>
+        );
+        const mark = screen.getByText('runs');
+        expect(mark.tagName).toBe('MARK');
+        expect(mark.parentElement).toHaveTextContent('She runs fast.');
+        const button = screen.getByRole('button', { name: '朗读整句' });
+        fireEvent.mouseDown(button);
+        fireEvent.mouseUp(button);
+        fireEvent.click(button);
+        expect(button).toBeDisabled();
+        await waitFor(() => expect(button).toBeEnabled());
+        expect(AudioPlayer.getTtsUrl).toHaveBeenCalledWith('She runs fast.');
+        expect(AudioPlayer.playAudioUrl).toHaveBeenCalledTimes(1);
+    });
+
     it('plays audio when clicking the volume button', async () => {
         render(<Playable showIcon={true}>Click button to play</Playable>);
         const button = screen.getByTitle(i18n.t('speakText', { ns: 'common' }));
