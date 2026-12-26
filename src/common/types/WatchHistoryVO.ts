@@ -1,3 +1,4 @@
+/** 观看记录的展示数据。 */
 type WatchHistoryVO = {
     id: string;
     basePath: string;
@@ -8,6 +9,7 @@ type WatchHistoryVO = {
     playbackPath?: string;
     isFolder: boolean;
     updatedAt: Date;
+    /** 秒数，列表尚未探测或轻量详情未请求时为零。 */
     duration: number;
     current_position: number;
     srtFile: string;

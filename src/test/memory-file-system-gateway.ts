@@ -1,4 +1,5 @@
 import path from 'path';
+import type { PathStatus } from '@/backend/services/gateways/storage/FileSystemGateway';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 
 /**
@@ -8,6 +9,53 @@ import type FileSystemGateway from '@/backend/services/gateways/storage/FileSyst
  * 缺失路径抛带 `ENOENT` 错误码的异常，删除类操作幂等。
  */
 export class MemoryFileSystemGateway implements FileSystemGateway {
+    /** 根据内存中的文件和目录模拟一次状态查询。 */
+    public async stat(target: string): Promise<PathStatus | null> {
+        if (await this.fileExists(target)) {
+            return { kind: 'file', ...await this.fileVersion(target) };
+        }
+        const mtimeMs = await this.directoryMtimeMs(target);
+        return mtimeMs === null ? null : { kind: 'directory', size: 0, mtimeMs };
+    }
+
+    /** 内存网关不支持符号链接，只删除根目录内的文件。 */
+    public async removeFileWithinDirectory(root: string, file: string): Promise<boolean> {
+        const relative = path.relative(root, file);
+        if (!relative || relative === '..' || relative.startsWith('..' + path.sep)
+            || path.isAbsolute(relative) || !await this.fileExists(file)) {
+            return false;
+        }
+        await this.removeFileIfExists(file);
+        return true;
+    }
+
+    /** 读取文件大小和修改时间，缺失时抛错。 */
+    public async fileVersion(filePath: string) {
+        return { size: await this.getFileSize(filePath), mtimeMs: await this.getFileMtimeMs(filePath) };
+    }
+
+    /** 获取目录修改时间，目标缺失或已变成普通文件时返回空值。 */
+    public async directoryMtimeMs(folder: string): Promise<number | null> {
+        const directory = this.normalize(folder);
+        if (!this.directories.has(directory)) {
+            return null;
+        }
+        const names = [...await this.listFileNames(directory), ...await this.listDirectoryNames(directory)];
+        const previous = this.directorySnapshots.get(directory);
+        const snapshot = JSON.stringify(names.sort());
+        const version = previous?.snapshot === snapshot ? previous.version : (previous?.version ?? 0) + 1;
+        this.directorySnapshots.set(directory, { snapshot, version });
+        return version;
+    }
+
+    /** 返回同一次目录枚举中的文件和子目录。 */
+    public async listEntries(folder: string) {
+        return { files: await this.listFileNames(folder), folders: await this.listDirectoryNames(folder) };
+    }
+
+    /** 内存文件允许直接写入，按目录成员变化模拟修改时间。 */
+    private readonly directorySnapshots = new Map<string, { snapshot: string; version: number }>();
+
     /** 文件路径到文本内容的映射。 */
     public readonly files = new Map<string, string>();
     /** 文件路径到二进制内容的映射，优先于文本映射读取。 */
@@ -304,7 +352,7 @@ export class MemoryFileSystemGateway implements FileSystemGateway {
      */
     public async listFileNames(directoryPath: string): Promise<string[]> {
         const dirPath = this.normalize(directoryPath);
-        return [...this.files.keys()]
+        return [...this.files.keys(), ...this.binaryFiles.keys()]
             .filter(filePath => path.dirname(filePath) === dirPath)
             .map(filePath => path.basename(filePath));
     }

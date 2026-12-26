@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/fronted/lib/utils';
 import { Card, CardContent } from '@/fronted/components/ui/card';
@@ -14,10 +14,8 @@ import ProjItem2 from '@/fronted/features/file-browser/components/ProjItem2';
 import PathUtil from '@/common/utils/PathUtil';
 import useSWR from 'swr';
 import { getRendererLogger } from '@/fronted/log/simple-logger';
-import type WatchHistoryVO from '@/common/types/WatchHistoryVO';
 import BackNavItem from '@/fronted/features/file-browser/components/BackNavItem';
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
-import { repairApi } from '@/fronted/features/repair/repairApi';
 import { useTranslation } from 'react-i18next';
 
 const logger = getRendererLogger('FileBrowser');
@@ -28,49 +26,20 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
     const file = useFile(state => state.videoPath);
     const playbackPath = useFile(state => state.playbackPath);
     const videoId = useFile(state => state.videoId);
-    const [visibleMediaPaths, setVisibleMediaPaths] = useState<string[]>([]);
 
-    const [previousData, setPreviousData] = useState<WatchHistoryVO | null>(null);
-
-    const { data } = useSWR(
-        [apiPath('watch-history/detail'), videoId],
-        ([_p, v]) => fileBrowserApi.getWatchHistoryDetail(v ?? ''),
-        {
-            revalidateOnFocus: false,
-            fallbackData: previousData,
-            onSuccess: (data) => {
-                setPreviousData(data);
-            }
-        }
+    const { data: folder, error } = useSWR(
+        videoId ? [apiPath('watch-history/folder'), videoId] : null,
+        ([, id]) => fileBrowserApi.getWatchHistoryFolder(id),
+        { revalidateOnFocus: false, keepPreviousData: true },
     );
+    if (error) {
+        throw error;
+    }
 
-    const handleItemsChange = useCallback((items: WatchHistoryVO[]) => {
-        const nextPaths = items
-            .filter((item) => !item.isFolder && item.fileName)
-            .map((item) => PathUtil.join(item.basePath, item.fileName));
-        setVisibleMediaPaths(nextPaths);
-    }, []);
-
-    const visibleKey = useMemo(() => visibleMediaPaths.join('|'), [visibleMediaPaths]);
     const currentPlayingRepaired = Boolean(file && playbackPath && playbackPath !== file);
-    const { data: repairedPaths = [] } = useSWR(
-        visibleMediaPaths.length > 0
-            ? ['file-browser/repaired-files', visibleKey, file, playbackPath]
-            : null,
-        () => repairApi.checkCachedFiles(visibleMediaPaths),
-        { revalidateOnFocus: false, dedupingInterval: 1000 },
-    );
-
-    const repairedSet = useMemo(() => {
-        const next = new Set(repairedPaths);
-        if (file && currentPlayingRepaired) {
-            next.add(file);
-        }
-        return next;
-    }, [repairedPaths, file, currentPlayingRepaired]);
-
-    const renderRepairedBadge = (itemPath: string) => {
-        if (!repairedSet.has(itemPath)) {
+    /** 可见项使用预览结果，正在播放的修复版沿用本次播放状态。 */
+    const renderRepairedBadge = (itemPath: string, repaired: boolean) => {
+        if (!repaired && !(itemPath === file && currentPlayingRepaired)) {
             return undefined;
         }
         return (
@@ -110,9 +79,8 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-hidden">
-                    <ProjectListComp
-                        enterProj={data?.isFolder ? data?.basePath : ''}
-                        onItemsChange={handleItemsChange}
+                    {(!videoId || folder !== undefined) && <ProjectListComp
+                        enterProj={videoId ? folder : ''}
                         backEle={(root, currentPath, hc) => (
                             <BackNavItem
                                 root={root}
@@ -126,7 +94,7 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
                                 <VideoItem2
                                     onClick={() => navigate(`/player/${pv.id}`)}
                                     pv={pv}
-                                    badge={renderRepairedBadge(itemPath)}
+                                    badge={repaired => renderRepairedBadge(itemPath, repaired)}
                                     ctxMenus={[
                                         {
                                             icon: <Folder />,
@@ -143,7 +111,7 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
                             const ctxMenus = historyActions(p, file === itemPath);
                             return (
                                 <ProjItem2 v={p}
-                                           badge={!p.isFolder ? renderRepairedBadge(itemPath) : undefined}
+                                           badge={repaired => !p.isFolder && renderRepairedBadge(itemPath, repaired)}
                                            variant={file === itemPath ? 'highlight' : 'normal'}
                                            onClick={async () => {
                                                logger.debug('project clicked', { projectId: p.id });
@@ -156,7 +124,7 @@ const FileBrowser = ({ reserveTitleBar }: { reserveTitleBar: boolean }) => {
                             );
                         }}
                         className="w-full h-full scrollbar-none"
-                    />
+                    />}
                 </div>
             </CardContent>
         </Card>

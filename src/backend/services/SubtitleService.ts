@@ -10,7 +10,6 @@ import type { SubtitleTimestampAdjustment } from '@/common/contracts/subtitle-ti
 import { ObjUtil } from '@/backend/utils/ObjUtil';
 import { parseSrt, parseAss, srtLineToSentence, type SrtLine } from '@/common/utils/subtitle';
 import MediaUtil from '@/common/utils/MediaUtil';
-import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
 import type FileSystemGateway from '@/backend/services/gateways/storage/FileSystemGateway';
 import type { SubtitleVocabularyAnalysisService } from '@/backend/services/SubtitleVocabularyAnalysisService';
 import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
@@ -154,7 +153,6 @@ export class SubtitleServiceImpl implements SubtitleService {
         @inject(TYPES.SrtTimeAdjustService) private readonly srtTimeAdjustService: SrtTimeAdjustService,
         @inject(TYPES.CacheService) private readonly cacheService: CacheService,
         @inject(TYPES.SubtitleVocabularyAnalysisService) private readonly vocabularyAnalysisService: SubtitleVocabularyAnalysisService,
-        @inject(TYPES.StorageDirectoryProvider) private readonly storageDirectoryProvider: StorageDirectoryProvider,
         @inject(TYPES.FileSystemGateway) private readonly fileSystemGateway: FileSystemGateway,
         @inject(TYPES.EnglishTextAnalyzer) private readonly analyzer: EnglishTextAnalyzer,
     ) {}
@@ -171,7 +169,6 @@ export class SubtitleServiceImpl implements SubtitleService {
         if (!(await this.fileSystemGateway.fileExists(path))) {
             throw new Error(`字幕文件不存在：${path}`);
         }
-        await this.storageDirectoryProvider.ensurePathAccessPermissionIfExists(path);
         const content = await this.fileSystemGateway.readTextFile(path);
         const hashKey = ObjUtil.hash(content);
         const cache = this.cacheService.get('cache:srt', hashKey);

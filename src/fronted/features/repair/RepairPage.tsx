@@ -87,7 +87,6 @@ const RepairPage = () => {
         { revalidateOnFocus: false },
     );
 
-    const [cacheRevision, setCacheRevision] = useState(0);
     const [clearingCompleted, setClearingCompleted] = useState(false);
     const [highlightedFile, setHighlightedFile] = useState<string | null>(null);
     const highlightTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -110,9 +109,8 @@ const RepairPage = () => {
     const anyRunning = groups.some((group) => group.tasks.some(isRunning));
     useEffect(() => {
         if (hadRunningRef.current && !anyRunning) {
-            setCacheRevision((v) => v + 1);
             void mutateRepaired();
-            void swrApiMutate('watch-history/list');
+            void swrApiMutate('watch-history/preview');
         }
         hadRunningRef.current = anyRunning;
     }, [anyRunning, mutateRepaired]);
@@ -278,8 +276,7 @@ const RepairPage = () => {
         try {
             await repairApi.discard({ filePath: task.file, outputPath: task.outputPath });
             toast.success(t('playbackRepair.itemCacheCleared'));
-            setCacheRevision((v) => v + 1);
-            await Promise.all([mutate(), mutateRepaired(), swrApiMutate('watch-history/list')]);
+            await Promise.all([mutate(), mutateRepaired(), swrApiMutate('watch-history/preview')]);
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
         }
@@ -289,8 +286,7 @@ const RepairPage = () => {
         try {
             await repairApi.discard({ filePath: item.filePath, outputPath: item.outputPath });
             toast.success(t('playbackRepair.itemCacheCleared'));
-            setCacheRevision((v) => v + 1);
-            await Promise.all([mutate(), mutateRepaired(), swrApiMutate('watch-history/list')]);
+            await Promise.all([mutate(), mutateRepaired(), swrApiMutate('watch-history/preview')]);
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
         }
@@ -373,7 +369,6 @@ const RepairPage = () => {
                 <div className="min-w-0 min-h-0 flex flex-col">
                     <RepairFilePanel
                         queuedFiles={queuedFiles}
-                        cacheRevision={cacheRevision}
                         onImportFiles={async (ps) => {
                             await enqueue(ps, { source: 'files', mergeIntoUngrouped: ps.length === 1 });
                         }}

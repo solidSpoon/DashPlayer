@@ -426,7 +426,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
      * @returns 按最近观看时间倒序的列表，最多 RECENT_LIMIT 条。
      */
     private async listRecent(): Promise<MobileRecentItem[]> {
-        const histories = await this.watchHistoryService.listBasic('');
+        const histories = await this.watchHistoryService.list('');
         return histories.slice(0, RECENT_LIMIT).map((history) => {
             const displayName = history.fileName;
             const fileName = stripExtension(displayName);

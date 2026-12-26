@@ -1,7 +1,10 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
-import { injectable } from 'inversify';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { inject, injectable } from 'inversify';
 
-import db from '@/backend/infrastructure/db';
+import TYPES from '@/backend/ioc/types';
+import type { Db } from '../createDb';
+import { watchHistoryExt } from '../tables/watchHistoryExt';
+import { mediaDuration } from '../tables/mediaDuration';
 import {
     type InsertWatchHistory,
     watchHistory,
@@ -9,13 +12,87 @@ import {
 } from '@/backend/infrastructure/db/tables/watchHistory';
 import TimeUtil from '@/common/utils/TimeUtil';
 import type WatchHistoryRepository from '@/backend/services/repositories/WatchHistoryRepository';
-import { type WatchHistoryDistinctBasePathFileName, type WatchHistoryInsert, WatchHistoryProjectType, type WatchHistoryRecord, type WatchHistoryUpdatePatch } from '@/backend/services/repositories/WatchHistoryRepository';
+import { type HistoryListRow, type WatchHistoryInsert, WatchHistoryProjectType, type WatchHistoryRecord, type WatchHistoryUpdatePatch } from '@/backend/services/repositories/WatchHistoryRepository';
 
 /**
  * 使用 Drizzle 访问观看历史表，并将数据库行转换为 application 业务记录。
  */
 @injectable()
 export default class WatchHistoryRepositoryImpl implements WatchHistoryRepository {
+    /** 注入应用数据库，测试时使用独立内存库。 */
+    constructor(@inject(TYPES.Database) private readonly db: Db) {}
+
+    /** 每个目录取一条可用记录，时间相同按入库顺序选择。 */
+    private representativeIds() {
+        const h = watchHistory;
+        const ranked = this.db.select({
+            id: h.id,
+            rank: sql<number>`row_number() over (partition by ${h.base_path} order by ${h.updated_at} desc, rowid)`.as('rank'),
+        }).from(h).where(and(eq(h.project_type, WatchHistoryProjectType.DIRECTORY), eq(h.missing, false))).as('ranked');
+        return this.db.select({ id: ranked.id }).from(ranked).where(eq(ranked.rank, 1));
+    }
+
+    /** 首页按目录选取最近一条可用记录，目录页只查当前目录，均一次关联偏好和时长。 */
+    public listRows(folder: string): HistoryListRow[] {
+        const h = watchHistory;
+        const rows = this.db.select({
+            history: h,
+            seconds: mediaDuration.seconds,
+            podcastModeUserSet: watchHistoryExt.podcast_mode_user_set,
+            podcastModeManual: watchHistoryExt.podcast_mode_manual,
+        }).from(h)
+            .leftJoin(watchHistoryExt, eq(watchHistoryExt.watch_history_id, h.id))
+            .leftJoin(mediaDuration, and(eq(mediaDuration.folder, h.base_path), eq(mediaDuration.name, h.file_name)))
+            .where(and(eq(h.missing, false), folder
+                ? and(eq(h.base_path, folder), eq(h.project_type, WatchHistoryProjectType.DIRECTORY))
+                : or(eq(h.project_type, WatchHistoryProjectType.FILE), inArray(h.id, this.representativeIds()))))
+            .orderBy(folder ? asc(h.file_name) : desc(h.updated_at)).all();
+        return rows.map(({ history, ...extra }) => ({ ...this.toRecord(history), ...extra }));
+    }
+
+    /** 只取独立文件和去重后的目录路径，包含待恢复的记录。 */
+    public sources() {
+        const files = this.db.select().from(watchHistory)
+            .where(eq(watchHistory.project_type, WatchHistoryProjectType.FILE)).all();
+        const folders = this.db.selectDistinct({ folder: watchHistory.base_path }).from(watchHistory)
+            .where(eq(watchHistory.project_type, WatchHistoryProjectType.DIRECTORY)).all();
+        return { files: this.toRecords(files), folders: folders.map(row => row.folder) };
+    }
+
+    /** 仅隐藏不可访问的目录项，不改变播放时间、进度、字幕关联和独立文件。 */
+    public hideFolder(folder: string): void {
+        this.db.update(watchHistory).set({ missing: true }).where(and(
+            eq(watchHistory.base_path, folder),
+            eq(watchHistory.project_type, WatchHistoryProjectType.DIRECTORY),
+            eq(watchHistory.missing, false),
+        )).run();
+    }
+
+    /** 仅写入差异，分批限制参数数量，扫描与手动导入重叠时保留先写入的进度。 */
+    public reconcile(added: WatchHistoryInsert[], missing: string[], restored: string[]): void {
+        if (!added.length && !missing.length && !restored.length) {
+            return;
+        }
+        this.db.transaction(tx => {
+            for (let i = 0; i < added.length; i += 100) {
+                tx.insert(watchHistory).values(added.slice(i, i + 100)).onConflictDoNothing().run();
+            }
+            for (const [ids, unavailable] of [[missing, true], [restored, false]] as const) {
+                for (let i = 0; i < ids.length; i += 500) {
+                    tx.update(watchHistory).set({ missing: unavailable })
+                        .where(inArray(watchHistory.id, ids.slice(i, i + 500))).run();
+                }
+            }
+        });
+    }
+
+    /** 用户主动打开时批量恢复可见性并更新时间。 */
+    public touch(ids: string[], time: string): void {
+        for (let i = 0; i < ids.length; i += 500) {
+            this.db.update(watchHistory).set({ updated_at: time, missing: false })
+                .where(inArray(watchHistory.id, ids.slice(i, i + 500))).run();
+        }
+    }
 
     /**
      * 按 ID 查询观看记录。
@@ -24,7 +101,7 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
      * @returns 找到的观看记录；不存在时返回 `null`。
      */
     public async findById(id: string): Promise<WatchHistoryRecord | null> {
-        const rows: WatchHistory[] = await db
+        const rows: WatchHistory[] = await this.db
             .select()
             .from(watchHistory)
             .where(eq(watchHistory.id, id));
@@ -39,7 +116,7 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
      * @returns 匹配的观看记录列表。
      */
     public async findByBasePathFileName(basePath: string, fileName: string): Promise<WatchHistoryRecord[]> {
-        const rows = await db
+        const rows = await this.db
             .select()
             .from(watchHistory)
             .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.file_name, fileName)));
@@ -59,7 +136,7 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
         fileName: string,
         type: WatchHistoryProjectType,
     ): Promise<WatchHistoryRecord[]> {
-        const rows = await db
+        const rows = await this.db
             .select()
             .from(watchHistory)
             .where(
@@ -73,23 +150,6 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
     }
 
     /**
-     * 查询指定目录、文件名和类型下的第一条记录。
-     *
-     * @param basePath 视频所在目录。
-     * @param fileName 视频文件名。
-     * @param type 记录所属类型。
-     * @returns 第一条匹配记录；不存在时返回 `null`。
-     */
-    public async findOneByBasePathFileNameType(
-        basePath: string,
-        fileName: string,
-        type: WatchHistoryProjectType,
-    ): Promise<WatchHistoryRecord | null> {
-        const rows = await this.findByBasePathFileNameType(basePath, fileName, type);
-        return rows[0] ?? null;
-    }
-
-    /**
      * 查询目录中的观看记录，并按文件名升序排列。
      *
      * @param basePath 视频所在目录。
@@ -100,59 +160,12 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
         basePath: string,
         type: WatchHistoryProjectType,
     ): Promise<WatchHistoryRecord[]> {
-        const rows = await db
+        const rows = await this.db
             .select()
             .from(watchHistory)
             .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.project_type, type)))
             .orderBy(asc(watchHistory.file_name));
         return this.toRecords(rows);
-    }
-
-    /**
-     * 查询目录中的观看记录，并按更新时间倒序排列。
-     *
-     * @param basePath 视频所在目录。
-     * @param type 记录所属类型。
-     * @returns 排序后的观看记录列表。
-     */
-    public async listByBasePathAndProjectTypeOrderedByUpdatedAtDesc(
-        basePath: string,
-        type: WatchHistoryProjectType,
-    ): Promise<WatchHistoryRecord[]> {
-        const rows = await db
-            .select()
-            .from(watchHistory)
-            .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.project_type, type)))
-            .orderBy(desc(watchHistory.updated_at));
-        return this.toRecords(rows);
-    }
-
-    /**
-     * 查询指定类型的全部观看记录。
-     *
-     * @param type 记录所属类型。
-     * @returns 观看记录列表。
-     */
-    public async listByProjectType(type: WatchHistoryProjectType): Promise<WatchHistoryRecord[]> {
-        const rows = await db
-            .select()
-            .from(watchHistory)
-            .where(eq(watchHistory.project_type, type));
-        return this.toRecords(rows);
-    }
-
-    /**
-     * 查询指定类型下去重后的目录列表。
-     *
-     * @param type 记录所属类型。
-     * @returns 目录路径列表。
-     */
-    public async listDistinctFoldersByProjectType(type: WatchHistoryProjectType): Promise<string[]> {
-        const rows: { folder: string }[] = await db
-            .selectDistinct({ folder: watchHistory.base_path })
-            .from(watchHistory)
-            .where(eq(watchHistory.project_type, type));
-        return rows.map((r) => r.folder);
     }
 
     /**
@@ -163,45 +176,9 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
      * @returns 存在匹配记录时返回 `true`。
      */
     public async existsByBasePathAndProjectType(basePath: string, type: WatchHistoryProjectType): Promise<boolean> {
-        const rows: WatchHistory[] = await db
-            .select()
-            .from(watchHistory)
-            .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.project_type, type)));
+        const rows = await this.db.select({ id: watchHistory.id }).from(watchHistory)
+            .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.project_type, type))).limit(1);
         return rows.length > 0;
-    }
-
-    /**
-     * 新增观看记录。
-     *
-     * @param values 待写入的业务记录字段。
-     * @returns 写入后的观看记录。
-     */
-    public async insert(values: WatchHistoryInsert): Promise<WatchHistoryRecord> {
-        const rows: WatchHistory[] = await db
-            .insert(watchHistory)
-            .values(values)
-            .returning();
-        const row = rows[0];
-        if (!row) {
-            throw new Error('insert watch history failed');
-        }
-        return this.toRecord(row);
-    }
-
-    /**
-     * 按 ID 更新观看记录。
-     *
-     * @param id 观看记录 ID。
-     * @param patch 待更新字段。
-     */
-    public async updateById(id: string, patch: WatchHistoryUpdatePatch): Promise<void> {
-        await db
-            .update(watchHistory)
-            .set({
-                ...patch,
-                updated_at: patch.updated_at ?? TimeUtil.timeUtc(),
-            } satisfies Partial<InsertWatchHistory>)
-            .where(eq(watchHistory.id, id));
     }
 
     /**
@@ -212,7 +189,7 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
      * @param patch 待更新字段。
      */
     public async updateByBasePathFileName(basePath: string, fileName: string, patch: WatchHistoryUpdatePatch): Promise<void> {
-        await db
+        await this.db
             .update(watchHistory)
             .set({
                 ...patch,
@@ -222,38 +199,25 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
     }
 
     /**
-     * 按 ID 删除观看记录。
+     * 删除观看记录，最后一条引用移除后同步清理该路径的时长缓存。
      *
      * @param id 观看记录 ID。
      */
     public async deleteById(id: string): Promise<void> {
-        await db.delete(watchHistory).where(eq(watchHistory.id, id));
-    }
-
-    /**
-     * 按目录和文件名删除观看记录。
-     *
-     * @param basePath 视频所在目录。
-     * @param fileName 视频文件名。
-     */
-    public async deleteByBasePathFileName(basePath: string, fileName: string): Promise<void> {
-        await db
-            .delete(watchHistory)
-            .where(and(eq(watchHistory.base_path, basePath), eq(watchHistory.file_name, fileName)));
-    }
-
-    /**
-     * 查询去重后的目录和文件名组合。
-     *
-     * @returns 去重后的路径组合列表。
-     */
-    public async listDistinctBasePathFileName(): Promise<WatchHistoryDistinctBasePathFileName[]> {
-        return db
-            .selectDistinct({
-                base_path: watchHistory.base_path,
-                file_name: watchHistory.file_name,
-            })
-            .from(watchHistory);
+        this.db.transaction(tx => {
+            const row = tx.delete(watchHistory).where(eq(watchHistory.id, id)).returning().get();
+            if (!row) {
+                return;
+            }
+            const referenced = tx.select({ id: watchHistory.id }).from(watchHistory).where(and(
+                eq(watchHistory.base_path, row.base_path), eq(watchHistory.file_name, row.file_name),
+            )).get();
+            if (!referenced) {
+                tx.delete(mediaDuration).where(and(
+                    eq(mediaDuration.folder, row.base_path), eq(mediaDuration.name, row.file_name),
+                )).run();
+            }
+        });
     }
 
     /**
@@ -263,7 +227,7 @@ export default class WatchHistoryRepositoryImpl implements WatchHistoryRepositor
      * @returns 引用该字幕文件的观看记录列表。
      */
     public async findBySrtFile(srtFile: string): Promise<WatchHistoryRecord[]> {
-        const rows = await db
+        const rows = await this.db
             .select()
             .from(watchHistory)
             .where(eq(watchHistory.srt_file, srtFile));

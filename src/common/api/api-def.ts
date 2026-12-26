@@ -215,9 +215,11 @@ interface AiTransDef {
     'ai-trans/clear-dictionary-cache': { params: void, return: { deleted: number } };
 }
 
+/** 观看记录的索引查询、主动同步和按需媒体读取。 */
 interface WatchHistoryDef {
     'watch-history/list': { params: string, return: WatchHistoryVO[] };
-    'watch-history/list/basic': { params: string, return: WatchHistoryVO[] };
+    'watch-history/refresh': { params: string, return: void };
+    'watch-history/preview': { params: string, return: Pick<WatchHistoryVO, 'duration' | 'playbackPath'> | null };
     'watch-history/progress/update': {
         params: { file: string, currentPosition: number },
         return: void
@@ -225,7 +227,7 @@ interface WatchHistoryDef {
     'watch-history/create': { params: string[], return: string[] };
     'watch-history/create/from-library': { params: string[], return: string[] };
     'watch-history/group-delete': { params: string, return: void };
-    'watch-history/detail': { params: string, return: WatchHistoryVO | null };
+    'watch-history/folder': { params: string, return: string };
     'watch-history/player-detail': { params: string, return: WatchHistoryVO | null };
     'watch-history/player-subtitle': { params: string, return: SubtitleResolution };
     'watch-history/attach-srt': { params: { videoPath: string, srtPath: string | 'same' }, return: void };
@@ -342,7 +344,6 @@ interface PlaybackRepairDef {
     'repair/record-playback-evidence': { params: PlaybackEvidenceInput, return: void };
     'repair/cache-summary': { params: void, return: RepairCacheSummary };
     'repair/clear-cache': { params: void, return: RepairCacheClearResult };
-    'repair/check-cached-files': { params: string[], return: string[] };
     'repair/clear-completed': { params: void, return: void };
     'repair/list-repaired': { params: void, return: RepairedMediaItem[] };
 }

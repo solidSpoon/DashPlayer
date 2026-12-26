@@ -73,7 +73,7 @@ describe('播放修复用例服务', () => {
             isHardwareRepairAvailable: vi.fn(async () => false),
         };
         const storage = {
-            ensurePathAccessPermissionIfExists: vi.fn(async () => undefined),
+            resolveDirectory: (target: StorageDirectoryTarget) => target === StorageDirectoryTarget.REPAIR_CACHE ? CACHE_DIR : '/library',
             provideDirectory: vi.fn(async (target: StorageDirectoryTarget) => {
                 if (target === StorageDirectoryTarget.REPAIR_CACHE) {
                     return CACHE_DIR;
@@ -89,7 +89,6 @@ describe('播放修复用例服务', () => {
         service = new PlaybackRepairServiceImpl(
             rendererEvents as unknown as RendererEvents,
             ffmpeg as unknown as FfmpegService,
-            storage,
             fsGateway,
             repairCacheService,
             capability,
@@ -321,7 +320,7 @@ describe('播放修复用例服务', () => {
         })).rejects.toThrow('纯音频文件只能转为通用 AAC 音频');
     });
 
-    it('批量查询已缓存文件仅返回存在未过期受管缓存的路径', async () => {
+    it('预览只使用有效的修复版，未修复或已过期时没有可用路径', async () => {
         const uncached = '/media/uncached.mkv';
         const stale = '/media/stale.mkv';
         const staleCache = getRepairCachePaths(CACHE_DIR, stale, false).outputPath;
@@ -332,8 +331,9 @@ describe('播放修复用例服务', () => {
         fsGateway.fileMtimes.set(staleCache, 1_000);
         fsGateway.fileMtimes.set(stale, 2_000);
 
-        const cached = await service.checkCachedFiles([SOURCE, uncached, stale, SOURCE]);
-        expect(cached).toEqual([SOURCE]);
+        const previews = await Promise.all([SOURCE, uncached, stale, SOURCE]
+            .map(file => repairCacheService.findFreshOutput(file)));
+        expect(previews).toEqual([OUTPUT, null, null, OUTPUT]);
     });
 
     it('查询分组时实时填充缓存状态与字节体积，并支持单文件直接并入未分组列表', async () => {

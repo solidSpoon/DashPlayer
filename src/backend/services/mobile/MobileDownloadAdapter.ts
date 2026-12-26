@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import type PiDownloadService from '@/backend/services/PiDownloadService';
 import type WatchHistoryService from '@/backend/services/WatchHistoryService';
 import type {
@@ -143,13 +142,13 @@ export default class MobileDownloadAdapter {
             throw new Error('未找到对应的下载视频卡片');
         }
         const videoPath = target.card.videoPath;
-        if (!videoPath || !fs.existsSync(videoPath)) {
+        if (!videoPath) {
             throw new Error('下载的视频文件不存在或已被移除');
         }
         const ids = await this.watchHistoryService.create([videoPath]);
         const watchId = ids[0];
         if (!watchId) {
-            throw new Error('无法为该视频创建观看记录');
+            throw new Error('下载的视频文件不存在或已被移除');
         }
         return { watchId };
     }

@@ -164,26 +164,26 @@ export class RepairCacheServiceImpl implements RepairCacheService {
 
     /** @inheritdoc */
     public async findFreshOutput(sourcePath: string): Promise<string | null> {
-        const cacheDir = await this.tryResolveExistingCacheDir();
-        if (!cacheDir) {
-            return null;
-        }
-        if (!await this.fileSystemGateway.fileExists(sourcePath)) {
-            return null;
-        }
-        const sourceMtimeMs = await this.fileSystemGateway.getFileMtimeMs(sourcePath);
-        const candidates = getRepairCacheCandidateOutputs(cacheDir, sourcePath);
-        for (const candidate of candidates) {
-            if (!await this.fileSystemGateway.fileExists(candidate)) {
+        const cacheDir = this.storageDirectoryProvider.resolveDirectory(StorageDirectoryTarget.REPAIR_CACHE);
+        for (const candidate of getRepairCacheCandidateOutputs(cacheDir, sourcePath)) {
+            const output = await this.fileSystemGateway.stat(candidate);
+            if (!output) {
                 continue;
             }
-            const size = await this.fileSystemGateway.getFileSize(candidate);
-            if (size <= 0) {
-                continue;
+            if (output.kind !== 'file') {
+                throw new Error(`修复缓存不是文件：${candidate}`);
             }
-            const outputMtimeMs = await this.fileSystemGateway.getFileMtimeMs(candidate);
-            if (sourceMtimeMs <= outputMtimeMs) {
-                return candidate;
+            if (output.size > 0) {
+                const source = await this.fileSystemGateway.stat(sourcePath);
+                if (!source) {
+                    return null;
+                }
+                if (source.kind !== 'file') {
+                    throw new Error(`媒体路径不是文件：${sourcePath}`);
+                }
+                if (source.mtimeMs <= output.mtimeMs) {
+                    return candidate;
+                }
             }
         }
         return null;
@@ -276,7 +276,7 @@ export class RepairCacheServiceImpl implements RepairCacheService {
                 continue;
             }
             const outputPath = path.join(cacheDir, fileName);
-            const mediaSize = await this.fileSystemGateway.getFileSize(outputPath);
+            const { size: mediaSize, mtimeMs: updatedAt } = await this.fileSystemGateway.fileVersion(outputPath);
             if (mediaSize <= 0) {
                 continue;
             }
@@ -286,7 +286,6 @@ export class RepairCacheServiceImpl implements RepairCacheService {
             const subtitleSize = await this.fileSystemGateway.fileExists(subtitlePath)
                 ? await this.fileSystemGateway.getFileSize(subtitlePath)
                 : 0;
-            const updatedAt = await this.fileSystemGateway.getFileMtimeMs(outputPath);
             const metadata = await this.readMetadataIfExists(metadataPath);
             result.push({
                 key,
@@ -333,17 +332,7 @@ export class RepairCacheServiceImpl implements RepairCacheService {
      * 尝试解析已存在的缓存目录；若尚未创建则返回 `null`。
      */
     private async tryResolveExistingCacheDir(): Promise<string | null> {
-        try {
-            const cacheDir = await this.getCacheDirectory();
-            if (!await this.fileSystemGateway.directoryExists(cacheDir)) {
-                return null;
-            }
-            return cacheDir;
-        } catch (error) {
-            this.logger.debug('解析播放修复缓存目录失败，按空缓存处理', {
-                error: error instanceof Error ? error.message : String(error),
-            });
-            return null;
-        }
+        const cacheDir = this.storageDirectoryProvider.resolveDirectory(StorageDirectoryTarget.REPAIR_CACHE);
+        return await this.fileSystemGateway.directoryExists(cacheDir) ? cacheDir : null;
     }
 }

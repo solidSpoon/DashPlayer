@@ -44,6 +44,7 @@ const IPC_LOG_POLICIES: Partial<Record<keyof ApiMap, IpcLogPolicy>> = {
     'ai-trans/update-subtitle-demand': { level: 'debug', logParam: true, logResult: false },
     // 高频轮询查询与缩略图读取：降为 debug，出错时仍按 error 上报。
     'favorite-clips/task-info': { level: 'debug', logParam: false, logResult: true },
+    'watch-history/preview': { level: 'debug', logParam: true, logResult: false },
     'media/thumbnail': { level: 'debug', logParam: true, logResult: true },
     'transcript/list': { level: 'debug', logParam: false, logResult: true },
 };

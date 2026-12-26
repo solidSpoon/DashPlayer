@@ -1,3 +1,4 @@
+import { useHistoryPreview } from '../useWatchHistory';
 import { FileMenuItems, historyActions } from './FileMenu';
 import useSWR from 'swr';
 import { cn } from '@/fronted/lib/utils';
@@ -22,10 +23,13 @@ import useInView from '@/fronted/hooks/useInView';
 import i18n from '@/fronted/i18n';
 
 /** 较早的观看记录使用紧凑行展示，保留预览和管理操作。 */
-const ProjectListItem = ({ video, onSelected }: {
+const ProjectListItem = ({ video: item, onSelected }: {
     video: WatchHistoryVO,
     onSelected: () => void;
 }) => {
+    const containerRef = React.useRef<HTMLDivElement | null>(null);
+    const inView = useInView(containerRef, undefined, false);
+    const video = useHistoryPreview(item, inView);
     const title = video.isFolder ? video.fileName : PathUtil.parse(video.fileName).name;
     const isAudio = MediaUtil.isAudio(video.fileName);
     const position = !video.isFolder && video.current_position > 0
@@ -34,8 +38,6 @@ const ProjectListItem = ({ video, onSelected }: {
         })
         : '';
     const showDuration = !video.isFolder && video.duration > 0;
-    const containerRef = React.useRef<HTMLDivElement | null>(null);
-    const inView = useInView(containerRef);
 
     const { data: url } = useSWR(
         inView && !isAudio ? [SWR_KEY.SPLIT_VIDEO_THUMBNAIL, video.basePath, video.fileName, video.current_position] : null,

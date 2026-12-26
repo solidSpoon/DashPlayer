@@ -1,9 +1,30 @@
+/** 文件版本由字节数和毫秒级修改时间共同标识。 */
+export type FileVersion = { size: number; mtimeMs: number };
+
+/** 一次查询返回路径类型、字节数和毫秒级修改时间。 */
+export type PathStatus = FileVersion & { kind: 'file' | 'directory' | 'other' };
+
 /**
  * 后端业务代码使用的文件系统访问入口。
  *
  * 仅提供当前业务确实需要的基础操作，路径规则和业务判断仍由 Service 负责。
  */
 export default interface FileSystemGateway {
+    /** 路径缺失时返回空值，权限不足等其他错误直接抛出。 */
+    stat(target: string): Promise<PathStatus | null>;
+
+    /** 仅删除指定目录内的普通文件，外部路径、符号链接和缺失路径返回假。 */
+    removeFileWithinDirectory(root: string, file: string): Promise<boolean>;
+
+    /** 一次读取普通文件的版本，缺失或无法访问时抛错。 */
+    fileVersion(filePath: string): Promise<FileVersion>;
+
+    /** 目录修改时间用于判断是否需要重新枚举，目录不存在时返回空值。 */
+    directoryMtimeMs(folder: string): Promise<number | null>;
+
+    /** 一次枚举目录，分别返回普通文件名和子目录名。 */
+    listEntries(folder: string): Promise<{ files: string[]; folders: string[] }>;
+
     /**
      * 确保目录存在。
      * @param directoryPath 目录绝对路径。
@@ -35,16 +56,6 @@ export default interface FileSystemGateway {
      * @returns 文件大小，单位为字节。
      */
     getFileSize(filePath: string): Promise<number>;
-
-    /**
-     * 获取普通文件最后修改时间戳。
-     *
-     * 路径不存在或不是普通文件时直接抛错，不用默认值掩盖异常。
-     *
-     * @param filePath 文件绝对路径。
-     * @returns 最后修改时间戳，单位为毫秒。
-     */
-    getFileMtimeMs(filePath: string): Promise<number>;
 
     /**
      * 读取文本文件，并自动识别常见字符编码。

@@ -1,3 +1,4 @@
+import { useHistoryPreview } from '../useWatchHistory';
 import { FileMenuItems, type FileActionItem } from './FileMenu';
 import React from 'react';
 import useSWR from 'swr';
@@ -22,18 +23,20 @@ import useInView from '@/fronted/hooks/useInView';
 export type BrowserItemVariant = 'highlight' | 'normal' | 'lowlight';
 
 /** 展示目录内的媒体文件，保留预览、上下文菜单和任务状态。 */
-const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
+const VideoItem2 = ({ pv: item, variant = 'normal', ctxMenus, onClick, badge }: {
     pv: WatchHistoryVO,
     variant?: BrowserItemVariant;
     onClick?: () => void,
     ctxMenus: FileActionItem[],
-    /** 标题行右侧的状态徽章（如「已优化」）。 */
-    badge?: React.ReactNode;
+    /** 根据本行预览是否命中修复版渲染状态徽章。 */
+    badge?: (repaired: boolean) => React.ReactNode;
 }) => {
+    const containerRef = React.useRef<HTMLDivElement | null>(null);
+    const inView = useInView(containerRef, undefined, false);
+    const pv = useHistoryPreview(item, inView);
     const [contextMenu, setContextMenu] = React.useState(false);
     const [hover, setHover] = React.useState(false);
-    const containerRef = React.useRef<HTMLDivElement | null>(null);
-    const inView = useInView(containerRef);
+
     const isAudio = MediaUtil.isAudio(pv.fileName);
     const isVideo = MediaUtil.isVideo(pv.fileName);
     const shouldLoadThumbnail = !pv?.isFolder && isVideo;
@@ -124,7 +127,7 @@ const VideoItem2 = ({ pv, variant = 'normal', ctxMenus, onClick, badge }: {
                                         >
                                             {pv.fileName}
                                         </div>
-                                        {badge}
+                                        {badge?.(Boolean(pv.playbackPath))}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ui-meta tabular-nums">
                                         {pv?.updatedAt && (
