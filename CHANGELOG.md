@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.5.0](https://github.com/solidSpoon/DashPlayer/compare/v7.4.0...v7.5.0) (2026-12-26)
+
+
+### Features
+
+* 优化桌面首页与沉浸续播，移动端支持进度封面和语境查词 ([a91e7f2](https://github.com/solidSpoon/DashPlayer/commit/a91e7f2702bb66d0b1db97ddc646e6c42028f66f))
+* 在沉浸播放和控制面板之间平滑缩放播放器 ([39893b8](https://github.com/solidSpoon/DashPlayer/commit/39893b8c2b9d2a6b5e9bb3d4d5fccdd091320485))
+* 移动端按字幕语境即时查词并保留词卡直到用户收起 ([6990a95](https://github.com/solidSpoon/DashPlayer/commit/6990a95ef2255f622fdeb6eefa34685e0687a946))
+* 移除本地增强，简化字幕翻译和词典选择 ([cf422d4](https://github.com/solidSpoon/DashPlayer/commit/cf422d4fe5eb150197b930a857e3bd69bc12bc78))
+* 移除本地增强翻译和词典补充，保留本地与云端选项 ([171a92c](https://github.com/solidSpoon/DashPlayer/commit/171a92ccdb2e8fa6713e0d716a5de77729484b74))
+
+
+### Bug Fixes
+
+* 根据首页可用高度分页并将加载更多放在首屏下方 ([7568cc0](https://github.com/solidSpoon/DashPlayer/commit/7568cc0220dc769932448bfbd8a231d2c109699c))
+* 移动端最近观看与播放页共用随进度更新的封面 ([dbc5425](https://github.com/solidSpoon/DashPlayer/commit/dbc542548c97dfb73e3a5ee3dd32a4bc48125d0d))
+* 首页选片直接播放，跨页返回时暂停并展示可点击的续播海报 ([6d454df](https://github.com/solidSpoon/DashPlayer/commit/6d454df66b231598a98fe1be4b06f4b0a16f40b9))
+
 ## [7.4.0](https://github.com/solidSpoon/DashPlayer/compare/v7.3.0...v7.4.0) (2026-12-26)
 
 
