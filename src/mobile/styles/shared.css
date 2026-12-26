@@ -77,8 +77,7 @@
     left: 12px;
     right: 12px;
     z-index: 50;
-    animation: mobile-pop-in .16s var(--ease-out);
-    height: min(124px, calc(100vw * 9 / 16 - 16px));
+    height: 124px;
     max-height: calc(min(100vw * 9 / 16, 40dvh, 260px) - 16px);
     display: flex;
     flex-direction: column;
@@ -90,6 +89,16 @@
     border: 1px solid var(--dict-edge);
     box-shadow: var(--dict-shadow);
     pointer-events: auto;
+}
+
+.dict-card[data-subtitle] { height: 224px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .dict-card { animation: dict-appear .16s var(--ease-out); }
+}
+
+@keyframes dict-appear {
+    from { opacity: 0; }
 }
 
 :root[data-theme='light'] .dict-card {
@@ -196,6 +205,27 @@
 .dict-state.error {
     color: var(--danger);
 }
+
+/* 先展示已查到的通用释义，语境加载和正文都从其下方开始。 */
+.dict-def-list + :is(.dict-skeleton, .dict-usage) {
+    margin-top: 10px;
+}
+
+.dict-usage {
+    color: var(--dict-text);
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.dict-usage strong { font-size: 16px; color: var(--dict-word); }
+.dict-usage p { margin: 4px 0 8px; }
+.dict-usage blockquote {
+    margin: 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--dict-edge);
+    color: var(--dict-secondary);
+}
+.dict-usage mark { background: transparent; color: var(--dict-word); font-weight: 650; }
 
 .dict-def-list {
     display: flex;

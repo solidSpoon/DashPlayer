@@ -25,7 +25,7 @@ interface AudioReaderProps {
     onPlay: () => void;
     onSeek: (seconds: number) => void;
     onSentence: (index: number) => void;
-    onWord: (word: string) => void;
+    onWord: (word: string, start: number, index: number) => void;
 }
 
 /** 根据停顿与句末标点分段，保留每条字幕原有的跳转下标。 */
@@ -71,8 +71,8 @@ const Original = React.memo(function Original({ group, lines }: { group: number[
                 <React.Fragment key={index}>
                     {index !== group[0] && ' '}
                     <span data-line={index}>
-                        {tokenizeSubtitle(lines[index].en.trim()).map((token, i) =>
-                            token.type === 'word' ? <span key={i} data-word="">{token.value}</span> : token.value)}
+                        {tokenizeSubtitle(lines[index].en).map((token, i) =>
+                            token.type === 'word' ? <span key={i} data-word={token.start}>{token.value}</span> : token.value)}
                     </span>
                 </React.Fragment>
             ))}
@@ -226,7 +226,7 @@ export default function AudioReader({
             cancel();
             return;
         }
-        const word = target.closest('[data-word]')?.textContent;
+        const word = target.closest<HTMLElement>('[data-word]');
         const paragraph = target.closest<HTMLElement>('p[lang="en"]');
         const line = target.closest<HTMLElement>('[data-line]');
         const { clientX: x, clientY: y } = e;
@@ -251,7 +251,7 @@ export default function AudioReader({
             press.current.timer = window.setTimeout(() => {
                 cancel();
                 setControls(false);
-                if (word) onWord(word);
+                if (word?.textContent && line) onWord(word.textContent, Number(word.dataset.word), Number(line.dataset.line));
             }, 480);
         }
     };

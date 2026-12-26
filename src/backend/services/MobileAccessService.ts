@@ -1,4 +1,6 @@
 import { app } from 'electron';
+import { randomUUID } from 'node:crypto';
+import type { EnglishTextAnalyzer } from './gateways/language/EnglishTextAnalyzer';
 import { thumbnailIntervalStart } from '@/common/utils/thumbnail-timestamp';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -194,6 +196,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
      * @param watchHistoryService 观看历史与播放源解析。
      * @param subtitleService 字幕解析。
      * @param translateService 单词查词。
+     * @param analyzer 根据字幕原句识别单词原形。
      * @param mediaService 视频大图生成。
      * @param subtitleTranslationService 字幕批量翻译。
      * @param videoLearningService 词汇工坊学习片段服务。
@@ -207,6 +210,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         @inject(TYPES.SettingsStore) settingsStore: SettingsStore,
         @inject(TYPES.WatchHistoryService) watchHistoryService: WatchHistoryService,
         @inject(TYPES.SubtitleService) subtitleService: SubtitleService,
+        @inject(TYPES.EnglishTextAnalyzer) private readonly analyzer: EnglishTextAnalyzer,
         @inject(TYPES.TranslateService) translateService: TranslateService,
         @inject(TYPES.MediaService) mediaService: MediaService,
         @inject(TYPES.SubtitleTranslationService) subtitleTranslationService: SubtitleTranslationService,
@@ -354,6 +358,16 @@ export class MobileAccessServiceImpl implements MobileAccessService {
                 getProgress: (id) => this.getProgress(id),
                 saveProgress: (id, position) => this.saveProgress(id, position),
                 lookupWord: (word) => this.translateService.transWord(word),
+                /** 按整句还原词形。只有电脑已开启语境释义时，才向词典引擎提供字幕。 */
+                lookupSubtitle: async (target, mode) => {
+                    const token = this.analyzer.analyze(target.sentence).find(part =>
+                        part.start === target.start && part.text === target.surface);
+                    const word = token?.kind === 'word' ? token.lemma : target.surface;
+                    const context = this.settingsStore.get('player.dictionaryContext') === 'true' ? target : undefined;
+                    const card = await this.translateService.lookup({ requestId: randomUUID(), word, mode, context });
+                    const needsGeneration = mode === 'preview' && !!card.provider && (!card.entry || (!!context && !card.context));
+                    return { ...card, needsGeneration };
+                },
                 translateTexts: (texts) => this.translateTexts(texts),
                 listWanderWords: () => this.listWanderWords(),
                 getWordClips: (word) => this.getWordClips(word),

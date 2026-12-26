@@ -1,4 +1,5 @@
 import type {
+    MobileDictionaryCard,
     MobileDownloadContext,
     MobileDownloadSessionDetail,
     MobileDownloadSessionSummary,
@@ -14,7 +15,7 @@ import type {
 } from '@/common/contracts/mobile-web';
 import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { DictionaryContext, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 
 /**
  * 请求手机页 JSON 接口。
@@ -77,6 +78,14 @@ export const mobileApi = {
         );
         return payload.result;
     },
+
+    /** 查字幕词时传递原句位置。预览只读本机，仅缺少内容时才请求生成。 */
+    lookupSubtitle: (context: DictionaryContext, mode: 'preview' | 'generate') =>
+        fetchJson<MobileDictionaryCard>('/api/dictionary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ context, mode }),
+        }),
 
     /**
      * 批量翻译字幕行。

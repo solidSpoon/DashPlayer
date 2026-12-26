@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Stats } from 'node:fs';
 
 import type {
+    MobileDictionaryCard,
     MobileDownloadContext,
     MobileDownloadSessionDetail,
     MobileDownloadSessionSummary,
@@ -20,8 +22,20 @@ import type {
 } from '@/common/contracts/mobile-web';
 import type { PiDownloadSendMessageRequest } from '@/common/contracts/pi-download';
 import type { PlaybackModeConfigSnapshot } from '@/common/contracts/playback-mode';
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { DictionaryContext, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { getMainLogger } from '@/backend/infrastructure/logger';
+
+/** 限制语境输入规模并核实选中的词确实位于原句对应位置。 */
+const subtitleLookup = z.object({
+    mode: z.enum(['preview', 'generate']),
+    context: z.object({
+        sentence: z.string().min(1).max(4096),
+        previous: z.string().max(12290).optional(),
+        next: z.string().max(12290).optional(),
+        start: z.number().int().nonnegative(),
+        surface: z.string().min(1).max(64).regex(/^[A-Za-z]+(?:['’-][A-Za-z]+)*$/),
+    }).refine(({ sentence, start, surface }) => sentence.startsWith(surface, start)),
+});
 
 /**
  * 手机页 HTTP 服务需要的数据来源。
@@ -48,6 +62,8 @@ export interface MobileWebDataSource {
     saveProgress(id: string, position: number): Promise<void>;
     /** 查询单词释义。 */
     lookupWord(word: string): Promise<OpenAIDictionaryResult | null>;
+    /** 根据选中位置读取或生成字幕词卡。 */
+    lookupSubtitle(context: DictionaryContext, mode: 'preview' | 'generate'): Promise<MobileDictionaryCard>;
     /** 批量翻译字幕行，返回与入参顺序一致的结果。 */
     translateTexts(texts: string[]): Promise<string[]>;
     /** 列出可用于随机漫游的词汇列表（仅包含有效片段）。 */
@@ -444,8 +460,18 @@ export default class MobileWebServer {
             }
 
             if (pathname === '/api/dictionary') {
+                if (request.method === 'POST') {
+                    const parsed = subtitleLookup.safeParse(await readJsonBody(request));
+                    if (!parsed.success) {
+                        this.sendJson(response, 400, { error: '查词位置或字幕内容无效' });
+                        return;
+                    }
+                    const { context, mode } = parsed.data;
+                    this.sendJson(response, 200, await this.source.lookupSubtitle(context, mode));
+                    return;
+                }
                 if (request.method !== 'GET') {
-                    this.sendJson(response, 405, { error: '只支持 GET' });
+                    this.sendJson(response, 405, { error: '只支持 GET 或 POST' });
                     return;
                 }
                 const word = (url.searchParams.get('word') ?? '').trim();

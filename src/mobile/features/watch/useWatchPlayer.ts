@@ -1,7 +1,7 @@
 import React from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { MobileSubtitleLine, MobileWatchDetail } from '@/common/contracts/mobile-web';
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { ContextDefinition, DictionaryContext, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import { mobileApi } from '../../shared/api';
 import type { ActivePlaybackMode } from './playbackMode';
 import { useSentencePlayback } from './useSentencePlayback';
@@ -12,6 +12,7 @@ import {
     loadBoolPref,
     savePref,
     tapFeedback,
+    t,
 } from '../../shared/lib';
 
 /** 顶部查词条的数据。 */
@@ -20,6 +21,8 @@ export interface DictionaryState {
     word: string;
     /** 词典结果；加载中或失败时为 null。 */
     data: OpenAIDictionaryResult | null;
+    /** 当前词在这次出现位置的具体用法。 */
+    context?: ContextDefinition | null;
     /** 是否仍在查询。 */
     loading: boolean;
     /** 查询失败信息。 */
@@ -69,7 +72,7 @@ export interface WatchPlayerApi {
     enterFullscreen: () => void;
     stepLine: (delta: number) => void;
     replayCurrent: () => void;
-    lookupWord: (word: string) => void;
+    lookupWord: (word: string, start: number, index: number) => void;
     closeDict: () => void;
     handleScroll: () => void;
     /** 用户开始拖动列表（touchmove / wheel）。 */
@@ -154,10 +157,7 @@ export const useWatchPlayer = (
     const programmaticSeekRef = React.useRef(false);
     const lastSavedRef = React.useRef(-1);
 
-    const dictCacheRef = React.useRef(new Map<string, OpenAIDictionaryResult | null>());
-    const activeWordRef = React.useRef<string | null>(null);
     const dictRequestIdRef = React.useRef(0);
-    const dictTimerRef = React.useRef<number | null>(null);
     const [dict, setDict] = React.useState<DictionaryState | null>(null);
 
     /** 与桌面端同思路的字幕时间轴索引：时间桶 + 上次命中缓存 + nextStart 覆盖空隙。 */
@@ -598,85 +598,46 @@ export const useWatchPlayer = (
     }, [settleAutoScroll]);
 
     /**
-     * 关闭查词条并清理定时器。
+     * 收起词卡后忽略在途结果，避免旧请求重新打开词卡。
      */
     const closeDict = React.useCallback((): void => {
-        if (dictTimerRef.current !== null) {
-            window.clearTimeout(dictTimerRef.current);
-            dictTimerRef.current = null;
-        }
-        activeWordRef.current = null;
+        dictRequestIdRef.current += 1;
         setDict(null);
     }, []);
 
     /**
-     * 安排查词条自动收起。
-     *
-     * @param delay 延迟毫秒数。
+     * 按原句、词位和前后三句查词。点按或长按已确认查词意图，读完缓存立即补齐缺失内容。
+     * @param word 选中词的原文。
+     * @param start 在原句中的起始位置。
+     * @param index 字幕下标，阅读时可以不同于正在播放的句子。
      */
-    const scheduleDictHide = React.useCallback((delay: number): void => {
-        if (dictTimerRef.current !== null) {
-            window.clearTimeout(dictTimerRef.current);
-        }
-        dictTimerRef.current = window.setTimeout(() => {
-            dictTimerRef.current = null;
-            activeWordRef.current = null;
-            setDict(null);
-        }, delay);
-    }, []);
-
-    /**
-     * 查询单词并更新顶部查词条。
-     *
-     * @param raw 点击到的单词原文。
-     */
-    const lookupWord = React.useCallback((raw: string): void => {
-        const word = raw.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
-        if (word === '') {
-            return;
-        }
-        const key = word.toLowerCase();
-        activeWordRef.current = key;
-
-        const cached = dictCacheRef.current.get(key);
-        if (cached !== undefined) {
-            setDict({ word, data: cached, loading: false, error: null });
-            scheduleDictHide(9000);
-            return;
-        }
-
-        setDict({ word, data: null, loading: true, error: null });
-        if (dictTimerRef.current !== null) {
-            window.clearTimeout(dictTimerRef.current);
-            dictTimerRef.current = null;
-        }
+    const lookupWord = React.useCallback(async (word: string, start: number, index: number): Promise<void> => {
+        const lines = detail.subtitles;
+        const context: DictionaryContext = {
+            sentence: lines[index].en, surface: word, start,
+            previous: index > 0 ? lines.slice(Math.max(0, index - 3), index).map(line => line.en).join('\n') : undefined,
+            next: index + 1 < lines.length ? lines.slice(index + 1, index + 4).map(line => line.en).join('\n') : undefined,
+        };
         const requestId = ++dictRequestIdRef.current;
-        mobileApi.lookupWord(word)
-            .then((result) => {
-                if (!mountedRef.current) {
-                    return;
-                }
-                dictCacheRef.current.set(key, result);
-                if (activeWordRef.current === key && dictRequestIdRef.current === requestId) {
-                    setDict({ word, data: result, loading: false, error: null });
-                    scheduleDictHide(9000);
-                }
-            })
-            .catch((reason: unknown) => {
-                if (!mountedRef.current) {
-                    return;
-                }
-                if (activeWordRef.current === key && dictRequestIdRef.current === requestId) {
-                    setDict({
-                        word,
-                        data: null,
-                        loading: false,
-                        error: reason instanceof Error ? reason.message : String(reason),
-                    });
-                    scheduleDictHide(12000);
-                }
-            });
-    }, [scheduleDictHide]);
+        setDict({ word, data: null, loading: true, error: null });
+
+        try {
+            for (const mode of ['preview', 'generate'] as const) {
+                const card = await mobileApi.lookupSubtitle(context, mode);
+                if (!mountedRef.current || dictRequestIdRef.current !== requestId) return;
+                setDict({
+                    word: card.context?.lemma ?? card.entry?.word ?? word,
+                    data: card.entry, context: card.context, loading: card.needsGeneration,
+                    error: card.failed ? t('词卡未能生成', 'Could not generate the word card') : null,
+                });
+                if (!card.needsGeneration) return;
+            }
+        } catch (reason) {
+            if (!mountedRef.current || dictRequestIdRef.current !== requestId) return;
+            const error = reason instanceof Error ? reason.message : String(reason);
+            setDict(previous => previous && { ...previous, loading: false, error });
+        }
+    }, [detail.subtitles]);
 
     /**
      * 跳到指定字幕行。
@@ -859,7 +820,8 @@ export const useWatchPlayer = (
             closeDict();
         };
 
-        const onScrollOrTouch = (event: Event): void => {
+        // 只响应用户手势，字幕自动跟随和布局调整产生的滚动不会打断阅读。
+        const onScrollGesture = (event: Event): void => {
             if (event.target instanceof Node && dictRef.current?.contains(event.target)) {
                 return;
             }
@@ -867,14 +829,12 @@ export const useWatchPlayer = (
         };
 
         document.addEventListener('pointerdown', onPointerDown, true);
-        window.addEventListener('scroll', onScrollOrTouch, { capture: true, passive: true });
-        window.addEventListener('touchmove', onScrollOrTouch, { passive: true });
-        window.addEventListener('wheel', onScrollOrTouch, { passive: true });
+        window.addEventListener('touchmove', onScrollGesture, { passive: true });
+        window.addEventListener('wheel', onScrollGesture, { passive: true });
         return () => {
             document.removeEventListener('pointerdown', onPointerDown, true);
-            window.removeEventListener('scroll', onScrollOrTouch, true);
-            window.removeEventListener('touchmove', onScrollOrTouch);
-            window.removeEventListener('wheel', onScrollOrTouch);
+            window.removeEventListener('touchmove', onScrollGesture);
+            window.removeEventListener('wheel', onScrollGesture);
         };
     }, [dict, closeDict]);
 
@@ -919,9 +879,6 @@ export const useWatchPlayer = (
             }
             if (browseSettleTimerRef.current !== null) {
                 window.clearTimeout(browseSettleTimerRef.current);
-            }
-            if (dictTimerRef.current !== null) {
-                window.clearTimeout(dictTimerRef.current);
             }
         };
     }, [saveProgress]);

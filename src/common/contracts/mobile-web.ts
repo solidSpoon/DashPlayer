@@ -1,10 +1,15 @@
-import type { OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
+import type { DictionaryCard, OpenAIDictionaryResult } from '@/common/types/DictionaryResult';
 import type {
     PiDownloadChoiceCardInfo,
     PiDownloadProgressInfo,
     PiDownloadSessionStatus,
 } from '@/common/contracts/pi-download';
 import type { TranscriptPhase } from '@/common/contracts/transcript/transcript-task';
+
+/** 移动词卡沿用桌面端结果，是否还需生成由电脑端的语境设置决定。 */
+export interface MobileDictionaryCard extends DictionaryCard {
+    needsGeneration: boolean;
+}
 
 /**
  * 手机版页面使用的最近播放条目。

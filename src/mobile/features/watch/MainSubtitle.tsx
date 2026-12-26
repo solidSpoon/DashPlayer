@@ -12,7 +12,7 @@ interface MainSubtitleProps {
     /** 是否显示译文。 */
     showTranslation: boolean;
     /** 点击单词查词。 */
-    onWord: (word: string) => void;
+    onWord: (word: string, start: number) => void;
     /** 长按主字幕区打开播放设置。 */
     onLongPress: () => void;
 }
@@ -238,7 +238,7 @@ const MainSubtitle = React.memo(({
                                         key={tokenIndex}
                                         type="button"
                                         className="word"
-                                        onClick={() => onWord(token.value)}
+                                        onClick={() => onWord(token.value, token.start)}
                                     >
                                         {token.value}
                                     </button>
