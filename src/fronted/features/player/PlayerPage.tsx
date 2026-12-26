@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import { useIsFirstRender } from '@uidotdev/usehooks';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useMediaQuery } from '@uidotdev/usehooks';
 import {useLocation, useNavigate, useNavigationType, useParams, useSearchParams} from 'react-router-dom';
 import useLayout, {cpW} from '@/fronted/hooks/useLayout';
 import {cn} from '@/fronted/lib/utils';
@@ -365,12 +365,38 @@ const PlayerWithControlsPage = () => {
     }, [video, videoLoaded]);
     const showPlayer = w('md') && h('md');
     const showPreview = showSideBar && showPlayer;
-    const reduceMotion = useReducedMotion();
-    const firstRender = useIsFirstRender();
+    const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+    const playerRef = useRef<HTMLDivElement>(null);
+    const lastTransform = useRef<string | null>(null);
     const gridRef = useRef<HTMLDivElement>(null);
     const posRef = useRef<HTMLDivElement>(null);
     const [pos, setPos] = useState<{ x: number; y: number; scale: number; lift: number } | null>(null);
     const preview = showPreview ? pos : null;
+    const transform = preview ? `translate(${preview.x}px, ${preview.y}px) scale(${preview.scale})` : 'none';
+
+    // 只在两种布局之间过渡。初次测量、窗口调整和面板内容变化直接使用新位置。
+    useLayoutEffect(() => {
+        const player = playerRef.current;
+        if (!player || (showPreview && !preview)) return;
+        const previous = lastTransform.current;
+        lastTransform.current = showPlayer ? transform : null;
+        const zoom = player.getAnimations().find(animation => animation.id === 'player-zoom');
+        if (!showPlayer || reduceMotion || !previous) {
+            zoom?.cancel();
+            return;
+        }
+        if ((previous === 'none') === (transform === 'none')) return;
+
+        // 快速反向切换时从当前画面接续，结束后由静态样式接管，沉浸模式不保留变换层。
+        const from = zoom ? getComputedStyle(player).transform : previous;
+        zoom?.cancel();
+        player.animate([{ transform: from }, { transform }], {
+            id: 'player-zoom',
+            duration: 240,
+            easing: 'cubic-bezier(.22,.75,.25,1)',
+        });
+    }, [preview, reduceMotion, showPlayer, showPreview, transform]);
+
     useLayoutEffect(() => {
         if (!showPreview) {
             return;
@@ -424,68 +450,67 @@ const PlayerWithControlsPage = () => {
     return (
         <div className={cn('relative w-full h-full ')}>
             <div ref={gridRef} className="absolute inset-0 overflow-hidden">
-                {showSideBar && (
-                    <div
-                        className="absolute inset-0 grid"
-                        style={{ gridTemplateColumns: gridTemplate(), gridTemplateRows: 'auto minmax(0, 1fr)' }}
-                    >
-                        <div
-                            className={cn(
-                                'col-start-1 col-end-2 row-start-1 row-end-3'
-                            )}
+                <AnimatePresence initial={false}>
+                    {showSideBar && (
+                        <motion.div
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: reduceMotion || !showPlayer ? 0 : 0.22 }}
+                            className="absolute inset-0 grid"
+                            style={{ gridTemplateColumns: gridTemplate(), gridTemplateRows: 'auto minmax(0, 1fr)' }}
                         >
-                            <SideBar compact={!w('xl')}/>
-                        </div>
-                        <div
-                            className={cn(
-                                'col-start-2 row-start-1 col-end-4 row-end-3 p-2.5 pl-1.5',
-                                h('md') && 'row-start-2',
-                                w('md') && 'row-start-1 col-start-3 pl-1'
-                            )}
-                        >
-                            <FileBrowser reserveTitleBar={w('md') || !h('md')} />
-                        </div>
-
-                        <div
-                            className={cn(
-                                'hidden min-h-0 flex-col row-start-1 row-end-3 col-start-2 col-end-4 my-2.5 mx-3',
-                                w('md') && 'flex col-end-3',
-                                h('md') && 'flex',
-                                !w('md') && 'row-end-2',
-                                // 左侧导航已有内边距，右侧文件列表只留了四像素。
-                                showPlayer && 'mr-7',
-                                showPlayer && !w('xl') && 'ml-5',
-                                showPlayer && 'mt-10'
-                            )}
-                        >
-                            <motion.div
+                            <div
                                 className={cn(
-                                    'workspace-surface flex min-h-0 flex-col overflow-hidden rounded-2xl border',
-                                    showPlayer && 'relative mx-[3%] max-h-[46%] -mb-5 rounded-t-[24px] pb-7',
-                                    !showPlayer && 'flex-1'
+                                    'col-start-1 col-end-2 row-start-1 row-end-3'
                                 )}
-                                style={preview ? { top: preview.lift } : undefined}
-                                initial={!firstRender && showPlayer && !reduceMotion ? { y: '55%', opacity: 0 } : false}
-                                animate={{ y: 0, opacity: 1 }}
-                                transition={{ duration: 0.19, ease: [0.2, 0.8, 0.2, 1] }}
                             >
-                                <ControlBox reserveTitleBar={!showPlayer} />
-                            </motion.div>
-                            {showPlayer && <div ref={posRef} className="min-h-0 flex-1" />}
-                        </div>
-                    </div>
-                )}
+                                <SideBar compact={!w('xl')}/>
+                            </div>
+                            <div
+                                className={cn(
+                                    'col-start-2 row-start-1 col-end-4 row-end-3 p-2.5 pl-1.5',
+                                    h('md') && 'row-start-2',
+                                    w('md') && 'row-start-1 col-start-3 pl-1'
+                                )}
+                            >
+                                <FileBrowser reserveTitleBar={w('md') || !h('md')} />
+                            </div>
+
+                            <div
+                                className={cn(
+                                    'hidden min-h-0 flex-col row-start-1 row-end-3 col-start-2 col-end-4 my-2.5 mx-3',
+                                    w('md') && 'flex col-end-3',
+                                    h('md') && 'flex',
+                                    !w('md') && 'row-end-2',
+                                    // 左侧导航已有内边距，右侧文件列表只留了四像素。
+                                    showPlayer && 'mr-7',
+                                    showPlayer && !w('xl') && 'ml-5',
+                                    showPlayer && 'mt-10'
+                                )}
+                            >
+                                <div
+                                    className={cn(
+                                        'workspace-surface flex min-h-0 flex-col overflow-hidden rounded-2xl border',
+                                        showPlayer && 'relative mx-[3%] max-h-[46%] -mb-5 rounded-t-[24px] pb-7',
+                                        !showPlayer && 'flex-1'
+                                    )}
+                                    style={preview ? { top: preview.lift } : undefined}
+                                >
+                                    <ControlBox reserveTitleBar={!showPlayer} />
+                                </div>
+                                {showPlayer && <div ref={posRef} className="min-h-0 flex-1" />}
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
                 {/* 保持播放器挂载，仅在打开面板时缩放到控制区下方的预留位置。 */}
                 <div
+                    ref={playerRef}
                     className={cn(
                         'absolute inset-0 flex flex-col origin-top-left',
                         showSideBar && !showPlayer && 'hidden'
                     )}
-                    style={{
-                        transform: preview
-                            ? `translate(${preview.x}px, ${preview.y}px) scale(${preview.scale})`
-                            : undefined,
-                    }}
+                    style={{ transform }}
                 >
                     <PlaybackLayout isPreview={preview !== null} startPaused={startPaused} />
                     {startPaused && (
