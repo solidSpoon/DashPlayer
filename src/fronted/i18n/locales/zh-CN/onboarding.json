@@ -17,7 +17,7 @@
         },
         "models": {
             "ttsTitle": "单词与例句发音",
-            "transcriptionTitle": "语音转字幕",
+            "transcriptionTitle": "生成字幕",
             "manualGuideTitle": "手动下载",
             "copyLink": "复制链接",
             "backupSource": "备用下载源",
@@ -48,15 +48,16 @@
             "etaSeconds": "剩余约 {{seconds}} 秒",
             "etaMinutes": "剩余约 {{minutes}} 分 {{seconds}} 秒",
             "etaLong": "剩余超过 1 小时",
-            "later": "也可以跳过，稍后在「设置 → 服务与资源」中下载。"
+            "later": "也可以跳过，稍后在「设置 → 服务与资源」中下载。",
+            "notInstalled": "未安装"
         },
         "manual": {
             "title": "手动下载",
-            "desc": "网络下载不顺利时，用浏览器把下面的文件下载好，再放到指定位置。",
+            "desc": "从任一下载源获取文件，放到指定位置后，返回上一页点击「下载」。",
             "back": "返回",
             "addressLabel": "下载地址",
             "targetLabel": "保存到",
-            "footer": "放好之后回到上一页点击「下载」，应用会自动完成安装。"
+            "footer": "请保留原文件名。"
         },
         "done": {
             "title": "开始使用 DashPlayer",
@@ -70,8 +71,7 @@
         },
         "upgrade": {
             "label": "资源更新",
-            "heroTitle": "更新离线发音",
-            "heroDesc": "新版支持男声和女声。下载一次，之后不用联网也能听单词和例句。"
+            "heroDesc": "本次只更新单词与例句发音，下载后可在设置中切换男声和女声。"
         }
     },
     "startUsing": "开始使用"

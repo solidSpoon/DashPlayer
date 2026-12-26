@@ -89,6 +89,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
 
     /** 当前屏幕：选择保存位置 → 下载运行环境 →（手动下载）→ 上手技巧。 */
     const [screen, setScreen] = useState<'storage' | 'download' | 'manual' | 'done'>(upgrade ? 'download' : 'storage');
+    const [manualKey, setManualKey] = useState<BundleItemKey>('tts');
     const [finishing, setFinishing] = useState(false);
 
     // 存储位置（页面左下角的小元素，默认值可直接用）
@@ -118,22 +119,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     /** 最近一次进度采样，用于估算网速。 */
     const speedSampleRef = React.useRef<{ at: number; downloaded: number } | null>(null);
 
-    /** 升级时只查发音包。读取失败时显式提示，禁止把未知状态当成未安装。 */
+    /** 首次与升级都读取完整资源清单，升级只跳过存储位置的检查。 */
     const refreshAllStatuses = React.useCallback(async () => {
         try {
-            if (upgrade) {
-                setTtsStatus(await settingsApi.getTtsModelStatus());
-            } else {
-                const [storage, tts, transcription, mt] = await Promise.all([
-                    settingsApi.getStorageStatus(), settingsApi.getTtsModelStatus(),
-                    settingsApi.getWhisperCppModelStatus(), settingsApi.getLocalMtStatus(),
-                ]);
+            const [storage, tts, transcription, mt] = await Promise.all([
+                upgrade ? null : settingsApi.getStorageStatus(), settingsApi.getTtsModelStatus(),
+                settingsApi.getWhisperCppModelStatus(), settingsApi.getLocalMtStatus(),
+            ]);
+            if (storage) {
                 setStoragePath(storage.resolvedPath);
                 setStorageAvailable(storage.available);
-                setTtsStatus(tts);
-                setTranscriptionStatus(transcription);
-                setLocalMtStatus(mt);
             }
+            setTtsStatus(tts);
+            setTranscriptionStatus(transcription);
+            setLocalMtStatus(mt);
             setStatusError(null);
         } catch (error) {
             setStatusError(error instanceof Error ? error.message : String(error));
@@ -287,6 +286,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
             cancel: async () => { await settingsApi.cancelLocalMtDownload(); },
         },
     ];
+    // 三项始终展示，升级只将发音加入下载队列。
     const bundleEntries = upgrade ? resources.filter(entry => entry.key === 'tts') : resources;
     const pendingEntries = bundleEntries.filter((entry) => !entry.ready);
     const allReady = pendingEntries.length === 0;
@@ -393,6 +393,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         if (downloadingBundle) {
             await cancelBundleDownload();
         }
+        const first = pendingEntries[0];
+        if (!first) return;
+        setManualKey(first.key);
         setScreen('manual');
     };
 
@@ -412,16 +415,19 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const busy = finishing || downloadingBundle;
     const icons = { tts: Volume2, transcription: Captions, mt: Languages };
     const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
-    const heading = screen === 'download' && upgrade ? 'upgrade' : screen;
+    const description = screen === 'download' && upgrade ? 'upgrade' : screen;
     const intro = screen === 'storage' || screen === 'download';
     const message = statusError || bundleError;
+    const manualEntry = resources.find(entry => entry.key === manualKey);
+    const targetPath = manualEntry?.targetPath;
+    const files = manualKey === 'tts' ? TTS_FILES : manualKey === 'mt' ? LOCAL_MT_MODEL_FILES : [];
 
     return (
         <div className="flex h-screen w-full flex-col bg-background text-foreground select-none">
             <header className="relative z-20 h-9 shrink-0">
                 <TitleBar className="top-0 left-0 h-9 w-full" />
             </header>
-            <main key={screen} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-6 pb-8">
+            <main className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-6 pb-8">
                 <div className="mx-auto w-full max-w-[580px] pt-[clamp(16px,calc(45vh-220px),240px)]">
                     <div className="mb-7 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2">
@@ -440,126 +446,129 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                     </div>
 
                     <h1 className="text-2xl font-semibold tracking-tight">
-                        {t('steps.' + heading + (intro ? '.heroTitle' : '.title'))}
+                        {t('steps.' + screen + (intro ? '.heroTitle' : '.title'))}
                     </h1>
-                    <p className="ui-caption mt-2 mb-6">
-                        {t('steps.' + heading + (intro ? '.heroDesc' : '.desc'))}
+                    <p className="ui-caption mt-2 h-14 overflow-y-auto">
+                        {t('steps.' + description + (intro ? '.heroDesc' : '.desc'))}
                     </p>
 
-                    {screen === 'storage' && (
-                        <>
-                            <section className={panel + ' py-5'}>
-                                <h2 className="ui-body flex items-center gap-2 font-medium">
-                                    <HardDrive className="size-4" />{t('steps.storage.pathLabel')}
-                                </h2>
-                                <div className="mt-3 flex items-center gap-3">
-                                    <span title={storagePath} className="ui-caption min-w-0 flex-1 truncate select-text">
-                                        {storagePath || t('steps.storage.pathLoading')}
-                                    </span>
-                                    <Button variant="outline" size="sm" disabled={choosingStorage} onClick={handleChooseStorage}>
-                                        {choosingStorage ? <Loader2 className="size-4 animate-spin" /> : <FolderOpen className="size-4" />}
-                                        {t('steps.storage.chooseFolder')}
-                                    </Button>
-                                </div>
-                            </section>
-                            <p className="ui-caption mt-3 h-16 overflow-y-auto" role="status">
-                                {statusError || (storagePath && !storageAvailable
-                                    ? t('steps.storage.unavailable') : t('steps.storage.note'))}
-                            </p>
-                            <div className="flex justify-end">
-                                {statusError ? <Button onClick={refreshAllStatuses}>{t('steps.download.retry')}</Button> : (
-                                    <Button disabled={!storageAvailable || choosingStorage} onClick={() => setScreen('download')}>
-                                        {t('nextStep')}<ArrowRight className="size-4" />
-                                    </Button>
-                                )}
-                            </div>
-                        </>
-                    )}
-
-                    {screen === 'download' && (
-                        <>
-                            <section className={panel + ' divide-y divide-border/60'}>
-                                {bundleEntries.map(entry => {
-                                    const Icon = icons[entry.key];
-                                    const active = activeItem === entry.key;
-                                    return (
-                                        <div key={entry.key} className="flex h-[74px] items-center gap-3">
-                                            <Icon className="size-5 shrink-0" />
-                                            <div className="min-w-0 flex-1">
-                                                <h2 className="ui-body truncate font-medium">{entry.title}</h2>
-                                                <p className="ui-caption truncate">{t('steps.models.' + entry.key + 'Desc')}</p>
-                                            </div>
-                                            <span className="ui-meta flex shrink-0 items-center gap-1.5 tabular-nums">
-                                                {entry.ready ? <><CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />{t('steps.download.ready')}</>
-                                                    : active ? <><Loader2 className="size-4 animate-spin" />{live.percent}%</>
-                                                        : t('steps.models.' + entry.key + 'Size')}
-                                            </span>
-                                        </div>
-                                    );
-                                })}
-                            </section>
-                            <div className="mt-4 h-14" aria-live="polite">
-                                {message ? (
-                                    <p role="alert" className="h-full overflow-y-auto text-xs break-all text-destructive select-text">{message}</p>
-                                ) : downloadingBundle ? (
-                                    <>
-                                        <Progress value={overallPercent} className="h-1.5" />
-                                        <div className="ui-meta mt-2 flex justify-between gap-2 tabular-nums">
-                                            <span>{progressLabel}</span>
-                                            <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
-                                        </div>
-                                    </>
-                                ) : !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-1">
-                                    {!upgrade && (
-                                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen('storage')}>
-                                            <ArrowLeft className="size-4" />{t('steps.manual.back')}
+                    <div className="grid grid-cols-1 grid-rows-[222px_72px_auto]">
+                        {screen === 'storage' && (
+                            <>
+                                <section className={panel + ' flex flex-col justify-center gap-4 py-5'}>
+                                    <h2 className="ui-body flex items-center gap-2 font-medium">
+                                        <HardDrive className="size-4" />{t('steps.storage.pathLabel')}
+                                    </h2>
+                                    <div className="flex flex-col items-start gap-5">
+                                        <span title={storagePath} className="ui-body flex h-14 w-full items-center overflow-auto rounded-xl bg-background px-4 break-all select-text">
+                                            {storagePath || t('steps.storage.pathLoading')}
+                                        </span>
+                                        <Button variant="outline" size="sm" disabled={choosingStorage} onClick={handleChooseStorage}>
+                                            {choosingStorage ? <Loader2 className="size-4 animate-spin" /> : <FolderOpen className="size-4" />}
+                                            {t('steps.storage.chooseFolder')}
+                                        </Button>
+                                    </div>
+                                </section>
+                                <p className="ui-caption mt-4 h-14 overflow-y-auto" role="status">
+                                    {statusError || (storagePath && !storageAvailable
+                                        ? t('steps.storage.unavailable') : t('steps.storage.note'))}
+                                </p>
+                                <div className="row-start-3 flex justify-end">
+                                    {statusError ? <Button className="w-32" onClick={refreshAllStatuses}>{t('steps.download.retry')}</Button> : (
+                                        <Button className="w-32" disabled={!storageAvailable || choosingStorage} onClick={() => setScreen('download')}>
+                                            {t('nextStep')}<ArrowRight className="size-4" />
                                         </Button>
                                     )}
-                                    {!allReady && <Button variant="ghost" size="sm" className="text-muted-foreground"
-                                        disabled={finishing || !ttsStatus} onClick={openManualGuide}>{t('steps.models.manualGuideTitle')}</Button>}
                                 </div>
-                                <div className="ml-auto flex items-center gap-2">
-                                    {!allReady && <Button variant="ghost" disabled={busy} onClick={finishOnboarding}>{t('steps.download.skip')}</Button>}
-                                    <Button className="min-w-28" disabled={finishing || (!ttsStatus && !statusError)}
-                                        variant={downloadingBundle ? 'outline' : 'default'}
-                                        onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
-                                        {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
-                                            : allReady ? t('steps.download.finish') : (
-                                                <><Download className="size-4" />{t(bundleError ? 'steps.download.retry' : 'steps.download.action')}</>
-                                            )}
-                                    </Button>
-                                </div>
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
 
-                    {screen === 'manual' && (
-                        <div className="space-y-4">
-                            {bundleEntries.map(({ key, title, urls, targetPath }) => {
-                                const files = key === 'tts' ? TTS_FILES : key === 'mt' ? LOCAL_MT_MODEL_FILES : [];
-                                return (
-                                    <section key={key} className={panel + ' space-y-3 py-4'}>
-                                        <h2 className="ui-body font-medium">{title}</h2>
-                                        {files.length > 0 && <p className="ui-meta break-all select-text">{files.map(file => file.path).join(', ')}</p>}
-                                        {urls?.map((url, index) => (
-                                            <div key={url} className="flex items-center gap-2">
+                        {screen === 'download' && (
+                            <>
+                                <section className={panel + ' divide-y divide-border/60'}>
+                                    {resources.map(entry => {
+                                        const Icon = icons[entry.key];
+                                        const active = activeItem === entry.key;
+                                        return (
+                                            <div key={entry.key} className="flex h-[74px] items-center gap-3">
+                                                <Icon className="size-5 shrink-0" />
                                                 <div className="min-w-0 flex-1">
-                                                    <p className="ui-control">{t(index ? 'steps.models.backupSource' : 'steps.manual.addressLabel')}</p>
-                                                    <p title={url} className="ui-meta truncate select-text">{url}</p>
+                                                    <h2 className="ui-body truncate font-medium">{entry.title}</h2>
+                                                    <p className="ui-caption truncate">{t('steps.models.' + entry.key + 'Desc')}</p>
                                                 </div>
+                                                <span className="ui-meta flex w-20 shrink-0 items-center justify-end gap-1.5 tabular-nums">
+                                                    {!ttsStatus ? <Loader2 className="size-4 animate-spin" /> : entry.ready ? <><CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />{t('steps.download.ready')}</>
+                                                        : active ? <><Loader2 className="size-4 animate-spin" />{live.percent}%</>
+                                                            : upgrade && entry.key !== 'tts' ? t('steps.download.notInstalled')
+                                                                : t('steps.models.' + entry.key + 'Size')}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </section>
+                                <div className="mt-4 h-14" aria-live="polite">
+                                    {message ? (
+                                        <p role="alert" className="h-full overflow-y-auto text-xs break-all text-destructive select-text">{message}</p>
+                                    ) : downloadingBundle ? (
+                                        <>
+                                            <Progress value={overallPercent} className="h-1.5" />
+                                            <div className="ui-meta mt-2 flex justify-between gap-2 tabular-nums">
+                                                <span>{progressLabel}</span>
+                                                <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
+                                            </div>
+                                        </>
+                                    ) : !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
+                                </div>
+                                <div className="row-start-3 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1">
+                                        {!upgrade && (
+                                            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen('storage')}>
+                                                <ArrowLeft className="size-4" />{t('steps.manual.back')}
+                                            </Button>
+                                        )}
+                                        {!allReady && <Button variant="ghost" size="sm" className="text-muted-foreground"
+                                            disabled={finishing || !ttsStatus} onClick={openManualGuide}>{t('steps.models.manualGuideTitle')}</Button>}
+                                    </div>
+                                    <div className="ml-auto flex items-center gap-2">
+                                        {!allReady && <Button variant="ghost" disabled={busy} onClick={finishOnboarding}>{t('steps.download.skip')}</Button>}
+                                        <Button className="w-32" disabled={finishing || (!ttsStatus && !statusError)}
+                                            variant={downloadingBundle ? 'outline' : 'default'}
+                                            onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
+                                            {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
+                                                : allReady ? t('steps.download.finish') : (
+                                                    <><Download className="size-4" />{t(bundleError ? 'steps.download.retry' : 'steps.download.action')}</>
+                                                )}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {screen === 'manual' && manualEntry && (
+                            <div className="contents">
+                                <div className={panel + ' flex min-h-0 flex-col py-3'}>
+                                    <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
+                                        {bundleEntries.map(entry => (
+                                            <Button key={entry.key} size="sm" variant="ghost" aria-pressed={manualKey === entry.key}
+                                                className="h-7 shrink-0 px-2 text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground"
+                                                onClick={() => setManualKey(entry.key)}>
+                                                {entry.title}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    <section className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                                        {manualEntry.urls?.map((url, index) => (
+                                            <div key={url} className="flex shrink-0 items-center gap-2">
+                                                <span className="ui-control">{t(index ? 'steps.models.backupSource' : 'steps.manual.addressLabel')}</span>
+                                                <span title={url} className="ui-meta min-w-0 flex-1 truncate select-text">{new URL(url).hostname}</span>
                                                 <Button size="icon" variant="ghost" title={t('steps.models.copyLink')} aria-label={t('steps.models.copyLink')} onClick={() => copyText(url)}><Copy /></Button>
                                                 <Button variant="outline" size="sm" onClick={() => openUrl(url)}><ExternalLink />{t('steps.models.openInBrowser')}</Button>
                                             </div>
                                         ))}
                                         {targetPath && (
-                                            <div className="flex items-center gap-2 border-t border-border/60 pt-3">
-                                                <div className="min-w-0 flex-1">
-                                                    <p className="ui-control">{t('steps.manual.targetLabel')}</p>
-                                                    <p title={targetPath} className="ui-meta truncate select-text">{targetPath}</p>
-                                                </div>
+                                            <div className="mt-auto flex shrink-0 items-center gap-2 border-t border-border/60 pt-2">
+                                                <span className="ui-control">{t('steps.manual.targetLabel')}</span>
+                                                <span title={targetPath} className="ui-meta min-w-0 flex-1 truncate select-text">{targetPath}</span>
                                                 <Button size="icon" variant="ghost" aria-label={t('steps.models.copyPath')} title={t('steps.models.copyPath')} onClick={() => copyText(targetPath)}><Copy /></Button>
                                                 <Button variant="outline" size="sm" onClick={() => openFolder(files.length ? targetPath + '/' + files[0].path : targetPath)}>
                                                     <FolderOpen />{t('steps.models.openFolder')}
@@ -567,33 +576,35 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                             </div>
                                         )}
                                     </section>
-                                );
-                            })}
-                            <div className="sticky bottom-0 flex items-center justify-between gap-4 bg-background py-3">
-                                <p className="ui-caption">{t('steps.manual.footer')}</p>
-                                <Button variant="outline" onClick={() => setScreen('download')}><ArrowLeft />{t('steps.manual.back')}</Button>
+                                </div>
+                                <p className="ui-meta mt-3 h-14 overflow-y-auto break-words select-text">
+                                    {files.length > 0 ? files.map(file => file.path).join(', ') : t('steps.manual.footer')}
+                                </p>
+                                <div className="row-start-3 flex h-9 items-center justify-start">
+                                    <Button variant="ghost" size="sm" onClick={() => setScreen('download')}><ArrowLeft />{t('steps.manual.back')}</Button>
+                                </div>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    {screen === 'done' && (
-                        <>
-                            <section className={panel + ' divide-y divide-border/60'}>
-                                {[Folder, FileVideo].map((Icon, i) => (
-                                    <div key={i} className="flex gap-3 py-5">
-                                        <Icon className="size-5 shrink-0" />
-                                        <div>
-                                            <h2 className="ui-body font-medium">{t('steps.tutorial.method' + (i + 1) + 'Title')}</h2>
-                                            <p className="ui-caption mt-1">{t('steps.tutorial.method' + (i + 1) + 'Desc')}</p>
+                        {screen === 'done' && (
+                            <>
+                                <section className={panel + ' grid auto-rows-fr divide-y divide-border/60 overflow-y-auto'}>
+                                    {[Folder, FileVideo].map((Icon, i) => (
+                                        <div key={i} className="flex items-start gap-3 pt-4">
+                                            <Icon className="size-5 shrink-0" />
+                                            <div>
+                                                <h2 className="ui-body font-medium">{t('steps.tutorial.method' + (i + 1) + 'Title')}</h2>
+                                                <p className="ui-caption mt-1">{t('steps.tutorial.method' + (i + 1) + 'Desc')}</p>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
-                            </section>
-                            <div className="mt-6 flex justify-end">
-                                <Button onClick={onCompleted}>{t('startUsing')}<ArrowRight /></Button>
-                            </div>
-                        </>
-                    )}
+                                    ))}
+                                </section>
+                                <div className="row-start-3 flex justify-end">
+                                    <Button className="w-32" onClick={onCompleted}>{t('startUsing')}<ArrowRight /></Button>
+                                </div>
+                            </>
+                        )}
+                    </div>
                 </div>
             </main>
         </div>

@@ -111,14 +111,18 @@ describe('OnboardingView Component', () => {
     });
 
     it('升级时只补发音资源，下载完成直接回首页并保留原有引擎设置', async () => {
+        vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(READY);
+        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
         const View = () => {
             const [done, setDone] = React.useState(false);
             return done ? <h1>首页</h1> : <OnboardingView upgrade onCompleted={() => setDone(true)} />;
         };
         render(<View />);
-        expect(screen.getByText('steps.upgrade.heroTitle')).toBeDefined();
-        expect(screen.queryByText('steps.download.itemMt')).toBeNull();
-        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
+        expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
+        expect(screen.getByText('steps.download.itemMt')).toBeDefined();
+        expect(screen.getByText('steps.models.transcriptionTitle')).toBeDefined();
+        expect(await screen.findAllByText('steps.download.ready')).toHaveLength(2);
+        expect(screen.getByText('steps.models.ttsSize')).toBeDefined();
         const action = screen.getByText('steps.download.action');
         await waitFor(() => expect(action.closest('button')?.disabled).toBe(false));
         fireEvent.click(action);
