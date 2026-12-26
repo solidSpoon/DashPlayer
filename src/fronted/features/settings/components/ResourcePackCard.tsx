@@ -1,5 +1,3 @@
-import useSetting from '../settingsStore';
-import { getTtsUrl, playAudioUrl } from '@/fronted/infrastructure/audio/AudioPlayer';
 import { TTS_FILES } from '@/common/contracts/local-tts';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +12,6 @@ import {
     Loader2,
     Square,
     Trash2,
-    Volume2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { InstallationBadge } from './InstallationBadge';
@@ -112,22 +109,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     const [activePhase, setActivePhase] = React.useState<ModelDownloadPhase | null>(null);
     /** 正在下载的项；取消时用它决定中断哪一项。 */
     const [activeItemKey, setActiveItemKey] = React.useState<PackItemKey | null>(null);
-    const voice = useSetting(state => state.setting('player.ttsVoice'));
-    const saveSetting = useSetting(state => state.setSetting);
-    const [previewing, setPreviewing] = React.useState(false);
-
-    /** 单词与例句分别合成并独立缓存，两段就绪后按顺序试听。 */
-    const preview = async () => {
-        setPreviewing(true);
-        try {
-            const word = await getTtsUrl('comfortable');
-            const sentence = await getTtsUrl('This chair is surprisingly comfortable.');
-            await playAudioUrl(word, sentence);
-        } finally {
-            setPreviewing(false);
-        }
-    };
-
     /** 整体进度按项数均分：已完成项数 + 当前项的完成比例。 */
     const [packProgress, setPackProgress] = React.useState({ completed: 0, count: 0 });
     /** 展示用的进度与网速；由 liveRef 按固定间隔刷新。 */
@@ -410,28 +391,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
                     )}
                 </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                <span className="ui-body">{t('resources.pack.voice')}</span>
-                <div className="ml-auto flex items-center gap-2">
-                    <div role="group" aria-label={t('resources.pack.voice')} className="flex rounded-lg bg-foreground/5 p-0.5">
-                        {(['otis', 'eleanor'] as const).map(value => (
-                            <Button key={value} type="button" variant="ghost" size="sm"
-                                className="h-7 px-3 aria-pressed:bg-background aria-pressed:shadow-sm"
-                                aria-pressed={voice === value} disabled={previewing}
-                                onClick={() => void saveSetting('player.ttsVoice', value).catch(error => toast.error(String(error)))}>
-                                {t(value === 'otis' ? 'resources.pack.male' : 'resources.pack.female')}
-                            </Button>
-                        ))}
-                    </div>
-                    <Button type="button" size="sm" variant="outline" disabled={!ttsStatus?.ready || previewing}
-                        title={!ttsStatus?.ready ? t('resources.pack.needDownload') : undefined}
-                        onClick={() => void preview().catch(error => toast.error(String(error)))}>
-                        {previewing ? <Loader2 className="size-4 animate-spin" /> : <Volume2 className="size-4" />}
-                        {t('resources.pack.preview')}
-                    </Button>
-                </div>
-            </div>
-
             {downloading && (
                 <div className="space-y-2">
                     <Progress value={overallPercent} />

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/fronted/components/ui/tooltip';
 import { cn } from '@/fronted/lib/utils';
 import { Textarea } from '@/fronted/components/ui/textarea';
+import { ReadingVoiceSetting } from './components/ReadingVoiceSetting';
 import { ResourcePackCard } from '@/fronted/features/settings/components/ResourcePackCard';
 import { OpenAiCredentialCard } from '@/fronted/features/settings/components/OpenAiCredentialCard';
 import { PiRuntimeCard } from '@/fronted/features/settings/components/PiRuntimeCard';
@@ -46,7 +47,7 @@ const CAPABILITY_DICTIONARY: CapabilityIcon = { icon: BookA, labelKey: 'resource
 const CAPABILITY_DOWNLOAD: CapabilityIcon = { icon: Download, labelKey: 'resources.preference.downloadAgentLabel', configurable: true };
 const CAPABILITY_SENTENCE: CapabilityIcon = { icon: Sparkles, labelKey: 'resources.capability.sentence', configurable: true };
 const CAPABILITY_TRANSCRIPTION: CapabilityIcon = { icon: Captions, labelKey: 'resources.capability.transcription', configurable: false };
-const CAPABILITY_TTS: CapabilityIcon = { icon: Volume2, labelKey: 'resources.capability.tts', configurable: false };
+const CAPABILITY_TTS: CapabilityIcon = { icon: Volume2, labelKey: 'resources.capability.tts', configurable: true };
 
 /**
  * 拆开下拉项的值：云端选项形如 `openai:<model>`，其余选项就是引擎枚举值本身。
@@ -595,6 +596,8 @@ const ServiceResourceSetting: React.FC = () => {
                             />
                         </SettingRow>
                     </SettingGroup>
+
+                    <ReadingVoiceSetting ready={resourceStatus.tts?.ready === true} />
 
                     <SettingRow
                         title={t('resources.preference.sentenceLabel')}
