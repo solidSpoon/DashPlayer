@@ -471,7 +471,7 @@
             "hideDetails": "Hide details",
             "itemTts": "Pronunciation",
             "itemTtsDesc": "Reads words and example sentences aloud.",
-            "itemTranscription": "Subtitle recognition",
+            "itemTranscription": "Speech to subtitles",
             "itemTranscriptionDesc": "Recognizes speech in videos and generates subtitles.",
             "itemMt": "English to Chinese",
             "itemMtDesc": "Offline subtitle translation with a literal style.",
@@ -530,7 +530,7 @@
             "translation": "Translation",
             "dictionary": "Dictionary",
             "sentence": "Video study",
-            "transcription": "Subtitle recognition",
+            "transcription": "Speech to subtitles",
             "tts": "Pronunciation",
             "configurableHint": "{{name}} — change it in “{{card}}” below",
             "fallbackHint": "Some subtitles used local translation. New batches will still try the cloud first."

@@ -17,7 +17,7 @@
         },
         "models": {
             "ttsTitle": "Word & Sentence Pronunciation",
-            "transcriptionTitle": "Speech-to-Subtitle",
+            "transcriptionTitle": "Speech to subtitles",
             "manualGuideTitle": "Manual download",
             "copyLink": "Copy link",
             "backupSource": "Backup source",

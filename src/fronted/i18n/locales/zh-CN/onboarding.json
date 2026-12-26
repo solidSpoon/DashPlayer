@@ -17,7 +17,7 @@
         },
         "models": {
             "ttsTitle": "单词与例句发音",
-            "transcriptionTitle": "字幕语音识别",
+            "transcriptionTitle": "语音转字幕",
             "manualGuideTitle": "手动下载",
             "copyLink": "复制链接",
             "backupSource": "备用下载源",
@@ -29,7 +29,7 @@
             "transcriptionSize": "640 MB",
             "ttsDesc": "在设置中切换男声和女声",
             "mtDesc": "将英文字幕翻译为中文",
-            "transcriptionDesc": "从视频中的语音生成字幕"
+            "transcriptionDesc": "把视频里说的话转成字幕"
         },
         "download": {
             "heroTitle": "下载离线资源",
