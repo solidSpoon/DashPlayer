@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.7.1](https://github.com/solidSpoon/DashPlayer/compare/v7.7.0...v7.7.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* 移动端查词时保留播放位置，到句末再循环 ([b5c05e9](https://github.com/solidSpoon/DashPlayer/commit/b5c05e9561a6c41c9af4b2aa2ec393ef77d4a857))
+* 移动端查词时保留播放位置，到句末再循环 ([c33f710](https://github.com/solidSpoon/DashPlayer/commit/c33f710a631e1bb3470fc78e27cd9612c690972d))
+
 ## [7.7.0](https://github.com/solidSpoon/DashPlayer/compare/v7.6.0...v7.7.0) (2026-12-31)
 
 
