@@ -6,6 +6,7 @@ import { inject, injectable } from 'inversify';
 import TYPES from '@/backend/ioc/types';
 import { getMainLogger } from '@/backend/infrastructure/logger';
 import { storeGet } from '@/backend/infrastructure/settings/store';
+import { prepareDownloadHistory } from '@/backend/infrastructure/agent/piDownloadHistory';
 import { PiRpcClient } from '@/backend/infrastructure/agent/PiRpcClient';
 import { refreshProxy } from '@/backend/infrastructure/system/proxy/ProxyService';
 import {
@@ -97,6 +98,7 @@ export default interface PiDownloadService {
 @injectable()
 export class PiDownloadServiceImpl implements PiDownloadService {
     private readonly logger = getMainLogger('PiDownloadService');
+    private readonly resuming = new Map<string, Promise<ActiveDownloadSession>>();
     private readonly sessions = new Map<string, ActiveDownloadSession>();
 
     /** 注入运行时、下载目录、文件网关和界面通知服务。 */
@@ -120,11 +122,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         }
 
         await refreshProxy();
-        const executablePath = await this.piRuntimeService.requireExecutablePath();
-        const agentDir = await this.piRuntimeService.getIsolatedAgentDir();
-        await ensurePiStageExtension(agentDir);
-        const modelId = await this.syncIsolatedModelsConfig(agentDir);
-
+        const runtime = await this.prepareRuntime();
         const downloadsRoot = await this.storageDirectoryProvider.provideDirectory(StorageDirectoryTarget.DOWNLOAD_WORKSPACE);
         let videosDir: string;
         if (rawOutputDir && rawOutputDir.trim().length > 0) {
@@ -140,7 +138,6 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         const sessionId = randomUUID();
         const sessionDir = path.join(downloadsRoot, SESSIONS_DIR_NAME, `${Date.now()}-${sessionId.slice(0, 8)}`);
         const workspaceDir = path.join(sessionDir, WORKSPACE_DIR_NAME);
-        const rpcLogPath = path.join(sessionDir, RPC_LOG_FILE_NAME);
         const systemPromptPath = path.join(sessionDir, 'system-prompt.md');
         await fsp.mkdir(workspaceDir, { recursive: true });
 
@@ -163,44 +160,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             updatedAt: now,
         };
 
-        const piSessionsDir = path.join(sessionDir, 'pi-sessions');
-        await fsp.mkdir(piSessionsDir, { recursive: true });
-        const client = new PiRpcClient({
-            executablePath,
-            cwd: workspaceDir,
-            provider: DASHPLAYER_PROVIDER_ID,
-            modelId,
-            appendSystemPrompt: systemPromptPath,
-            sessionDir: piSessionsDir,
-            agentDir,
-            toolsDir,
-            onRecord: (record, error) => this.handleRpcRecord(sessionId, record, error),
-            onStderr: (text) => {
-                this.appendRpcLog(sessionId, { source: 'stderr', text });
-                this.applyAndEmitEvent(sessionId, { sessionId, kind: 'stderr', text });
-            },
-            onExit: (code, signal) => {
-                this.handleProcessExit(sessionId, code, signal);
-            },
-            onError: (error) => {
-                this.updateStatus(sessionId, 'error', error.message);
-            },
-        });
-
-        const activeSession: ActiveDownloadSession = {
-            vo,
-            items: [],
-            error: null,
-            sessionDir,
-            rpcLogPath,
-            client,
-            disposed: false,
-            lastProgressSignature: null,
-            itemSeq: 0,
-            persistTimer: null,
-        };
-        this.sessions.set(sessionId, activeSession);
-
+        const activeSession = await this.activateSession(sessionDir, { session: vo, items: [], error: null }, runtime, false);
         const initialUserMessage = buildPiDownloadUserMessage(url);
         this.reduceSessionState(activeSession, {
             sessionId,
@@ -220,9 +180,9 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         });
         await this.persistSessionNow(activeSession);
         void this.pruneOldPersistedSessions();
-        client.prompt(initialUserMessage);
+        activeSession.client.prompt(initialUserMessage);
 
-        this.logger.info('started pi download session', { sessionId, workspaceDir, videosDir, modelId });
+        this.logger.info('started pi download session', { sessionId, workspaceDir, videosDir, modelId: runtime.modelId });
         return {
             session: { ...activeSession.vo },
             items: activeSession.items.map((item) => ({ ...item })),
@@ -230,8 +190,87 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         };
     }
 
+    /** 为新建或恢复的下载进程同步当前运行环境、工具扩展及模型配置。 */
+    private async prepareRuntime() {
+        const executablePath = await this.piRuntimeService.requireExecutablePath();
+        const agentDir = await this.piRuntimeService.getIsolatedAgentDir();
+        await ensurePiStageExtension(agentDir);
+        const modelId = await this.syncIsolatedModelsConfig(agentDir);
+        return { executablePath, agentDir, modelId };
+    }
+
+    /** 在原目录启动会话并绑定事件，恢复时只加载历史，不发送首轮下载请求。 */
+    private async activateSession(
+        sessionDir: string,
+        detail: PiDownloadSessionDetailVO,
+        runtime: { executablePath: string; agentDir: string; modelId: string },
+        resume: boolean,
+    ): Promise<ActiveDownloadSession> {
+        const { session: vo, items } = detail;
+        const { sessionId, workspaceDir } = vo;
+        const toolsDir = path.join(path.dirname(path.dirname(sessionDir)), TOOLS_DIR_NAME);
+        const systemPromptPath = path.join(sessionDir, 'system-prompt.md');
+        const rpcLogPath = path.join(sessionDir, RPC_LOG_FILE_NAME);
+        if (resume) {
+            if (workspaceDir !== path.join(sessionDir, WORKSPACE_DIR_NAME)) throw new Error('下载工作区路径已变更');
+            await fsp.access(workspaceDir);
+            await fsp.access(systemPromptPath);
+            await fsp.mkdir(toolsDir, { recursive: true });
+        }
+        const piSessionsDir = path.join(sessionDir, 'pi-sessions');
+        await fsp.mkdir(piSessionsDir, { recursive: true });
+        const sessionFile = resume ? await prepareDownloadHistory(piSessionsDir, workspaceDir, rpcLogPath) : undefined;
+        const client = new PiRpcClient({
+            ...runtime,
+            sessionFile,
+            cwd: workspaceDir,
+            provider: DASHPLAYER_PROVIDER_ID,
+            appendSystemPrompt: systemPromptPath,
+            sessionDir: piSessionsDir,
+            toolsDir,
+            onRecord: (record, error) => this.handleRpcRecord(sessionId, record, error),
+            onStderr: (text) => {
+                this.appendRpcLog(sessionId, { source: 'stderr', text });
+                this.applyAndEmitEvent(sessionId, { sessionId, kind: 'stderr', text });
+            },
+            onExit: (code, signal) => {
+                this.handleProcessExit(sessionId, code, signal);
+            },
+            onError: (error) => {
+                this.updateStatus(sessionId, 'error', error.message);
+            },
+        });
+
+        const activeSession: ActiveDownloadSession = {
+            vo,
+            items,
+            error: detail.error,
+            sessionDir,
+            rpcLogPath,
+            client,
+            disposed: false,
+            lastProgressSignature: null,
+            // 进度卡片可能已被移除，条目数量不代表最后使用的编号。
+            itemSeq: items.reduce((max, item) => {
+                const match = /^persisted-(\d+)$/.exec(item.id);
+                return match ? Math.max(max, Number(match[1])) : max;
+            }, 0),
+            persistTimer: null,
+        };
+        this.sessions.set(sessionId, activeSession);
+
+        return activeSession;
+    }
+
+    /** 只在追问时恢复指定记录，桌面和手机同时追问时共享同一进程。 */
+    private async resumeSession(sessionId: string): Promise<ActiveDownloadSession> {
+        const saved = await this.findSavedSession(sessionId);
+        if (!saved) throw new Error('下载会话不存在或已删除');
+        return this.activateSession(saved.dir, saved.detail, await this.prepareRuntime(), true);
+    }
+
     /**
-     * 向指定会话发送后续消息（运行中采用 steer 插话，空闲时直接发起新回合）。
+     * 向指定会话追加消息或卡片选择。历史会话按需恢复，运行中的会话直接插话。
      */
     public async sendMessage(
         sessionId: string,
@@ -243,10 +282,19 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             return;
         }
         await refreshProxy();
-        const session = this.requireActiveSession(sessionId);
-        if (session.vo.status === 'closed') {
-            throw new Error('下载会话已关闭');
+        let session = this.sessions.get(sessionId);
+        if (!session) {
+            let pending = this.resuming.get(sessionId);
+            if (!pending) {
+                pending = this.resumeSession(sessionId).finally(() => this.resuming.delete(sessionId));
+                this.resuming.set(sessionId, pending);
+            }
+            session = await pending;
         }
+        if (session.disposed) throw new Error('下载会话正在关闭');
+        const isActive = session.vo.status === 'running' || session.vo.status === 'starting';
+        if (!isActive) session.client = session.client.forNextTurn();
+        session.client.prompt(message, isActive ? 'steer' : undefined);
 
         if (choiceReply) {
             const matched = session.items.find(
@@ -264,8 +312,6 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             }
         }
 
-        const isActive = session.vo.status === 'running' || session.vo.status === 'starting';
-        if (!isActive) session.client = session.client.forNextTurn();
         this.applyAndEmitEvent(sessionId, {
             sessionId,
             kind: 'user_message',
@@ -273,7 +319,6 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             timestamp: Date.now(),
         });
         this.updateStatus(sessionId, 'running');
-        session.client.prompt(message, isActive ? 'steer' : undefined);
     }
 
     /**
@@ -288,6 +333,8 @@ export class PiDownloadServiceImpl implements PiDownloadService {
      * 关闭并销毁指定会话的子进程，同时落盘最终会话状态。
      */
     public async close(sessionId: string): Promise<void> {
+        const pending = this.resuming.get(sessionId);
+        if (pending) await Promise.allSettled([pending]);
         const session = this.sessions.get(sessionId);
         if (!session) {
             return;
@@ -303,6 +350,7 @@ export class PiDownloadServiceImpl implements PiDownloadService {
      * 应用退出前关闭全部活跃会话并等待子进程树释放，避免后台残留孤儿进程。
      */
     public async shutdown(): Promise<void> {
+        await Promise.allSettled(this.resuming.values());
         const entries = Array.from(this.sessions.values());
         if (entries.length === 0) {
             return;
@@ -354,18 +402,24 @@ export class PiDownloadServiceImpl implements PiDownloadService {
             };
         }
 
-        const sessionDirs = await this.listPersistedSessionDirs();
-        for (const dir of sessionDirs) {
+        const saved = await this.findSavedSession(sessionId);
+        return saved ? saved.detail : null;
+    }
+
+    /** 读取历史详情及其实际目录，清理退出时中断的流式状态，浏览时不启动进程。 */
+    private async findSavedSession(sessionId: string) {
+        for (const dir of await this.listPersistedSessionDirs()) {
             const detail = await this.readPersistedSessionFile(path.join(dir, SESSION_FILE_NAME));
-            if (detail && detail.session.sessionId === sessionId) {
-                return {
-                    ...detail,
-                    items: detail.items.filter(
-                        (item) => !(item.kind === 'media_card' && item.card.state === 'downloading'),
-                    ),
-                    session: this.normalizeDetachedSession(detail.session),
-                };
+            if (detail?.session.sessionId !== sessionId) continue;
+            detail.session = this.normalizeDetachedSession(detail.session);
+            detail.items = detail.items.filter(
+                (item) => !(item.kind === 'media_card' && item.card.state === 'downloading'),
+            );
+            for (const item of detail.items) {
+                if (item.kind === 'assistant') item.streaming = false;
+                if (item.kind === 'tool' && item.status === 'running') item.status = 'error';
             }
+            return { dir, detail };
         }
         return null;
     }
@@ -374,6 +428,8 @@ export class PiDownloadServiceImpl implements PiDownloadService {
      * 删除指定会话及其持久化目录。
      */
     public async deleteSession(sessionId: string): Promise<void> {
+        const pending = this.resuming.get(sessionId);
+        if (pending) await Promise.allSettled([pending]);
         const active = this.sessions.get(sessionId);
         if (active) {
             active.disposed = true;
@@ -416,14 +472,9 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         return session;
     }
 
-    /**
-     * 若历史会话来自上次应用运行（已脱离内存进程），统一归为只读 closed 状态。
-     */
+    /** 已退出的进程没有进行中的任务，用户仍可在原会话追问。 */
     private normalizeDetachedSession(session: PiDownloadSessionVO): PiDownloadSessionVO {
-        if (session.status !== 'closed') {
-            return { ...session, status: 'closed' };
-        }
-        return session;
+        return { ...session, status: 'closed', progress: null };
     }
 
     private async listPersistedSessionDirs(): Promise<string[]> {
@@ -494,7 +545,8 @@ export class PiDownloadServiceImpl implements PiDownloadService {
         const staleEntries = entries.slice(MAX_PERSISTED_SESSIONS);
 
         for (const entry of staleEntries) {
-            if ((entry.sessionId && this.sessions.has(entry.sessionId)) || activeDirs.has(path.resolve(entry.dir))) {
+            const inUse = entry.sessionId && (this.sessions.has(entry.sessionId) || this.resuming.has(entry.sessionId));
+            if (inUse || activeDirs.has(path.resolve(entry.dir))) {
                 continue;
             }
             try {
