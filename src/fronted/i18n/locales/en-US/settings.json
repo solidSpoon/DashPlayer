@@ -78,6 +78,8 @@
         "cardDescription": "The listener only runs while enabled. Turning it off closes it immediately and disconnects open pages.",
         "enabledTitle": "Enable mobile access",
         "enabledDescription": "Phones on the same Wi-Fi can open the addresses below. For access outside your network, use a remote networking tool.",
+        "keepRunningTitle": "Keep DashPlayer running when the window closes",
+        "keepRunningDescription": "With mobile access enabled, your phone can stay connected. Reopen or quit DashPlayer from the system tray.",
         "portTitle": "Port",
         "portDescription": "1-65535. Applies when you leave the field; the service restarts and phones need a refresh.",
         "addressTitle": "Addresses",

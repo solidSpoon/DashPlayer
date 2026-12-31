@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type LocalTtsService from '@/backend/services/LocalTtsService';
 import type SubtitleTranslationService from '@/backend/services/subtitle-translation/SubtitleTranslationService';
-import { app, BrowserWindow, dialog, type Session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, type Session, Tray } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
 import { spawn } from 'node:child_process';
 import fs from 'fs';
@@ -281,16 +281,62 @@ app.on('ready', async () => {
     createWindow();
 });
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+let mobileTray: Tray | null = null;
+
+/** 移除后台入口，避免重新开窗或退出后残留托盘图标。 */
+const removeMobileTray = (): void => {
+    mobileTray?.destroy();
+    mobileTray = null;
+};
+
+/** 从托盘重新创建已关闭的主窗口，退出期间忽略重复操作。 */
+const reopenFromTray = (): void => {
+    if (!mobileTray || shutdownPhase !== 'idle') {
+        return;
+    }
+    removeMobileTray();
+    createWindow();
+};
+
+/** 仅在手机服务正常运行且用户选择关窗驻留时创建托盘，返回是否继续驻留。 */
+const enterMobileBackground = (): boolean => {
+    if (process.platform !== 'win32' || shutdownPhase !== 'idle' || getMigrationFailure() !== null) {
+        return false;
+    }
+    const detail = container.get<MobileAccessService>(TYPES.MobileAccessService).getDetail();
+    if (!detail.enabled || !detail.running || !detail.keepRunningOnClose) {
+        return false;
+    }
+
+    const language = storeGet('i18n.language');
+    const chinese = language === 'zh-CN' || (language === 'system' && app.getLocale().startsWith('zh'));
+    const icon = isDevelopmentMode()
+        ? getRuntimeResourcePath('assets', 'icons', '32x32.png')
+        : getRuntimeResourcePath('tray.png');
+    try {
+        mobileTray = new Tray(icon);
+        mobileTray.setToolTip('DashPlayer');
+        mobileTray.setContextMenu(Menu.buildFromTemplate([
+            { label: chinese ? '重新打开' : 'Reopen', click: reopenFromTray },
+            { label: chinese ? '退出' : 'Quit', click: () => app.quit() },
+        ]));
+        mobileTray.on('click', reopenFromTray);
+    } catch (error) {
+        removeMobileTray();
+        dialog.showErrorBox('DashPlayer', error instanceof Error ? error.message : String(error));
+        return false;
+    }
+    return true;
+};
+
+/** 最后一个窗口关闭后，仅在系统或托盘仍提供入口时保留后台服务。 */
 app.on('window-all-closed', () => {
     logger.info('all windows closed', { platform: process.platform });
-    if (process.platform !== 'darwin') {
+    if (process.platform !== 'darwin' && !enterMobileBackground()) {
         app.quit();
         return;
     }
-    // macOS 关窗后进程仍驻留 Dock：立即中止后台字幕翻译并释放本地模型，避免无窗口时空耗算力与发热。
+    // 驻留期间释放桌面专用资源，保持手机服务监听。
     if (getMigrationFailure() === null) {
         try {
             container.get<SubtitleTranslationService>(TYPES.SubtitleTranslationService).releaseAllSessions();
@@ -377,6 +423,7 @@ app.on('before-quit', (event) => {
         return;
     }
     shutdownPhase = 'stopping';
+    removeMobileTray();
     logger.info('app before quit', {
         graceTimeoutMs: SHUTDOWN_GRACE_TIMEOUT_MS,
         ...(process.platform !== 'win32' ? { forceExitAfterMs: QUIT_FORCE_EXIT_TIMEOUT_MS } : {}),

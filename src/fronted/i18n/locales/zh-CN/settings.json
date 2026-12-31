@@ -78,6 +78,8 @@
         "cardDescription": "只在开启期间监听；关闭后立即停止，已打开的页面会断开。",
         "enabledTitle": "启用手机访问",
         "enabledDescription": "开启后，同一 Wi-Fi 下的手机可以打开下面的地址；需要外网访问时配合异地组网工具即可。",
+        "keepRunningTitle": "关闭窗口后继续运行 DashPlayer",
+        "keepRunningDescription": "开启手机访问后，关闭窗口仍可连接。可从系统托盘重新打开或退出 DashPlayer。",
         "portTitle": "端口",
         "portDescription": "1-65535。输入完离开输入框后生效，服务会重启，手机上需要刷新页面。",
         "addressTitle": "访问地址",

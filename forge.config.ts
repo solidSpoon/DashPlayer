@@ -329,6 +329,12 @@ const config: ForgeConfig = {
         },
         extraResource: ['./drizzle', './lib', './resources'],
         afterCopyExtraResources: [
+            /** 将托盘图标放入安装包的资源目录，供关窗后创建托盘使用。 */
+            async ({ buildPath, platform }) => {
+                if (platform === 'win32') {
+                    await fs.copyFile('assets/icons/32x32.png', path.join(buildPath, 'resources', 'tray.png'));
+                }
+            },
             /** 仅清理打包暂存目录中旧构建遗留的推理程序，保留开发机原文件。 */
             async ({ buildPath, platform }) => {
                 const resources = platform === 'darwin' ? path.join(packageJson.productName + '.app', 'Contents', 'Resources') : 'resources';

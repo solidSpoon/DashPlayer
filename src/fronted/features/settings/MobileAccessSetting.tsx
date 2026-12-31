@@ -61,13 +61,15 @@ const MobileAccessSetting = () => {
 
     const form = useForm<MobileAccessFormValues>();
     const { setValue } = form;
-    const [enabled, port] = useWatch({
+    const [enabled, port, keepRunningOnClose] = useWatch({
         control: form.control,
-        name: ['enabled', 'port'],
+        name: ['enabled', 'port', 'keepRunningOnClose'],
     });
 
     const { ready, error: saveError, initialize } = useAutoSaveSettingsForm<MobileAccessFormValues>({
         form,
+        // 关窗前立即提交开关，避免关闭窗口时丢失待保存的偏好。
+        debounceMs: detail?.keepRunningOnClose == null ? undefined : 0,
         detailKey: 'settings/mobile-access/detail',
         onSave: async (values) => {
             await settingsApi.saveMobileAccess(values);
@@ -84,6 +86,7 @@ const MobileAccessSetting = () => {
         }
         initialize({
             enabled: detail.enabled,
+            keepRunningOnClose: detail.keepRunningOnClose,
             port: detail.port,
         });
     }, [detail, initialize]);
@@ -136,7 +139,7 @@ const MobileAccessSetting = () => {
         );
     }
 
-    if (!ready || enabled === undefined || port === undefined || !detail) {
+    if (!ready || enabled === undefined || port === undefined || keepRunningOnClose === undefined || !detail) {
         return (
             <SettingsLoadingSkeleton
                 title={t('mobile.title')}
@@ -288,6 +291,25 @@ const MobileAccessSetting = () => {
                             )}
                         </div>
                     </SettingRow>
+
+                    {keepRunningOnClose !== null && (
+                        <SettingRow
+                            title={t('mobile.keepRunningTitle')}
+                            description={t('mobile.keepRunningDescription')}
+                        >
+                            <Switch
+                                aria-label={t('mobile.keepRunningTitle')}
+                                checked={keepRunningOnClose}
+                                disabled={!enabled}
+                                onCheckedChange={(checked) => {
+                                    setValue('keepRunningOnClose', checked, {
+                                        shouldDirty: true,
+                                        shouldTouch: true,
+                                    });
+                                }}
+                            />
+                        </SettingRow>
+                    )}
                 </SettingCard>
 
                 <SettingCard

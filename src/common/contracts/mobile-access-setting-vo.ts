@@ -7,6 +7,8 @@
 export interface MobileAccessSettingDetailVO {
     /** 用户是否开启手机访问。 */
     enabled: boolean;
+    /** 关闭窗口后是否继续运行，不支持时为空且不保存。 */
+    keepRunningOnClose: boolean | null;
     /** 监听端口；配置非法时为 0。 */
     port: number;
     /** HTTP 服务当前是否正在监听。 */
@@ -23,6 +25,8 @@ export interface MobileAccessSettingDetailVO {
 export interface MobileAccessSettingSaveVO {
     /** 是否开启手机访问。 */
     enabled: boolean;
+    /** 关闭窗口后是否继续运行，不支持时为空且不保存。 */
+    keepRunningOnClose: boolean | null;
     /** 监听端口，取值 1-65535。 */
     port: number;
 }
