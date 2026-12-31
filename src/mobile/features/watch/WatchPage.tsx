@@ -139,6 +139,7 @@ const WatchPlayer = ({
         stepLine,
         replayCurrent,
         lookupWord,
+        closeDict,
         handleLoadedMetadata,
         handleTimeUpdate,
         handleSeeking,
@@ -904,7 +905,7 @@ const WatchPlayer = ({
                             showEnglish={showEnglish}
                             showTranslation={showTranslation}
                             onWord={(word, start) => lookupWord(word, start, Math.max(0, currentIndex))}
-                            onLongPress={openSettings}
+                            onDismissDictionary={closeDict}
                         />
                     </div>
                 </div>

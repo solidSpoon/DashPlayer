@@ -810,11 +810,12 @@ export const useWatchPlayer = (
         if (!dict) {
             return;
         }
+        /** 按下词卡外部时收起词卡，单词和主字幕区由各自的点击逻辑处理。 */
         const onPointerDown = (event: PointerEvent): void => {
             if (!(event.target instanceof Node) || dictRef.current?.contains(event.target)) {
                 return;
             }
-            if (event.target instanceof Element && event.target.closest('.word')) {
+            if (event.target instanceof Element && event.target.closest('.word, .main-sub')) {
                 return;
             }
             closeDict();

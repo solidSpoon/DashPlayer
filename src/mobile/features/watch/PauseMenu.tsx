@@ -11,7 +11,7 @@ interface PauseMenuProps {
     modeLabel?: string;
     /** 字幕生成中的紧凑提示文案（如「排队中」「45%」），为空时不展示。 */
     transcriptionBadge?: string | null;
-    /** 打开播放设置面板（和长按字幕打开的是同一个）。 */
+    /** 打开播放设置面板。 */
     onSettings: () => void;
     /** 点击字幕生成胶囊（查看或取消）。 */
     onTranscriptionClick?: () => void;
