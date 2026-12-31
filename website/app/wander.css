@@ -1,0 +1,172 @@
+.wander {
+    width: min(100%, 344px);
+    margin: auto;
+    text-align: center;
+}
+.handset {
+    background: #121211;
+    border-radius: 13% / 6.4%;
+    box-shadow:
+        0 28px 56px -24px #30251665,
+        0 0 0 2px #9f9c97,
+        inset 0 0 0 2px #454441;
+    padding: 2.2%;
+    aspect-ratio: 1 / 2;
+    container-type: inline-size;
+}
+.screen {
+    position: relative;
+    color: white;
+    height: 100%;
+    border-radius: 12% / 5.9%;
+    overflow: hidden;
+    background: #050505;
+    pointer-events: none;
+}
+.reel,
+.reel video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.reel video {
+    object-fit: contain;
+    object-position: center 36%;
+}
+/* 给固定词头留出净空，避免上滑时上一句字幕穿过词头。 */
+.screen::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 18%;
+    background: linear-gradient(#050505 60%, transparent);
+}
+.wordbar {
+    z-index: 1;
+    position: absolute;
+    top: 4%;
+    left: 4%;
+    right: 4%;
+    display: flex;
+    align-items: center;
+    gap: 2.4cqw;
+    font-size: 5.7cqw;
+}
+.wordbar svg {
+    width: 5.6cqw;
+}
+.wordbar span {
+    margin-left: auto;
+    background: #252525;
+    border-radius: 99px;
+    font-size: 3.65cqw;
+    display: flex;
+    align-items: center;
+    gap: 1cqw;
+    padding: 1cqw 3cqw;
+}
+.wordbar span svg {
+    width: 3.7cqw;
+}
+.rail {
+    position: absolute;
+    right: 2%;
+    bottom: 5%;
+    display: grid;
+    gap: 2.8cqw;
+}
+.rail > * {
+    display: grid;
+    justify-items: center;
+    gap: 0.6cqw;
+    font-size: 3.15cqw;
+    font-weight: 550;
+    width: 14cqw;
+}
+.rail svg,
+.rail b {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    width: 11cqw;
+    height: 11cqw;
+    background: #ffffff21;
+    padding: 2.5cqw;
+    box-shadow: inset 0 0 0 1px #fff1;
+}
+.rail b {
+    font-size: 3.6cqw;
+    padding: 0;
+}
+.rail span:last-child svg {
+    background: #ffce58;
+    color: #211d14;
+}
+.subtitles {
+    position: absolute;
+    bottom: 5%;
+    left: 5%;
+    right: 19%;
+    text-align: left;
+    font-size: 4.8cqw;
+    font-weight: 600;
+    line-height: 1.38;
+}
+.gloss {
+    padding: 1.9cqw 2.4cqw;
+    border-radius: 2.4cqw;
+    background: #ffffff1e;
+    color: #fffe;
+    font-size: 3.85cqw;
+    font-weight: 450;
+}
+.subtitles small {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #aaa;
+    font-size: 3.4cqw;
+    margin: 3cqw 0;
+    font-weight: 400;
+}
+.subtitles small:last-child {
+    margin-bottom: 0;
+}
+.subtitles mark {
+    border-radius: 4px;
+    background: #f5c51857;
+    color: #ffe57f;
+    padding: 0 2px;
+}
+.zh {
+    font-weight: 400;
+    color: #ddd;
+    font-size: 4cqw;
+    margin-top: 1.4cqw;
+}
+@media (max-width: 850px) {
+    .wander {
+        width: min(80vw, 330px);
+    }
+}
+.reel-track {
+    position: absolute;
+    inset: 0;
+}
+.reel + .reel {
+    top: 100%;
+}
+.reel-track[data-sliding='true'] {
+    animation: wander-up 480ms cubic-bezier(0.35, 0, 0.2, 1) both;
+}
+.screen[data-visible='false'] .reel-track {
+    animation-play-state: paused;
+}
+@keyframes wander-up {
+    to {
+        transform: translateY(-100%);
+    }
+}
