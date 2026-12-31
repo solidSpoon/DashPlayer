@@ -21,6 +21,8 @@ export interface PiRpcClientOptions {
     appendSystemPrompt?: string;
     /** 每个会话独享的原生记录目录，代理变化后从这里续接。 */
     sessionDir: string;
+    /** 精确指定要打开的原生会话文件，优先于按目录续接。 */
+    sessionFile?: string;
     continueSession?: boolean;
     agentDir: string;
     toolsDir?: string;
@@ -81,7 +83,8 @@ export class PiRpcClient {
             '--model', options.modelId,
         ];
         args.push('--session-dir', options.sessionDir);
-        if (options.continueSession) args.push('--continue');
+        if (options.sessionFile) args.push('--session', options.sessionFile);
+        else if (options.continueSession) args.push('--continue');
         const lib = getRuntimeResourcePath('lib');
         const paths = [options.toolsDir, existsSync(lib) ? lib : undefined, process.env.PATH].filter(Boolean);
         if (options.appendSystemPrompt) {
@@ -132,9 +135,9 @@ export class PiRpcClient {
         });
     }
 
-    /** 只在空闲回合边界调用。代理发生变化时隔离旧回调，接续原会话而不重放请求。 */
+    /** 只在空闲回合边界调用。进程已退出或代理变化时隔离旧回调，接续原会话而不重放请求。 */
     public forNextTurn(): PiRpcClient {
-        if (this.proxy === proxyFingerprint()) return this;
+        if (!this.exited && this.proxy === proxyFingerprint()) return this;
         const replacement = new PiRpcClient({ ...this.options, continueSession: true });
         this.dispose();
         return replacement;

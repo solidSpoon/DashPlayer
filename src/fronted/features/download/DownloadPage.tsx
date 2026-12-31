@@ -40,6 +40,7 @@ import { cn } from '@/fronted/lib/utils';
 import type {
     PiDownloadChoiceCardInfo,
     PiDownloadContextVO,
+    PiDownloadSessionDetailVO,
     PiDownloadMediaCardInfo,
     PiDownloadPhase,
     PiDownloadProgressInfo,
@@ -500,19 +501,28 @@ export default function DownloadPage() {
     const progress = useDownloadStore((state) => state.progress);
     const error = useDownloadStore((state) => state.error);
     const setSessions = useDownloadStore((state) => state.setSessions);
-    const loadSessionDetail = useDownloadStore((state) => state.loadSessionDetail);
+    const loadDetail = useDownloadStore((state) => state.loadSessionDetail);
     const applyStreamEvent = useDownloadStore((state) => state.applyStreamEvent);
     const removeSessionFromList = useDownloadStore((state) => state.removeSessionFromList);
     const reset = useDownloadStore((state) => state.reset);
 
     const bottomRef = useRef<HTMLDivElement | null>(null);
 
+    /** 切换对话时同步重置输入和展开状态，避免把草稿发到其他会话。 */
+    const loadSessionDetail = useCallback((detail: PiDownloadSessionDetailVO) => {
+        if (useDownloadStore.getState().session?.sessionId !== detail.session.sessionId) {
+            setFollowUpInput('');
+            setExpandedInitialPrompt(false);
+        }
+        loadDetail(detail);
+    }, [loadDetail]);
+
+    /** 只读取用户选中的历史记录，首次追问时才恢复下载进程。 */
     const selectSession = useCallback(async (sessionId: string) => {
         try {
             const detail = await downloadApi.getSession(sessionId);
             if (detail) {
                 loadSessionDetail(detail);
-                setExpandedInitialPrompt(false);
             }
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
@@ -556,7 +566,6 @@ export default function DownloadPage() {
                         const detail = await downloadApi.start(pendingUrl);
                         if (!cancelled) {
                             loadSessionDetail(detail);
-                            setExpandedInitialPrompt(false);
                         }
                     } catch (err) {
                         if (!cancelled) {
@@ -603,7 +612,6 @@ export default function DownloadPage() {
             const detail = await downloadApi.start(trimmed, customOutputDir ?? undefined);
             loadSessionDetail(detail);
             setUrlInput('');
-            setExpandedInitialPrompt(false);
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
         } finally {
@@ -879,7 +887,7 @@ export default function DownloadPage() {
                         </div>
                     </main>
                 ) : (
-                    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    <main key={session.sessionId} className="flex min-h-0 min-w-0 flex-1 flex-col">
                         <div className="flex-1 overflow-y-auto scrollbar-thin px-6 py-4 select-text">
                             <div className="mx-auto max-w-3xl space-y-5">
                                 {(() => {
@@ -945,7 +953,7 @@ export default function DownloadPage() {
                                                 <ChoiceQuestionCard
                                                     key={item.id}
                                                     card={item.card}
-                                                    disabled={isRunning || session.status === 'closed' || sendingFollowUp}
+                                                    disabled={isRunning || sendingFollowUp}
                                                     onSubmit={handleSubmitChoiceCard}
                                                 />
                                             );
@@ -986,65 +994,56 @@ export default function DownloadPage() {
                             </div>
                         </div>
 
-                        {/* 底部悬浮圆角输入区 / 历史会话只读提示 */}
-                        {session.status === 'closed' ? (
-                            <div className="shrink-0 px-6 pt-2 pb-5">
-                                <div className="mx-auto max-w-3xl rounded-xl border border-border/60 bg-muted/30 px-4 py-2.5 text-center text-xs text-muted-foreground">
-                                    历史会话仅供查看，如需继续下载或补充字幕请点击「新建下载」
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="shrink-0 px-6 pt-2 pb-5">
-                                <div className="mx-auto max-w-3xl space-y-2">
+                        <div className="shrink-0 px-6 pt-2 pb-5">
+                            <div className="mx-auto max-w-3xl space-y-2">
+                                <div className="flex h-7 items-center px-1">
                                     {!isRunning && hasReadyVideoWithoutSubtitle && (
-                                        <div className="flex flex-wrap items-center gap-2 px-1">
-                                            <button
-                                                type="button"
-                                                disabled={sendingFollowUp}
-                                                onClick={() => { void sendFollowUpMessage(QUICK_SUBTITLE_PROMPT); }}
-                                                className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1 text-xs text-muted-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-foreground disabled:opacity-50"
-                                            >
-                                                <Subtitles className="h-3.5 w-3.5" />
-                                                <span>下载人工英文字幕</span>
-                                            </button>
-                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={sendingFollowUp}
+                                            onClick={() => { void sendFollowUpMessage(QUICK_SUBTITLE_PROMPT); }}
+                                            className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1 text-xs text-muted-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-foreground disabled:opacity-50"
+                                        >
+                                            <Subtitles className="h-3.5 w-3.5" />
+                                            <span>下载人工英文字幕</span>
+                                        </button>
                                     )}
-                                    <form
-                                        onSubmit={handleSendFollowUp}
-                                        className="flex items-center gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-sm transition-shadow focus-within:border-foreground/40"
-                                    >
-                                        <input
-                                            type="text"
-                                            value={followUpInput}
-                                            onChange={(e) => setFollowUpInput(e.target.value)}
-                                            placeholder={isRunning ? '执行中，可输入补充指令进行调整...' : '输入后续指令（例如：使用 Chrome Cookie 重试、只下载 1080p）...'}
-                                            className="h-8 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none select-text"
-                                        />
-                                        {isRunning ? (
-                                            <Button
-                                                type="button"
-                                                size="icon"
-                                                variant="secondary"
-                                                title="停止"
-                                                className="h-8 w-8 shrink-0 rounded-full"
-                                                onClick={handleAbort}
-                                            >
-                                                <Square className="h-3.5 w-3.5 fill-current" />
-                                            </Button>
-                                        ) : (
-                                            <Button
-                                                type="submit"
-                                                size="icon"
-                                                className="h-8 w-8 shrink-0 rounded-full"
-                                                disabled={sendingFollowUp || !followUpInput.trim()}
-                                            >
-                                                <ArrowUp className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                    </form>
                                 </div>
+                                <form
+                                    onSubmit={handleSendFollowUp}
+                                    className="flex items-center gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-sm transition-shadow focus-within:border-foreground/40"
+                                >
+                                    <input
+                                        type="text"
+                                        value={followUpInput}
+                                        onChange={(e) => setFollowUpInput(e.target.value)}
+                                        placeholder={isRunning ? '执行中，可输入补充指令进行调整...' : '输入后续指令（例如：使用 Chrome Cookie 重试、只下载 1080p）...'}
+                                        className="h-8 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none select-text"
+                                    />
+                                    {isRunning ? (
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="secondary"
+                                            title="停止"
+                                            className="h-8 w-8 shrink-0 rounded-full"
+                                            onClick={handleAbort}
+                                        >
+                                            <Square className="h-3.5 w-3.5 fill-current" />
+                                        </Button>
+                                    ) : (
+                                        <Button
+                                            type="submit"
+                                            size="icon"
+                                            className="h-8 w-8 shrink-0 rounded-full"
+                                            disabled={sendingFollowUp || !followUpInput.trim()}
+                                        >
+                                            <ArrowUp className="h-4 w-4" />
+                                        </Button>
+                                    )}
+                                </form>
                             </div>
-                        )}
+                        </div>
                     </main>
                 )}
             </div>
