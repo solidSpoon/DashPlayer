@@ -243,6 +243,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         const port = runningPort ?? settings.port;
         return {
             enabled: settings.enabled,
+            keepRunningOnClose: settings.keepRunningOnClose,
             port,
             running,
             lanUrls: running ? collectLanUrls(port) : [],
@@ -250,26 +251,28 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         };
     }
 
-    /** {@inheritDoc MobileAccessService.saveSettings} */
+    /** 保存手机访问设置，仅在支持托盘驻留的系统上写入关窗偏好。 */
     public async saveSettings(settings: MobileAccessSettingSaveVO): Promise<void> {
+        if (process.platform === 'win32' && typeof settings.keepRunningOnClose !== 'boolean') {
+            throw new Error('关窗后继续运行的开关值无效');
+        }
         if (!settings.enabled) {
             // 关闭优先：端口填错了也不该拦着用户停服务。
             await this.stopServer();
-            this.settingsStore.set('mobileAccess.enabled', 'false');
-            if (isValidPort(settings.port)) {
-                this.settingsStore.set('mobileAccess.port', String(settings.port));
+        } else {
+            assertValidPort(settings.port);
+            if (this.server === null || this.serverPort !== settings.port) {
+                await this.restartServer(settings.port);
             }
-            this.lastError = null;
-            return;
         }
 
-        assertValidPort(settings.port);
-        if (this.server === null || this.serverPort !== settings.port) {
-            await this.restartServer(settings.port);
+        this.settingsStore.set('mobileAccess.enabled', String(settings.enabled));
+        if (isValidPort(settings.port)) {
+            this.settingsStore.set('mobileAccess.port', String(settings.port));
         }
-
-        this.settingsStore.set('mobileAccess.enabled', 'true');
-        this.settingsStore.set('mobileAccess.port', String(settings.port));
+        if (process.platform === 'win32') {
+            this.settingsStore.set('mobileAccess.keepRunningOnClose', String(settings.keepRunningOnClose));
+        }
         this.lastError = null;
     }
 
@@ -311,11 +314,19 @@ export class MobileAccessServiceImpl implements MobileAccessService {
      *
      * @returns 设置值与配置问题。
      */
-    private readSettings(): { enabled: boolean; port: number; error: string | null } {
+    private readSettings(): MobileAccessSettingSaveVO & { error: string | null } {
+        let error: string | null = null;
+        let keepRunningOnClose: boolean | null = null;
+        if (process.platform === 'win32') {
+            const raw = this.settingsStore.get('mobileAccess.keepRunningOnClose');
+            if (raw !== 'true' && raw !== 'false') {
+                error = `关窗后继续运行的开关配置非法：${raw}`;
+            }
+            keepRunningOnClose = raw === 'true';
+        }
         const rawEnabled = this.settingsStore.get('mobileAccess.enabled');
         const rawPort = this.settingsStore.get('mobileAccess.port');
 
-        let error: string | null = null;
         if (rawEnabled !== 'true' && rawEnabled !== 'false') {
             error = `手机访问开关配置非法：${rawEnabled}`;
         }
@@ -327,6 +338,7 @@ export class MobileAccessServiceImpl implements MobileAccessService {
         }
 
         return {
+            keepRunningOnClose,
             enabled: rawEnabled === 'true',
             port: portValid ? parsedPort : 0,
             error,

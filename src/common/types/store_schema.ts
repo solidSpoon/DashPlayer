@@ -57,6 +57,7 @@ export const SettingKeyObj = {
     'proxy.url': '',
     'proxy.bypass_rules': '',
     'mobileAccess.enabled': 'false',
+    'mobileAccess.keepRunningOnClose': 'false',
     'mobileAccess.port': '27182',
 }
 export type SettingKey = keyof typeof SettingKeyObj;
