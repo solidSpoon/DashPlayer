@@ -188,8 +188,8 @@ export const useWatchPlayer = (
         video.currentTime = Math.max(0, start);
     }, []);
 
-    const { checkEnd, reset, resume, firstRate } = useSentencePlayback({
-        videoRef, indexRef: currentIndexRef, lines: detail.subtitles, mode, paused, jump, onResumeError,
+    const { checkEnd, reset, resume, firstRate, beginLookup, endLookup } = useSentencePlayback({
+        videoRef, indexRef: currentIndexRef, lines: detail.subtitles, mode, paused, dictionaryOpen: dict !== null, jump, onResumeError,
     });
 
     /**
@@ -548,11 +548,12 @@ export const useWatchPlayer = (
         setPaused(false);
     }, [resume]);
 
-    /** 播放结束时写回进度，并重新显示暂停菜单。 */
+    /** 查词循环覆盖视频末尾时继续复读，否则写回进度并显示暂停菜单。 */
     const handleEnded = React.useCallback((): void => {
+        if (checkEnd()) return;
         setPaused(true);
         saveProgress(true);
-    }, [saveProgress]);
+    }, [checkEnd, saveProgress]);
 
     /** 视频错误时显示格式提示。 */
     const handleError = React.useCallback((): void => {
@@ -598,15 +599,16 @@ export const useWatchPlayer = (
     }, [settleAutoScroll]);
 
     /**
-     * 收起词卡后忽略在途结果，避免旧请求重新打开词卡。
+     * 收起词卡、解除临时循环后忽略在途结果，避免旧请求重新打开词卡。
      */
     const closeDict = React.useCallback((): void => {
         dictRequestIdRef.current += 1;
+        endLookup();
         setDict(null);
-    }, []);
+    }, [endLookup]);
 
     /**
-     * 按原句、词位和前后三句查词。点按或长按已确认查词意图，读完缓存立即补齐缺失内容。
+     * 按原句、词位和前后三句查词。播放中立即循环所选句，不等待释义返回。
      * @param word 选中词的原文。
      * @param start 在原句中的起始位置。
      * @param index 字幕下标，阅读时可以不同于正在播放的句子。
@@ -618,6 +620,7 @@ export const useWatchPlayer = (
             previous: index > 0 ? lines.slice(Math.max(0, index - 3), index).map(line => line.en).join('\n') : undefined,
             next: index + 1 < lines.length ? lines.slice(index + 1, index + 4).map(line => line.en).join('\n') : undefined,
         };
+        beginLookup(index);
         const requestId = ++dictRequestIdRef.current;
         setDict({ word, data: null, loading: true, error: null });
 
@@ -637,7 +640,7 @@ export const useWatchPlayer = (
             const error = reason instanceof Error ? reason.message : String(reason);
             setDict(previous => previous && { ...previous, loading: false, error });
         }
-    }, [detail.subtitles]);
+    }, [beginLookup, detail.subtitles]);
 
     /**
      * 跳到指定字幕行。
@@ -810,11 +813,12 @@ export const useWatchPlayer = (
         if (!dict) {
             return;
         }
+        /** 按下词卡外部时收起词卡，单词和主字幕区由各自的点击逻辑处理。 */
         const onPointerDown = (event: PointerEvent): void => {
             if (!(event.target instanceof Node) || dictRef.current?.contains(event.target)) {
                 return;
             }
-            if (event.target instanceof Element && event.target.closest('.word')) {
+            if (event.target instanceof Element && event.target.closest('.word, .main-sub, [data-word]')) {
                 return;
             }
             closeDict();

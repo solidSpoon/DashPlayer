@@ -45,8 +45,7 @@ const MobileApp = () => {
     }), []);
 
     React.useEffect(() => {
-        // 手机页不需要选中文字：长按主字幕区只用来开设置，避免弹出系统全选/复制菜单；
-        // 输入框内保持可选择与粘贴。
+        // 阻止长按弹出系统选择菜单，输入框内仍可选中和粘贴。
         const preventSelection = (event: Event): void => {
             const target = event.target as HTMLElement | null;
             if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {

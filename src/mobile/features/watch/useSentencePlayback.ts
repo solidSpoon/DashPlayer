@@ -9,15 +9,18 @@ interface SentencePlaybackOptions {
     lines: MobileSubtitleLine[];
     mode: ActivePlaybackMode;
     paused: boolean;
+    dictionaryOpen: boolean;
     onResumeError: (error: Error) => void;
     jump: (index: number, start: number) => void;
 }
 
 /**
  * 逐句执行播放模式。手动跳转和切换模式会取消等待并从第一遍开始。
- * 仅训练模式在播放时逐帧检查句末，避免高倍速下低频进度事件跨过短句。
+ * 训练模式和查词循环在播放时逐帧检查句末，避免高倍速下低频进度事件跨过短句。
  */
-export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, jump, onResumeError }: SentencePlaybackOptions) {
+export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, dictionaryOpen, jump, onResumeError }: SentencePlaybackOptions) {
+    // 未查词时为未定义，暂停查词时为空，播放查词时保存所选原句。
+    const dictionaryLine = React.useRef<MobileSubtitleLine | null | undefined>(undefined);
     const pass = React.useRef(0);
     const finished = React.useRef(false);
     const pending = React.useRef<(() => void) | null>(null);
@@ -55,17 +58,46 @@ export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, j
         action?.();
     }, [cancelWait]);
 
+    /** 首次查词决定是否循环；暂停时撤销定时续播，保留手动继续要执行的动作。 */
+    const beginLookup = React.useCallback((index: number) => {
+        const video = videoRef.current;
+        if (dictionaryLine.current === undefined && (!video || video.paused)) {
+            dictionaryLine.current = null;
+            if (timer.current !== null) window.clearTimeout(timer.current);
+            timer.current = null;
+        }
+        if (!video || dictionaryLine.current === null) return;
+        const line = lines[index];
+        dictionaryLine.current = line;
+        jump(index, line.start);
+    }, [jump, lines, videoRef]);
+
+    /** 收起词卡只解除临时循环，不改动播放位置、训练遍数和倍速。 */
+    const endLookup = React.useCallback(() => {
+        dictionaryLine.current = undefined;
+    }, []);
+
     /** 在播放器推进当前句之前执行句末动作，返回是否应暂缓字幕换句。 */
     const checkEnd = React.useCallback((): boolean => {
+        const lookup = dictionaryLine.current;
         if (pending.current) return true;
-        if (passes === 1 && gap.mode === 'off' && !skipGap) return false;
+        if (!lookup && (finished.current || (passes === 1 && gap.mode === 'off' && !skipGap))) return false;
         const video = videoRef.current;
-        const index = indexRef.current;
+        if (!video || video.seeking || (video.paused && !(lookup && video.ended))) return false;
+        // 分片补齐可能改变下标，按原句时间定位，避免循环到邻句。
+        const index = lookup && lines[indexRef.current]?.start !== lookup.start
+            ? lines.findIndex(item => item.start === lookup.start) : indexRef.current;
         const line = lines[index];
-        if (!video || video.seeking || video.paused || !line || finished.current) return false;
+        if (!line) return false;
         const next = lines[index + 1];
         const end = next ? Math.min(line.end, next.start) : Math.min(line.end, video.duration);
         if (video.currentTime < end - 0.025 || video.currentTime < line.start) return false;
+        if (lookup) {
+            const ended = video.ended;
+            jump(index, line.start);
+            if (ended) void video.play().catch(onResumeError);
+            return true;
+        }
         finished.current = true;
         const replay = pass.current + 1 < passes;
 
@@ -100,7 +132,7 @@ export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, j
     }, [videoRef, indexRef, lines, jump, speed, firstRate, passes, skipGap, gap, onResumeError]);
 
     React.useEffect(() => {
-        if (paused || !lines.length || (passes === 1 && gap.mode === 'off' && !skipGap)) return;
+        if (paused || !lines.length || (!dictionaryOpen && passes === 1 && gap.mode === 'off' && !skipGap)) return;
         let frame: number;
         /** 每帧只检查时间边界，正常播放不在这里更新界面。 */
         const tick = () => {
@@ -109,7 +141,7 @@ export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, j
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [checkEnd, paused, lines.length, passes, gap.mode, skipGap]);
+    }, [checkEnd, paused, dictionaryOpen, lines.length, passes, gap.mode, skipGap]);
 
-    return { checkEnd, reset, resume, firstRate };
+    return { checkEnd, reset, resume, firstRate, beginLookup, endLookup };
 }

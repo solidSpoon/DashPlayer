@@ -139,6 +139,7 @@ const WatchPlayer = ({
         stepLine,
         replayCurrent,
         lookupWord,
+        closeDict,
         handleLoadedMetadata,
         handleTimeUpdate,
         handleSeeking,
@@ -709,6 +710,7 @@ const WatchPlayer = ({
                     onSeek={seekTo}
                     onSentence={index => seekLine(index, true, 0)}
                     onWord={lookupWord}
+                    onDismissDictionary={closeDict}
                 />
             )}
             <div className={floating ? 'watch-layout reader-floating' : 'watch-layout'} hidden={reading && !floating}>
@@ -904,7 +906,7 @@ const WatchPlayer = ({
                             showEnglish={showEnglish}
                             showTranslation={showTranslation}
                             onWord={(word, start) => lookupWord(word, start, Math.max(0, currentIndex))}
-                            onLongPress={openSettings}
+                            onDismissDictionary={closeDict}
                         />
                     </div>
                 </div>
