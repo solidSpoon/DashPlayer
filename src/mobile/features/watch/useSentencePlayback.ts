@@ -19,7 +19,7 @@ interface SentencePlaybackOptions {
  * 训练模式和查词循环在播放时逐帧检查句末，避免高倍速下低频进度事件跨过短句。
  */
 export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, dictionaryOpen, jump, onResumeError }: SentencePlaybackOptions) {
-    // 未查词时为未定义，暂停查词时为空，播放查词时保存所选原句。
+    // 未查词时为未定义，暂停查词时为空，播放查词时保存正在播放的句子。
     const dictionaryLine = React.useRef<MobileSubtitleLine | null | undefined>(undefined);
     const pass = React.useRef(0);
     const finished = React.useRef(false);
@@ -58,19 +58,21 @@ export function useSentencePlayback({ videoRef, indexRef, lines, mode, paused, d
         action?.();
     }, [cancelWait]);
 
-    /** 首次查词决定是否循环；暂停时撤销定时续播，保留手动继续要执行的动作。 */
-    const beginLookup = React.useCallback((index: number) => {
+    /**
+     * 首次查词只记住正在播放的句子，到句末才回放。换词或跨句查词不改变播放位置。
+     * 暂停时撤销定时续播，保留手动继续要执行的动作。
+     */
+    const beginLookup = React.useCallback(() => {
+        if (dictionaryLine.current !== undefined) return;
         const video = videoRef.current;
-        if (dictionaryLine.current === undefined && (!video || video.paused)) {
+        if (!video || video.paused) {
             dictionaryLine.current = null;
             if (timer.current !== null) window.clearTimeout(timer.current);
             timer.current = null;
+            return;
         }
-        if (!video || dictionaryLine.current === null) return;
-        const line = lines[index];
-        dictionaryLine.current = line;
-        jump(index, line.start);
-    }, [jump, lines, videoRef]);
+        dictionaryLine.current = indexRef.current < 0 ? null : lines[indexRef.current];
+    }, [indexRef, lines, videoRef]);
 
     /** 收起词卡只解除临时循环，不改动播放位置、训练遍数和倍速。 */
     const endLookup = React.useCallback(() => {

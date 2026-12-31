@@ -608,7 +608,7 @@ export const useWatchPlayer = (
     }, [endLookup]);
 
     /**
-     * 按原句、词位和前后三句查词。播放中立即循环所选句，不等待释义返回。
+     * 按原句、词位和前后三句查词。查词不跳转，正在播放的句子到句末才循环。
      * @param word 选中词的原文。
      * @param start 在原句中的起始位置。
      * @param index 字幕下标，阅读时可以不同于正在播放的句子。
@@ -620,7 +620,7 @@ export const useWatchPlayer = (
             previous: index > 0 ? lines.slice(Math.max(0, index - 3), index).map(line => line.en).join('\n') : undefined,
             next: index + 1 < lines.length ? lines.slice(index + 1, index + 4).map(line => line.en).join('\n') : undefined,
         };
-        beginLookup(index);
+        beginLookup();
         const requestId = ++dictRequestIdRef.current;
         setDict({ word, data: null, loading: true, error: null });
 
