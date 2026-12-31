@@ -710,6 +710,7 @@ const WatchPlayer = ({
                     onSeek={seekTo}
                     onSentence={index => seekLine(index, true, 0)}
                     onWord={lookupWord}
+                    onDismissDictionary={closeDict}
                 />
             )}
             <div className={floating ? 'watch-layout reader-floating' : 'watch-layout'} hidden={reading && !floating}>

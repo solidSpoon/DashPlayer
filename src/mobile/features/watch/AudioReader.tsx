@@ -25,6 +25,7 @@ interface AudioReaderProps {
     onPlay: () => void;
     onSeek: (seconds: number) => void;
     onSentence: (index: number) => void;
+    onDismissDictionary: () => void;
     onWord: (word: string, start: number, index: number) => void;
 }
 
@@ -183,7 +184,7 @@ const Article = React.memo(function Article({
 export default function AudioReader({
     detail, emptySubtitleHint, transcriptionBadge, currentIndex, translations, requestTranslationWindow, showEnglish, showTranslation,
     paused, position, duration,
-    onBack, onSettings, onPlay, onSeek, onSentence, onWord,
+    onBack, onSettings, onPlay, onSeek, onSentence, onWord, onDismissDictionary,
 }: AudioReaderProps) {
     const page = React.useRef<HTMLDivElement>(null);
     const [controls, setControls] = React.useState(true);
@@ -256,7 +257,7 @@ export default function AudioReader({
         }
     };
 
-    /** 延后确认单击，避免双击播放时先闪出工具栏。 */
+    /** 短按收起词卡，长按查词已清除按下记录。延后确认单击，避免双击播放时先闪出工具栏。 */
     const up = (e: React.PointerEvent<HTMLDivElement>) => {
         const start = press.current;
         if (!start || start.id !== e.pointerId) return;
@@ -267,6 +268,7 @@ export default function AudioReader({
             onSentence(index);
             return;
         }
+        onDismissDictionary();
         tap.current = { index, x: start.x, y: start.y, time: performance.now(), timer: window.setTimeout(() => {
             tap.current = null;
             setControls(value => !value);
