@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.7.0](https://github.com/solidSpoon/DashPlayer/compare/v7.6.0...v7.7.0) (2026-12-31)
+
+
+### Features
+
+* **download:** 支持重启后从历史记录继续原下载对话 ([944bc7d](https://github.com/solidSpoon/DashPlayer/commit/944bc7d3ae98465f2fdb420f26fc2e3d4ff0f7e6))
+* **download:** 支持重启后从历史记录继续原下载对话 ([6637b6b](https://github.com/solidSpoon/DashPlayer/commit/6637b6b9f0b81889b1fa948f5b87b4ac48ad0d79))
+* **website:** 添加 DashPlayer 新官网和跨平台安装包推荐 ([66f5a0c](https://github.com/solidSpoon/DashPlayer/commit/66f5a0c77a9a752c824972ffd607e997fb9e32d5))
+* **website:** 添加独立官网、学习功能展示与跨平台安装包推荐 ([8d164e8](https://github.com/solidSpoon/DashPlayer/commit/8d164e8adb94b5b89720c93011a93247eff5096c))
+* 支持 Windows 关窗后通过系统托盘保持手机访问 ([d3cb74b](https://github.com/solidSpoon/DashPlayer/commit/d3cb74b61c33fd04ea30beb4d9cc576a75eabca4))
+* 支持 Windows 关窗后通过系统托盘保持手机访问 ([da9177d](https://github.com/solidSpoon/DashPlayer/commit/da9177db730b34647f25c5290d8dbdd781686723))
+* 移动端播放中查词循环当前句，取消主字幕长按操作 ([ec28c05](https://github.com/solidSpoon/DashPlayer/commit/ec28c0545cd1c297c35f1b36cd6968a817ab2238))
+* 移动端播放中查词时临时循环所选句并保留暂停位置 ([0b57a23](https://github.com/solidSpoon/DashPlayer/commit/0b57a238063364bdcc1554334fcc0ad3e164c114))
+
+
+### Bug Fixes
+
+* 移除移动端主字幕长按设置入口并拦截抬手误查词 ([e9950d5](https://github.com/solidSpoon/DashPlayer/commit/e9950d5665306267b81cb4c271932b0f80f7bde4))
+
 ## [7.6.0](https://github.com/solidSpoon/DashPlayer/compare/v7.5.0...v7.6.0) (2026-12-26)
 
 
