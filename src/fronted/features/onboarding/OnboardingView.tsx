@@ -4,7 +4,8 @@ import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import './OnboardingView.css';
-import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
+import '@/fronted/components/layout/LaunchWelcome.css';
+import '@/fronted/components/layout/BrandDuet.css';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
 import {
     CheckCircle2,
@@ -80,7 +81,7 @@ interface BundleEntry {
 }
 
 
-/** 共用首次设置和升级引导，完成后直接进入首页。 */
+/** 首次设置和升级共用固定的并肩形象，切换步骤仅更新下方内容。 */
 export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upgrade = false }) => {
     const { t } = useI18nTranslation('onboarding');
 
@@ -418,7 +419,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                 {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 2</span>}
             </div>
             <main className="launch-content onboarding-content flex-1" data-empty="true">
-                <LaunchWelcome />
+                <div className="launch-welcome grid h-32 place-items-center" aria-hidden="true">
+                    <div className="onboarding-duet aspect-4/3 w-36" />
+                </div>
                 <div className="launch-heading w-full max-w-[520px]">
                     <div className="w-full">
                         <h1>{t(title)}</h1>
