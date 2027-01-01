@@ -7,13 +7,12 @@
     "steps": {
         "storage": {
             "heroTitle": "Choose where to save",
-            "heroDesc": "Videos, subtitles and the resources the app needs all live in the same folder.",
-            "pathLabel": "Current location",
+            "heroDesc": "Videos, subtitles and offline resources will be saved here.",
             "pathLoading": "Loading…",
             "chooseFolder": "Choose folder",
             "saved": "Location updated",
             "unavailable": "This folder is not available right now — please pick another one.",
-            "note": "These resources take about 730 MB, so pick a location with enough space. You can change this later in Settings → Storage."
+            "note": "You can change this later in Settings → Storage."
         },
         "models": {
             "ttsTitle": "Word & Sentence Pronunciation",
@@ -52,7 +51,7 @@
         },
         "done": {
             "title": "Welcome to DashPlayer",
-            "desc": "There are two ways to load videos with subtitles from the home screen."
+            "desc": "There are two ways to open a video with subtitles."
         },
         "tutorial": {
             "method1Title": "Open a folder",
@@ -61,7 +60,6 @@
             "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
         },
         "upgrade": {
-            "label": "Resource update",
             "title": "Offline resource update available"
         }
     },

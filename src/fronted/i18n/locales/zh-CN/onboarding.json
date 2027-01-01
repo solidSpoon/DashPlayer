@@ -7,13 +7,12 @@
     "steps": {
         "storage": {
             "heroTitle": "选择媒体库位置",
-            "heroDesc": "视频、字幕和离线资源会保存在这里。",
-            "pathLabel": "当前保存位置",
+            "heroDesc": "视频、字幕和离线资源将保存在这里。",
             "pathLoading": "正在读取…",
             "chooseFolder": "选择文件夹",
             "saved": "保存位置已更新",
             "unavailable": "这个文件夹当前不可用，请重新选择一个。",
-            "note": "离线资源约占 730 MB，之后可在「设置 → 存储」中更改位置。"
+            "note": "之后可以在「设置 → 存储」中更改位置。"
         },
         "models": {
             "ttsTitle": "单词与例句发音",
@@ -52,7 +51,7 @@
         },
         "done": {
             "title": "开始使用 DashPlayer",
-            "desc": "在首页打开视频时，可以用以下两种方式加载字幕。"
+            "desc": "在首页打开视频时，有两种方式可以加载字幕。"
         },
         "tutorial": {
             "method1Title": "打开文件夹",
@@ -61,7 +60,6 @@
             "method2Desc": "按住 Ctrl 或 Command，同时选中视频和字幕文件，就可以一起打开。"
         },
         "upgrade": {
-            "label": "资源更新",
             "title": "离线资源有更新"
         }
     },
