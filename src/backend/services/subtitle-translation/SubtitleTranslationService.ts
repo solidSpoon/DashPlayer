@@ -870,7 +870,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
         }
         try {
             const items = await this.openAiSubtitleTranslator.translate({ ...input, modelId });
-            const translations = this.validateGatewayItems(input.targets, items);
+            const translations = this.validateGatewayItems(input.targets, items, provider);
             this.resourceFallback.clear('subtitleTranslation');
             return { source: provider, translations };
         } catch (error) {
@@ -895,7 +895,8 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
 
     /**
      * 轻量翻译的统一入口，按单句键读写独立缓存，只翻译缺失的原文。
-     * 按原样缓存模型译文，仅在回填播放定位键时缩窄中文间距。
+     * 仅持久化非空译文。空字符串保留在本次结果中，让调度器按定位键确认该句已处理。
+     * 回填播放定位键时才缩窄中文间距。
      */
     private async translateLightweight(input: SubtitleBatchTranslationInput): Promise<Map<string, string>> {
         const unique = new Map<string, string>();
@@ -912,14 +913,15 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 ...input, targets: missing, mode: 'zh', style: '', contextBefore: [], contextAfter: [],
             });
             this.throwIfAborted(input.signal);
-            const fresh = this.validateGatewayItems(missing, items);
-            await this.saveTranslations(fresh, LIGHTWEIGHT_MODE);
+            const fresh = this.validateGatewayItems(missing, items, 'local-mt');
+            const nonEmpty = new Map([...fresh].filter(([, translation]) => translation !== ''));
+            await this.saveTranslations(nonEmpty, LIGHTWEIGHT_MODE);
             for (const [key, translation] of fresh) cached.set(key, translation);
         }
         const result = new Map<string, string>();
         for (const { key, text } of input.targets) {
             const translation = cached.get(buildSentenceStorageKey(text));
-            if (!translation) throw new Error('轻量翻译缺少对应的单句译文');
+            if (translation === undefined) throw new Error('轻量翻译缺少对应的单句译文');
             result.set(key, formatLightweightSpacing(translation));
         }
         return result;
@@ -957,15 +959,17 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
     }
 
     /**
-     * 严格校验模型返回的 key 集合与非空翻译。
+     * 校验字幕键逐一对应。仅内置引擎允许单句没有译文，云端仍要求逐句非空。
      *
      * @param targets 当前请求目标。
      * @param items 模型返回条目。
+     * @param source 实际执行翻译的引擎。
      * @returns 以稳定字幕键索引的翻译结果。
      */
     private validateGatewayItems(
         targets: SubtitleTranslationTarget[],
-        items: SubtitleTranslationResultItem[]
+        items: SubtitleTranslationResultItem[],
+        source: TranslationProvider
     ): Map<string, string> {
         if (items.length !== targets.length) {
             throw createSubtitleValidationError(
@@ -983,7 +987,7 @@ export class SubtitleTranslationServiceImpl implements SubtitleTranslationServic
                 throw createSubtitleValidationError(`重复返回字幕键: ${item.key}`);
             }
             const translation = item.translation.trim();
-            if (!translation) {
+            if (source !== 'local-mt' && !translation) {
                 throw createSubtitleValidationError(`字幕翻译为空: ${item.key}`);
             }
             result.set(item.key, translation);
