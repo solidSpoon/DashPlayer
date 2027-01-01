@@ -7,8 +7,7 @@ import { Button } from '@/fronted/components/ui/button';
 import { useWatchHistory } from './useWatchHistory';
 import ProjectListItem from '@/fronted/features/file-browser/components/project-list-item';
 import BrandDuet from '@/fronted/components/layout/BrandDuet';
-import idleStar from '../../../../assets/brand/star/idle.png';
-import blinkingStar from '../../../../assets/brand/star/blink.webp';
+import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
 import './HomePage.css';
 import {
     AudioLines,
@@ -27,7 +26,7 @@ import FileSelector, { FileAction } from '@/fronted/features/file-browser/compon
 import { fileBrowserApi } from '@/fronted/features/file-browser/fileBrowserApi';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 
-/** 启动页提供本地打开、链接下载和历史续播。先展示索引，可见项再补齐预览。 */
+/** 启动页提供本地打开、链接下载和历史续播。索引返回后再显示对应布局，避免加载时短暂显示最近观看。 */
 const HomePage = () => {
     const { t } = useI18nTranslation('nav');
     const { t: tc } = useI18nTranslation('common');
@@ -113,38 +112,36 @@ const HomePage = () => {
                     ))}
                 </nav>
                 <main className="launch-content scrollbar-none" data-empty={empty}>
-                    {empty && (
-                        <picture className="launch-welcome">
-                            <source media="(prefers-reduced-motion: reduce)" srcSet={idleStar} />
-                            <img width={128} height={128} src={blinkingStar} alt="" />
-                        </picture>
+                    {!history && !failed ? <p role="status">{tc('loading')}</p> : (
+                        <>
+                            {empty && <LaunchWelcome />}
+                            <div className="launch-heading">
+                                <div>
+                                    <h1>{empty ? tc('emptyWatchTitle') : tc('recentWatch')}</h1>
+                                    {empty && <p className="mt-2 text-muted-foreground">{tc('emptyWatchDesc')}</p>}
+                                </div>
+                                <div className="launch-actions">
+                                    <FileSelector withMkv onSelected={FileAction.playerAction2(navigate)} />
+                                    <FolderSelector onSelected={FolderSelectAction.defaultAction2(handleClickById)} />
+                                </div>
+                            </div>
+                            <form className="launch-link" onSubmit={handleQuickDownload}>
+                                <Link2 size={20} aria-hidden />
+                                <input
+                                    className="min-w-0 flex-1 select-text outline-none"
+                                    value={downloadUrl}
+                                    onChange={(event) => setDownloadUrl(event.target.value)}
+                                    placeholder={tc('quickDownloadPlaceholder')}
+                                    aria-label={tc('quickDownloadPlaceholder')}
+                                />
+                                <button type="submit" disabled={!downloadUrl.trim()} aria-label={tc('quickDownloadAction')}
+                                    title={tc('quickDownloadAction')}>
+                                    <ArrowDownToLine size={18} aria-hidden />
+                                </button>
+                            </form>
+                            {failed && <p role="alert">{tc('historyLoadFailed')}</p>}
+                        </>
                     )}
-                    <div className="launch-heading">
-                        <div>
-                            <h1>{empty ? tc('emptyWatchTitle') : tc('recentWatch')}</h1>
-                            {empty && <p className="mt-2 text-muted-foreground">{tc('emptyWatchDesc')}</p>}
-                        </div>
-                        <div className="launch-actions">
-                            <FileSelector withMkv onSelected={FileAction.playerAction2(navigate)} />
-                            <FolderSelector onSelected={FolderSelectAction.defaultAction2(handleClickById)} />
-                        </div>
-                    </div>
-                    <form className="launch-link" onSubmit={handleQuickDownload}>
-                        <Link2 size={20} aria-hidden />
-                        <input
-                            className="min-w-0 flex-1 select-text outline-none"
-                            value={downloadUrl}
-                            onChange={(event) => setDownloadUrl(event.target.value)}
-                            placeholder={tc('quickDownloadPlaceholder')}
-                            aria-label={tc('quickDownloadPlaceholder')}
-                        />
-                        <button type="submit" disabled={!downloadUrl.trim()} aria-label={tc('quickDownloadAction')}
-                            title={tc('quickDownloadAction')}>
-                            <ArrowDownToLine size={18} aria-hidden />
-                        </button>
-                    </form>
-                    {failed && <p role="alert">{tc('historyLoadFailed')}</p>}
-                    {!history && !failed && <p role="status">{tc('loading')}</p>}
                     {history && !empty && (
                         <div className="launch-covers">
                             {history.slice(0, 3).map((video) => (

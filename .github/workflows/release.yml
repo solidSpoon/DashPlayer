@@ -52,6 +52,8 @@ jobs:
         with:
           node-version: 22.x
           cache: yarn
+      - name: Prepare Rust for TinyTranslate
+        run: rustup toolchain install stable --profile minimal --no-self-update
       - name: Install WiX Toolset (Windows only)
         if: matrix.os.name == 'windows'
         run: |

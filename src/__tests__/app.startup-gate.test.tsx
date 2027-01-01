@@ -69,7 +69,7 @@ describe('应用启动门槛', () => {
     it('升级缺少发音资源时直接进入下载页，跳过后进入首页', async () => {
         stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false, voiceReady: false });
         render(<App />);
-        expect(await screen.findByText('steps.download.heroTitle')).toBeDefined();
+        expect(await screen.findByText('steps.upgrade.title')).toBeDefined();
         expect(screen.queryByText('steps.storage.heroTitle')).toBeNull();
         fireEvent.click(screen.getByText('steps.download.skip'));
         expect(await screen.findByRole('heading', { name: 'emptyWatchTitle' })).toBeDefined();
@@ -80,7 +80,7 @@ describe('应用启动门槛', () => {
         stubStartupState({ onboardingCompletedVersion: '1', migrationFailed: false, voiceReady: true });
         render(<App />);
         expect(await screen.findByRole('heading', { name: 'emptyWatchTitle' })).toBeDefined();
-        expect(screen.queryByText('steps.download.heroTitle')).toBeNull();
+        expect(screen.queryByText('steps.upgrade.title')).toBeNull();
     });
 
     it('已完成过引导时，启动直接进入主界面', async () => {

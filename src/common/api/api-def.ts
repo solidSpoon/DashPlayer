@@ -80,10 +80,6 @@ import type {
 
 /** 跨进程请求与返回值契约。 */
 interface ApiDefinition {
-    'local-mt/status': { params: void, return: FileModelStatus };
-    'local-mt/download': { params: void, return: void };
-    'local-mt/cancel-download': { params: void, return: void };
-    'local-mt/delete': { params: void, return: void };
     'eg': { params: string, return: number },
 }
 

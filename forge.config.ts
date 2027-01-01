@@ -40,7 +40,7 @@ const pathExists = async (target: string): Promise<boolean> => {
  * 背景：onnxruntime-node 会把 darwin/linux/win32 × x64/arm64 六套预编译库
  * （约 208MB）一起装进 node_modules，其中 5/6 对当前产物毫无用处；这些异架构
  * ELF 还会让 Linux RPM 打包阶段的 brp-strip 报 "Unable to recognise the
- * format" 而整包失败。sharp 的平台包、better-sqlite3 的预编译目录同理。
+ * format" 而整包失败。better-sqlite3 的预编译目录同理。
  *
  * 裁剪路径与依赖包内的实际布局强耦合：依赖升级改变布局后，失效的路径只会静默
  * 跳过（pathExists 判空），异架构文件重新混进产物，直到 RPM 打包阶段才以看不懂的
@@ -78,15 +78,6 @@ const pruneForeignNativeVariants = async (buildPath: string, platform: string, a
         }
     }
 
-    // sharp：@img/sharp-<platform>-<arch>、@img/sharp-libvips-<platform>-<arch>
-    const imgRoot = path.join(buildPath, 'node_modules/@img');
-    if (await pathExists(imgRoot)) {
-        for (const pkg of await fs.readdir(imgRoot)) {
-            if (!pkg.startsWith('sharp-') || pkg.includes(`-${nativePlatform}-${arch}`)) continue;
-            await drop(path.join(imgRoot, pkg));
-        }
-    }
-
     // better-sqlite3：13 起改为 NAPI 预编译，全部平台/架构扁平平铺在 prebuilds/ 下
     // （prebuilds/<platform>-<arch>.node；12 及更早的 bin/<platform>-<arch>-<abi>/ 已不存在）。
     // 运行时 lib/binding.js 只按 process.platform/arch 取一个文件，其余组合既无用又是
@@ -116,7 +107,7 @@ const ONNXRUNTIME_WINDOWS_VC_DLLS = ['msvcp140.dll', 'msvcp140_1.dll', 'vcruntim
  * 背景：onnxruntime-node 分发的是微软预编译的 /MD 二进制（绑定与 onnxruntime.dll 的
  * 导入表依赖 MSVCP140(_1)/VCRUNTIME140(_1)），而干净 Windows（未装 VC++
  * Redistributable）的 System32 里没有这些 DLL，Node 以 dlopen 加载绑定时直接报
- * 「找不到指定的模块」(126)，轻量翻译整条链路不可用。Node 以
+ * 「找不到指定的模块」(126)，本地发音整条链路不可用。Node 以
  * LOAD_WITH_ALTERED_SEARCH_PATH 加载 .node，依赖优先在绑定自身目录解析，所以把运行库
  * 副本放到绑定同目录（随 asar unpack 落到 app.asar.unpacked 内）即可自足。
  *
@@ -141,7 +132,7 @@ const bundleVcRuntimeForOnnxruntime = async (buildPath: string, platform: string
     for (const name of ONNXRUNTIME_WINDOWS_VC_DLLS) {
         const src = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name);
         if (!await pathExists(src)) {
-            throw new Error(`找不到 ${src}：Windows 打包需要构建机安装 VC++ Redistributable（微软官方 vc_redist.x64.exe），轻量翻译依赖随包的这些运行库`);
+            throw new Error(`找不到 ${src}：Windows 打包需要构建机安装 VC++ Redistributable（微软官方 vc_redist.x64.exe），本地发音依赖随包的这些运行库`);
         }
         const dest = path.join(targetDir, name);
         await fs.copyFile(src, dest);
@@ -163,7 +154,7 @@ const assertOnnxruntimeVcRuntimePacked = async (packageResult: { platform: strin
         for (const name of ONNXRUNTIME_WINDOWS_VC_DLLS) {
             const dllPath = path.join(outputPath, 'resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v3/win32/x64', name);
             if (!await pathExists(dllPath)) {
-                throw new Error(`打包产物缺少随包运行库：${dllPath}，干净 Windows 上轻量翻译会加载失败`);
+                throw new Error(`打包产物缺少随包运行库：${dllPath}，干净 Windows 上本地发音会加载失败`);
             }
         }
         console.log(`[onnxruntime-crt] 产物校验通过：${outputPath}`);
@@ -200,12 +191,10 @@ const adhocResignMacApp = async (packageResult: { platform: string; outputPaths:
 /**
  * 不需要打进桌面端生产包的传递依赖名集合。
  *
- * - `onnxruntime-web`：`@huggingface/transformers` 的 Node 入口（`transformers.node.*`）编译期已忽略它，
- *   排除该浏览器端子树可从安装包省去约 97MB 无用 WASM 与类型定义；
  * - `node-addon-api`：仅为 C++ 原生模块编译期头文件；
  * - `undici-types` / `type-fest`：纯 TypeScript 类型声明包。
  */
-const IGNORED_RUNTIME_PACKAGES = new Set(['onnxruntime-web', 'node-addon-api', 'undici-types', 'type-fest']);
+const IGNORED_RUNTIME_PACKAGES = new Set(['node-addon-api', 'undici-types', 'type-fest']);
 
 /**
  * 判断某个传递依赖在桌面端运行时打包阶段是否应跳过。
@@ -297,9 +286,7 @@ const config: ForgeConfig = {
 
             // ignore 返回 true 时 electron-packager 会连整棵子树一起跳过，
             // 所以除了白名单路径自身，还必须放行它的所有祖先目录：
-            // 只写 `/node_modules/@huggingface/transformers` 而漏掉父目录
-            // `/node_modules/@huggingface` 时，scoped 依赖会整体丢包
-            // （打包版启动即 Cannot find module '@huggingface/transformers'）。
+            // 带作用域的依赖还需要放行作用域目录。
             for (const prefix of keptNodeModulePrefixes) {
                 if (file === prefix
                     || file.startsWith(`${prefix}/`)

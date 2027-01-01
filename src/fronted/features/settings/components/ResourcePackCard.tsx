@@ -35,7 +35,7 @@ import type { ModelDownloadPhase } from '@/common/contracts/model-download-phase
 import type { ModelInstallationStatusVO } from '@/common/types/vo/model-installation-vo';
 
 /** 资源包内的资源标识。 */
-type PackItemKey = 'tts' | 'transcription' | 'mt';
+type PackItemKey = 'tts' | 'transcription';
 
 /** 进度与网速刷新到 UI 的最小间隔（毫秒）：进度事件很密，节流后数字才不会闪。 */
 const PROGRESS_RENDER_INTERVAL_MS = 500;
@@ -76,7 +76,7 @@ interface PackItem {
 }
 
 /**
- * 本地基础资源包卡片：发音、字幕识别、轻量翻译三合一。
+ * 本地基础资源包卡片：发音和字幕识别。
  *
  * 默认只显示"就绪状态 + 一个下载按钮"，下载时是一条整体进度（按项数均分），
  * 手动下载教程等技术细节收在「查看详情」里。
@@ -87,8 +87,6 @@ export interface ResourcePackCardProps {
     ttsStatus: FileModelStatus | null;
     /** 字幕识别模型状态。 */
     transcriptionStatus: ModelInstallationStatusVO | null;
-    /** 轻量翻译模型状态。 */
-    localMtStatus: FileModelStatus | null;
     /** 下载/删除结束后刷新外层聚合状态。 */
     onRefresh: () => void;
 }
@@ -98,7 +96,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
     capabilities,
     ttsStatus,
     transcriptionStatus,
-    localMtStatus,
     onRefresh,
 }) => {
     const { t } = useTranslation('settings');
@@ -163,11 +160,9 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
         };
         window.addEventListener('tts-model-download-progress', handleProgress);
         window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
-        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
             window.removeEventListener('tts-model-download-progress', handleProgress);
             window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
-            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [onRefresh, trackProgress]);
 
@@ -200,7 +195,7 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
         }
     };
 
-    /** 资源包内的三项资源；顺序即下载顺序。 */
+    /** 资源包内的两项资源；顺序即下载顺序。 */
     const items: PackItem[] = [
         {
             key: 'tts',
@@ -225,18 +220,6 @@ export const ResourcePackCard: React.FC<ResourcePackCardProps> = ({
             download: async () => { await settingsApi.downloadWhisperCppModel(); },
             cancel: async () => { await settingsApi.cancelWhisperCppModelDownload(); },
             remove: async () => { await settingsApi.deleteWhisperCppModel(); },
-        },
-        {
-            key: 'mt',
-            title: t('resources.pack.itemMt'),
-            description: t('resources.pack.itemMtDesc'),
-            ready: localMtStatus?.ready ?? false,
-            modelLabel: t('resources.pack.mtFiles'),
-            urls: localMtStatus?.downloadUrls ?? [],
-            targetPath: localMtStatus?.modelPath ?? '',
-            download: async () => { await settingsApi.downloadLocalMt(); },
-            cancel: async () => { await settingsApi.cancelLocalMtDownload(); },
-            remove: async () => { await settingsApi.deleteLocalMt(); },
         },
     ];
     const pendingItems = items.filter((item) => !item.ready);

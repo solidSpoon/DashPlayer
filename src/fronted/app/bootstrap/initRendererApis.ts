@@ -54,10 +54,6 @@ export function initRendererApis(): () => void {
         window.dispatchEvent(new CustomEvent('whisper-cpp-model-download-progress', { detail: params }));
     });
 
-    register('settings/local-mt-download-progress', async (params) => {
-        window.dispatchEvent(new CustomEvent('local-mt-download-progress', { detail: params }));
-    });
-
     register('settings/pi-runtime-download-progress', async (params) => {
         window.dispatchEvent(new CustomEvent('pi-runtime-download-progress', { detail: params }));
     });

@@ -7,13 +7,12 @@
     "steps": {
         "storage": {
             "heroTitle": "选择媒体库位置",
-            "heroDesc": "视频、字幕和离线资源会保存在这里。",
-            "pathLabel": "当前保存位置",
+            "heroDesc": "视频、字幕和离线资源将保存在这里。",
             "pathLoading": "正在读取…",
             "chooseFolder": "选择文件夹",
             "saved": "保存位置已更新",
             "unavailable": "这个文件夹当前不可用，请重新选择一个。",
-            "note": "离线资源约占 1 GB，之后可在「设置 → 存储」中更改位置。"
+            "note": "之后可以在「设置 → 存储」中更改位置。"
         },
         "models": {
             "ttsTitle": "单词与例句发音",
@@ -23,17 +22,10 @@
             "backupSource": "备用下载源",
             "openInBrowser": "打开链接",
             "copyPath": "复制路径",
-            "openFolder": "打开文件夹",
-            "ttsSize": "88 MB",
-            "mtSize": "296 MB",
-            "transcriptionSize": "640 MB",
-            "ttsDesc": "查词时可以听单词和例句的发音",
-            "mtDesc": "将英文字幕翻译为中文",
-            "transcriptionDesc": "把视频里说的话转成字幕"
+            "openFolder": "打开文件夹"
         },
         "download": {
-            "heroTitle": "下载离线资源",
-            "heroDesc": "已就绪的资源不会重复下载。",
+            "heroTitle": "准备离线资源",
             "action": "下载",
             "downloadingEnv": "正在下载…",
             "verifying": "正在校验…",
@@ -43,13 +35,11 @@
             "ready": "已就绪",
             "finish": "完成",
             "retry": "重试",
-            "skip": "跳过",
-            "itemMt": "字幕翻译",
+            "skip": "稍后再说",
             "etaSeconds": "剩余约 {{seconds}} 秒",
             "etaMinutes": "剩余约 {{minutes}} 分 {{seconds}} 秒",
             "etaLong": "剩余超过 1 小时",
-            "later": "也可以跳过，稍后在「设置 → 服务与资源」中下载。",
-            "notInstalled": "未安装"
+            "packSize": "下载约 {{size}} MB，之后无需联网即可使用。"
         },
         "manual": {
             "title": "手动下载",
@@ -59,19 +49,8 @@
             "targetLabel": "保存到",
             "footer": "请保留原文件名。"
         },
-        "done": {
-            "title": "开始使用 DashPlayer",
-            "desc": "在首页打开视频时，可以用以下两种方式加载字幕。"
-        },
-        "tutorial": {
-            "method1Title": "打开文件夹",
-            "method1Desc": "将同名的视频和字幕放在一起，例如 movie.mp4 和 movie.srt。打开文件夹后会自动匹配。",
-            "method2Title": "打开文件",
-            "method2Desc": "按住 Ctrl 或 Command，同时选中视频和字幕文件，就可以一起打开。"
-        },
         "upgrade": {
-            "label": "资源更新"
+            "title": "离线资源有更新"
         }
-    },
-    "startUsing": "开始使用"
+    }
 }

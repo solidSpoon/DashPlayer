@@ -4,7 +4,6 @@ import type { ResourceFallbackSnapshot } from '@/common/contracts/resource-fallb
 import type { ResourceStatusSnapshot } from '@/common/contracts/resource-status';
 import type LocalTtsService from '@/backend/services/LocalTtsService';
 import type WhisperCppModelService from '@/backend/services/WhisperCppModelService';
-import type LocalMtService from '@/backend/services/LocalMtService';
 import type MobileAccessService from '@/backend/services/MobileAccessService';
 import type Controller from '@/backend/controllers/Controller';
 import { inject, injectable } from 'inversify';
@@ -39,7 +38,6 @@ export default class SettingsController implements Controller {
     @inject(TYPES.ResourceFallbackService) private resourceFallback!: ResourceFallbackService;
     @inject(TYPES.LocalTtsService) private localTtsService!: LocalTtsService;
     @inject(TYPES.WhisperCppModelService) private whisperCppModelService!: WhisperCppModelService;
-    @inject(TYPES.LocalMtService) private localMtService!: LocalMtService;
     @inject(TYPES.MobileAccessService) private mobileAccessService!: MobileAccessService;
     private logger = getMainLogger('SettingsController');
 
@@ -94,15 +92,13 @@ export default class SettingsController implements Controller {
      * 获取资源状态聚合快照：一次读取本地资源和翻译回退状态。
      */
     public async getResourceStatusDetail(): Promise<ResourceStatusSnapshot> {
-        const [tts, transcription, localMt] = await Promise.all([
+        const [tts, transcription] = await Promise.all([
             this.localTtsService.getStatus(),
             this.whisperCppModelService.getStatus(),
-            this.localMtService.getStatus(),
         ]);
         return {
             tts,
             transcription,
-            localMt,
             fallback: this.resourceFallback.getSnapshot(),
         };
     }

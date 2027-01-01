@@ -1,141 +1,137 @@
-import { inject, injectable } from 'inversify';
-import os from 'node:os';
-import type { pipeline, TranslationOutput } from '@huggingface/transformers';
-import TYPES from '@/backend/ioc/types';
-import type StorageDirectoryProvider from '@/backend/services/gateways/storage/StorageDirectoryProvider';
-import type RendererGateway from '@/backend/services/gateways/renderer/RendererGateway';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { injectable } from 'inversify';
+import { getMainLogger } from '@/backend/infrastructure/logger';
 import type LocalMtService from '@/backend/services/LocalMtService';
-import { LOCAL_MT_MODEL_FILES, LOCAL_MT_MODEL_ID, LOCAL_MT_REPO_SOURCES } from '@/common/contracts/local-mt';
-import { FileModelRuntime } from './FileModelRuntime';
+import { concurrency } from '@/backend/utils/concurrency';
+import { getRuntimeResourcePath } from '@/backend/utils/runtimeEnv';
 
-/** transformers.js 翻译 pipeline 的实例类型。 */
-type MtPipeline = Awaited<ReturnType<typeof pipeline<'translation'>>>;
+/** 一个常驻翻译进程。每批只读一行，进程关闭后禁止复用其响应流。 */
+class TranslationProcess {
+    private readonly child = spawn(getRuntimeResourcePath('lib', 'tinytranslate',
+        process.platform === 'win32' ? 'dash-tinytranslate.exe' : 'dash-tinytranslate'), { windowsHide: true });
+    private readonly lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
+    private failure?: Error;
+    private readonly closed: Promise<void>;
+    private ready = false;
 
-/**
- * 计算本地轻量翻译 ONNX 推理的算子内线程上限。
- *
- * 保留至少一半逻辑核心给视频解码与渲染管线，避免切句触发翻译时打满全部 CPU。
- *
- * @returns 限制在 `1..3` 范围内的线程数。
- */
-function resolveOnnxIntraOpThreads(): number {
-    return Math.max(1, Math.min(3, Math.floor(os.availableParallelism() / 2)));
-}
-
-/**
- * 管理轻量翻译模型（OPUS-MT en→zh，ONNX）的安装与推理。
- *
- * 推理经 transformers.js 直接跑在本进程内（onnxruntime-node），禁用线程池忙等自旋；
- * 会话按需懒加载并在连续空闲 15 分钟后自动释放，支持窗口关闭与退出时显式回收。
- * 同一时间只允许一个下载任务；推理经 localMt 信号量串行，支持排队期取消，并与安装/删除互斥。
- */
-@injectable()
-export class LocalMtRuntime extends FileModelRuntime implements LocalMtService {
-    /** 懒加载的翻译 pipeline；加载失败或释放后置空，下次调用重新加载。 */
-    private pipelinePromise: Promise<MtPipeline> | null = null;
-    /** 注入模型目录与 renderer 通知边界。 */
-    public constructor(
-        @inject(TYPES.StorageDirectoryProvider) directories: StorageDirectoryProvider,
-        @inject(TYPES.RendererGateway) rendererGateway: RendererGateway,
-    ) {
-        super(directories, rendererGateway, {
-            id: LOCAL_MT_MODEL_ID, files: LOCAL_MT_MODEL_FILES, sources: LOCAL_MT_REPO_SOURCES,
-            semaphore: 'localMt', progress: 'settings/local-mt-download-progress',
+    /** 监听启动和管道错误，退出时通知持有者清除进程引用。 */
+    constructor(onClose: () => void) {
+        /** 记录第一个错误，关闭管道唤醒等待中的读操作。 */
+        const fail = (error: Error) => {
+            this.failure ??= error;
+            this.child.kill();
+        };
+        this.child.on('error', fail);
+        this.child.stdin.on('error', fail);
+        this.child.stdout.on('error', fail);
+        this.child.stderr.resume();
+        this.closed = new Promise(resolve => {
+            this.child.once('close', (code, signal) => {
+                this.failure ??= new Error(`内置翻译进程退出（${signal ?? code}）`);
+                onClose();
+                resolve();
+            });
         });
     }
 
-    /** 加载中的会话也需要在退出时释放。 */
-    protected get loaded(): boolean {
-        return this.pipelinePromise !== null;
-    }
-
-    /** 释放当前推理会话及原生线程池；加载失败时仅记警告不抛错。 */
-    protected async disposePipeline(): Promise<void> {
-        const pending = this.pipelinePromise;
-        this.pipelinePromise = null;
-        if (!pending) return;
-        try {
-            const loaded = await pending;
-            await loaded.dispose();
-            this.logger.info('local mt pipeline unloaded');
-        } catch (error) {
-            this.logger.warn('local mt pipeline dispose failed', { error });
+    /** 读取下一条完整响应，进程提前退出时保留原始错误。 */
+    private async read(): Promise<string> {
+        const result = await this.lines.next();
+        if (result.done) {
+            await this.closed;
+            throw this.failure;
         }
+        return result.value;
     }
 
-    /**
-     * 懒加载翻译 pipeline：transformers.js 经动态 import 引入（它在模块顶层就
-     * require('onnxruntime-node')，静态引入会让未启用本引擎的启动路径也加载
-     * onnx 原生库，原生库异常会连累整个应用启动失败）。
-     * 加载本身不可取消（onnx 会话构建无中断点）；调用方在加载前后自行检查取消。
-     */
-    private async ensurePipeline(): Promise<MtPipeline> {
-        if (this.pipelinePromise) return this.pipelinePromise;
-        const loadTask = (async () => {
-            const modelPath = await this.modelPath();
-            if (!(await this.isReady(modelPath))) {
-                throw new Error('轻量翻译模型未安装，请前往设置-服务凭据下载');
-            }
-            const startedAt = Date.now();
-            const { pipeline, env } = await import('@huggingface/transformers');
-            // 进程级全局突变：目前仓库唯一的 transformers.js 使用点；若出现第二个
-            // 使用者，这两行会静默影响它，届时应改为每次调用前设置或封装。
-            env.allowLocalModels = true;
-            env.allowRemoteModels = false;
-            const loaded = await pipeline('translation', modelPath, {
-                dtype: { encoder_model: 'q8', decoder_model_merged: 'fp32' },
-                session_options: {
-                    intraOpNumThreads: resolveOnnxIntraOpThreads(),
-                    interOpNumThreads: 1,
-                    // 禁用 ONNX Runtime 线程池忙等自旋，避免推理结束后空闲期仍持续占用 CPU 核心导致发热。
-                    extra: {
-                        session: {
-                            intra_op: { allow_spinning: '0' },
-                            inter_op: { allow_spinning: '0' },
-                        },
-                    },
-                },
-            });
-            this.logger.info('local mt pipeline loaded', { durationMs: Date.now() - startedAt });
-            return loaded;
-        })();
-        this.pipelinePromise = loadTask;
+    /** 启动期间允许队列取消；发出批次后仅响应强取消，避免错读上一批结果。 */
+    async translate(texts: string[], signal: AbortSignal, queueSignal?: AbortSignal): Promise<string[]> {
+        /** 中断进程，下一批重新建立管道。 */
+        const abort = () => { this.child.kill(); };
+        signal.throwIfAborted();
+        queueSignal?.throwIfAborted();
+        signal.addEventListener('abort', abort);
         try {
-            return await loadTask;
+            if (!this.ready) {
+                queueSignal?.addEventListener('abort', abort);
+                const header = await this.read();
+                queueSignal?.removeEventListener('abort', abort);
+                queueSignal?.throwIfAborted();
+                if (header !== 'ready') throw new Error('内置翻译程序启动响应异常');
+                this.ready = true;
+            }
+            signal.throwIfAborted();
+            this.child.stdin.write(JSON.stringify(texts) + '\n');
+            const result: unknown = JSON.parse(await this.read());
+            signal.throwIfAborted();
+            if (!Array.isArray(result) || result.length !== texts.length
+                || !result.every(item => typeof item === 'string' && item.trim())) {
+                throw new Error('内置翻译返回的条数不一致或译文为空');
+            }
+            return result.map(item => item.trim());
         } catch (error) {
-            this.pipelinePromise = null;
+            signal.throwIfAborted();
+            if (!this.ready) queueSignal?.throwIfAborted();
             throw error;
+        } finally {
+            signal.removeEventListener('abort', abort);
+            queueSignal?.removeEventListener('abort', abort);
         }
     }
 
-    /**
-     * 批量翻译：整批占 localMt 信号量串行，批内逐句顺序推理并限制单次会话线程，
-     * 避免并发提交与全核心打满抢占前台视频解码资源。
-     *
-     * 取消语义采用排队/强取消分离：排队及加载阶段响应 `queueSignal` 与 `signal` 立即出队；
-     * 一旦进入逐句翻译循环，仅响应强取消 `signal`，保证已在翻译的整批跑完落库不浪费算力。
-     */
+    /** 终止并等到管道完全关闭，避免残留子进程。 */
+    async stop(): Promise<void> {
+        this.child.kill();
+        await this.closed;
+    }
+}
+
+/** 按需启动内置英译中程序，串行复用模型，空闲十五分钟后释放。 */
+@injectable()
+export class LocalMtRuntime implements LocalMtService {
+    private readonly logger = getMainLogger('LocalMtRuntime');
+    private worker?: TranslationProcess;
+    private idle?: ReturnType<typeof setTimeout>;
+    private readonly shutdownSignal = new AbortController();
+
+    /** 按原顺序翻译整批字幕，排队和执行共用两分钟超时。 */
     public async translateLines(texts: string[], signal?: AbortSignal, queueSignal?: AbortSignal): Promise<string[]> {
-        // 批次级超时兜底：单批 5 句正常远低于该上限，超时说明会话异常。
-        const combined = AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]);
-        const waitSignal = queueSignal ? AbortSignal.any([combined, queueSignal]) : combined;
-        return this.runExclusive(async () => {
-            waitSignal.throwIfAborted();
-            const translator = await this.ensurePipeline();
-            waitSignal.throwIfAborted();
-            const startedAt = Date.now();
-            const results: string[] = [];
-            for (const text of texts) {
-                combined.throwIfAborted();
-                const output = await translator(text) as TranslationOutput;
-                results.push(output[0].translation_text.trim());
-            }
-            this.logger.info('local mt batch translated', {
-                count: texts.length,
-                durationMs: Date.now() - startedAt,
+        if (!texts.length) return [];
+        const signals = [AbortSignal.timeout(120_000), this.shutdownSignal.signal];
+        if (signal) signals.push(signal);
+        const active = AbortSignal.any(signals);
+        const waiting = queueSignal ? AbortSignal.any([...signals, queueSignal]) : active;
+        return concurrency.withSemaphore('localMt', async () => {
+            waiting.throwIfAborted();
+            clearTimeout(this.idle);
+            const worker = this.worker ??= new TranslationProcess(() => {
+                if (this.worker === worker) this.worker = undefined;
             });
-            combined.throwIfAborted();
-            return results;
-        }, waitSignal);
+            const started = Date.now();
+            try {
+                const result = await worker.translate(texts, active, queueSignal);
+                this.logger.info('local mt batch translated', { count: texts.length, durationMs: Date.now() - started });
+                this.idle = setTimeout(() => { void this.unload(); }, 15 * 60_000);
+                return result;
+            } catch (error) {
+                await worker.stop();
+                throw error;
+            }
+        }, { signal: waiting });
+    }
+
+    /** 等当前批次完成后释放模型，后续请求可重新启动。 */
+    public async unload(): Promise<void> {
+        await concurrency.withSemaphore('localMt', async () => {
+            clearTimeout(this.idle);
+            await this.worker?.stop();
+        });
+    }
+
+    /** 退出时中断在途翻译并取消排队请求。 */
+    public async shutdown(): Promise<void> {
+        this.shutdownSignal.abort();
+        await this.unload();
     }
 }

@@ -215,7 +215,7 @@ sudo rpm -i dashplayer-*.rpm
 ---
 # 使用指南
 
-> 字幕生成为内置本地模型，开箱即用；AI 功能（字幕翻译、查单词、整句学习）需配置 OpenAI 接口，具体方法及详细指南请看[Wiki](https://solidspoon.xyz/DashPlayer/home.html)
+> 内置 [TinyTranslate](https://github.com/dkaraush/tinytranslate) 支持离线英译中，无需另下翻译模型。字幕生成和发音资源可在设置中下载。云端翻译与 AI 学习功能需要配置 OpenAI 接口，具体方法及详细指南请看[Wiki](https://solidspoon.xyz/DashPlayer/home.html)
 
 ## 如何播放视频
 
@@ -299,7 +299,7 @@ DashPlayer 默认快捷键如下
 
 ## AI 功能配置
 
-DashPlayer 的 AI 功能——字幕翻译、查单词、整句学习——只需配置 OpenAI 接口即可全部使用，首次使用前按文档配置好 API 密钥即可。
+本地字幕英译中无需密钥。云端字幕翻译、AI 查词和整句学习需按文档配置 OpenAI 接口。
 
 实际使用下来价格比较便宜；字幕生成本地即可完成，无需配置。具体配置详见[文档](https://solidspoon.xyz/DashPlayer/home.html)。
 

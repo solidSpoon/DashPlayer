@@ -1,7 +1,6 @@
 import type { EnglishTextAnalyzer } from '@/backend/services/gateways/language/EnglishTextAnalyzer';
 import { WinkEnglishTextAnalyzer } from '@/backend/infrastructure/language/WinkEnglishTextAnalyzer';
 import { Container } from 'inversify';
-import { LocalMtController } from '@/backend/controllers/LocalMtController';
 import { LocalMtRuntime } from '@/backend/infrastructure/ai/LocalMtRuntime';
 import type LocalMtService from '@/backend/services/LocalMtService';
 import type LocalMtSubtitleBatchTranslator from '@/backend/services/gateways/translate/LocalMtSubtitleBatchTranslator';
@@ -181,7 +180,6 @@ container.bind<Controller>(TYPES.Controller).to(SubtitleController).inSingletonS
 container.bind<Controller>(TYPES.Controller).to(WatchHistoryController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(SettingsController).inSingletonScope();
 container.bind<Controller>(TYPES.Controller).to(WhisperCppModelController).inSingletonScope();
-container.bind<Controller>(TYPES.Controller).to(LocalMtController).inSingletonScope();
 container.bind<LocalMtService>(TYPES.LocalMtService).to(LocalMtRuntime).inSingletonScope();
 container.bind<PiRuntimeService>(TYPES.PiRuntimeService).to(PiRuntimeServiceImpl).inSingletonScope();
 container.bind<PiDownloadService>(TYPES.PiDownloadService).to(PiDownloadServiceImpl).inSingletonScope();

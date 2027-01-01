@@ -7,13 +7,12 @@
     "steps": {
         "storage": {
             "heroTitle": "Choose where to save",
-            "heroDesc": "Videos, subtitles and the resources the app needs all live in the same folder.",
-            "pathLabel": "Current location",
+            "heroDesc": "Videos, subtitles and offline resources will be saved here.",
             "pathLoading": "Loading…",
             "chooseFolder": "Choose folder",
             "saved": "Location updated",
             "unavailable": "This folder is not available right now — please pick another one.",
-            "note": "These resources take about 1 GB, so pick a location with enough space. You can change this later in Settings → Storage."
+            "note": "You can change this later in Settings → Storage."
         },
         "models": {
             "ttsTitle": "Word & Sentence Pronunciation",
@@ -23,17 +22,10 @@
             "backupSource": "Backup source",
             "openInBrowser": "Open link",
             "copyPath": "Copy path",
-            "openFolder": "Open folder",
-            "ttsSize": "88 MB",
-            "mtSize": "296 MB",
-            "transcriptionSize": "640 MB",
-            "ttsDesc": "Listen to words and example sentences as you look them up",
-            "mtDesc": "Translate English subtitles into Chinese",
-            "transcriptionDesc": "Generate subtitles from speech in videos"
+            "openFolder": "Open folder"
         },
         "download": {
-            "heroTitle": "Download offline resources",
-            "heroDesc": "Resources marked as ready won’t be downloaded again.",
+            "heroTitle": "Set up offline resources",
             "action": "Download",
             "downloadingEnv": "Downloading resources…",
             "verifying": "Verifying…",
@@ -43,13 +35,11 @@
             "ready": "Ready",
             "finish": "Finish",
             "retry": "Retry",
-            "skip": "Skip",
-            "itemMt": "Subtitle translation",
+            "skip": "Not now",
             "etaSeconds": "about {{seconds}}s left",
             "etaMinutes": "about {{minutes}}m {{seconds}}s left",
             "etaLong": "over 1 hour left",
-            "later": "You can also skip this step and download later in Settings → Services & Resources.",
-            "notInstalled": "Not installed"
+            "packSize": "Download about {{size}} MB for offline use."
         },
         "manual": {
             "title": "Manual download",
@@ -59,19 +49,8 @@
             "targetLabel": "Save to",
             "footer": "Keep the original filename."
         },
-        "done": {
-            "title": "Welcome to DashPlayer",
-            "desc": "There are two ways to load videos with subtitles from the home screen."
-        },
-        "tutorial": {
-            "method1Title": "Open a folder",
-            "method1Desc": "Keep matching files like movie.mp4 and movie.srt in the same folder. DashPlayer pairs them automatically.",
-            "method2Title": "Open files",
-            "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
-        },
         "upgrade": {
-            "label": "Resource update"
+            "title": "Offline resource update available"
         }
-    },
-    "startUsing": "Start using"
+    }
 }

@@ -23,9 +23,6 @@ vi.mock('@/fronted/features/settings/settingsApi', () => ({
         downloadWhisperCppModel: vi.fn(),
         cancelTtsModelDownload: vi.fn(),
         cancelWhisperCppModelDownload: vi.fn(),
-        getLocalMtStatus: vi.fn(),
-        downloadLocalMt: vi.fn(),
-        cancelLocalMtDownload: vi.fn(),
         getEngineSelection: vi.fn(),
         saveEngineSelection: vi.fn(),
     },
@@ -37,7 +34,7 @@ vi.mock('@/fronted/components/layout/TitleBar/TitleBar', () => ({
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (key: string) => key,
+        t: (key: string, values?: { size?: number }) => values?.size ? key + ':' + values.size : key,
     }),
 }));
 
@@ -56,8 +53,8 @@ const NOT_READY = {
 /** 已下载就绪的模型状态。 */
 const READY = { ...NOT_READY, ready: true };
 
-/** 构造多文件资源的安装状态，区分发音与翻译目录。 */
-function fileStatus(ready: boolean, directory = 'opus-mt-en-zh'): FileModelStatus {
+/** 构造指定目录的发音资源安装状态。 */
+function fileStatus(ready: boolean, directory: string): FileModelStatus {
     return {
         ready,
         phase: 'idle',
@@ -69,7 +66,13 @@ function fileStatus(ready: boolean, directory = 'opus-mt-en-zh'): FileModelStatu
     };
 }
 
-describe('OnboardingView Component', () => {
+/** 完成引导后切换到首页，验证用户无需额外确认。 */
+function View({ upgrade = false }: { upgrade?: boolean }) {
+    const [done, setDone] = React.useState(false);
+    return done ? <h1>首页</h1> : <OnboardingView upgrade={upgrade} onCompleted={() => setDone(true)} />;
+}
+
+describe('首次安装与升级引导', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(markOnboardingCompleted).mockResolvedValue();
@@ -86,7 +89,6 @@ describe('OnboardingView Component', () => {
         });
         vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(false, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(NOT_READY);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(false));
         vi.mocked(settingsApi.getEngineSelection).mockResolvedValue({
             openai: {
                 enableSentenceLearning: false,
@@ -112,17 +114,12 @@ describe('OnboardingView Component', () => {
 
     it('升级时只补发音资源，下载完成直接回首页并保留原有引擎设置', async () => {
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(READY);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
-        const View = () => {
-            const [done, setDone] = React.useState(false);
-            return done ? <h1>首页</h1> : <OnboardingView upgrade onCompleted={() => setDone(true)} />;
-        };
-        render(<View />);
-        expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
-        expect(screen.getByText('steps.download.itemMt')).toBeDefined();
-        expect(screen.getByText('steps.models.transcriptionTitle')).toBeDefined();
-        expect(await screen.findAllByText('steps.download.ready')).toHaveLength(2);
-        expect(screen.getByText('steps.models.ttsSize')).toBeDefined();
+        render(<View upgrade />);
+        expect(screen.getByText('steps.upgrade.title')).toBeDefined();
+        expect(screen.queryByText('steps.manual.back')).toBeNull();
+        expect(await screen.findByText('steps.download.packSize:88')).toBeDefined();
+        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
+        expect(screen.queryByText('steps.models.ttsTitle')).toBeNull();
         const action = screen.getByText('steps.download.action');
         await waitFor(() => expect(action.closest('button')?.disabled).toBe(false));
         fireEvent.click(action);
@@ -133,33 +130,32 @@ describe('OnboardingView Component', () => {
     });
 
     it('第一页选择保存位置，继续后进入下载页并加载各项资源状态', async () => {
-        render(<OnboardingView />);
+        render(<View />);
 
         expect(screen.getByText('steps.storage.heroTitle')).toBeDefined();
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
         expect(screen.getByText('steps.download.action')).toBeDefined();
+        expect(screen.getByText('steps.download.packSize:728')).toBeDefined();
+        expect(screen.queryByText('steps.models.ttsTitle')).toBeNull();
+        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
         await waitFor(() => {
             expect(settingsApi.getTtsModelStatus).toHaveBeenCalled();
             expect(settingsApi.getWhisperCppModelStatus).toHaveBeenCalled();
-            expect(settingsApi.getLocalMtStatus).toHaveBeenCalled();
         });
     });
 
-    it('下载会依次处理三项资源，全部完成后保存配置并切到核显引擎', async () => {
+    it('下载会依次处理发音和字幕识别资源，全部完成后保存配置并直接进入首页', async () => {
         // 模拟真实时序：下载完成后对应模型状态变为就绪
-        let mtReady = false;
         let whisperReady = false;
-        vi.mocked(settingsApi.getLocalMtStatus).mockImplementation(async () => fileStatus(mtReady));
-        vi.mocked(settingsApi.downloadLocalMt).mockImplementation(async () => { mtReady = true; });
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockImplementation(async () => (whisperReady ? READY : NOT_READY));
         vi.mocked(settingsApi.downloadWhisperCppModel).mockImplementation(async () => {
             whisperReady = true;
             return { success: true, message: '' };
         });
 
-        render(<OnboardingView />);
+        render(<View />);
 
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
@@ -168,7 +164,6 @@ describe('OnboardingView Component', () => {
         await waitFor(() => {
             expect(settingsApi.downloadTtsModel).toHaveBeenCalled();
             expect(settingsApi.downloadWhisperCppModel).toHaveBeenCalled();
-            expect(settingsApi.downloadLocalMt).toHaveBeenCalled();
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
                 expect.objectContaining({
                     providers: expect.objectContaining({
@@ -179,14 +174,13 @@ describe('OnboardingView Component', () => {
             );
             expect(markOnboardingCompleted).toHaveBeenCalledWith(CURRENT_ONBOARDING_VERSION);
         });
-        // 进入完成页
-        expect(await screen.findByText('steps.done.title')).toBeDefined();
+        expect(await screen.findByText('首页')).toBeDefined();
     });
 
-    it('任一项下载失败即停下，并把失败原因显示在下载按钮下方', async () => {
+    it('任一项下载失败即停下，并在下载按钮上方提示原因', async () => {
         vi.mocked(settingsApi.downloadWhisperCppModel).mockRejectedValue(new Error('网络中断'));
 
-        render(<OnboardingView />);
+        render(<View />);
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.action'));
@@ -194,23 +188,23 @@ describe('OnboardingView Component', () => {
         await waitFor(() => {
             expect(screen.getByText('网络中断')).toBeDefined();
         });
-        // 失败后不再继续后面的项，也不进入完成页
-        expect(settingsApi.downloadLocalMt).not.toHaveBeenCalled();
+        // 失败后不结束引导
         expect(markOnboardingCompleted).not.toHaveBeenCalled();
     });
 
-    it('跳过下载时保存保守配置', async () => {
-        render(<OnboardingView />);
+    it('跳过下载仍启用内置英译中', async () => {
+        render(<View />);
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.skip'));
+        expect(await screen.findByText('首页')).toBeDefined();
 
         await waitFor(() => {
             expect(settingsApi.downloadTtsModel).not.toHaveBeenCalled();
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
                 expect.objectContaining({
                     providers: expect.objectContaining({
-                        subtitleTranslationEngine: 'none',
+                        subtitleTranslationEngine: 'local-mt',
                         dictionaryEngine: 'none',
                     }),
                 })
@@ -223,7 +217,7 @@ describe('OnboardingView Component', () => {
         // 下载挂住不返回，模拟下载中
         vi.mocked(settingsApi.downloadTtsModel).mockImplementation(() => new Promise(() => {}));
 
-        render(<OnboardingView />);
+        render(<View />);
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         fireEvent.click(screen.getByText('steps.download.action'));
@@ -238,21 +232,17 @@ describe('OnboardingView Component', () => {
         });
     });
 
-    it('资源都已就绪时显示完成按钮，开始使用会关闭引导', async () => {
+    it('资源都已就绪时显示完成按钮，点击后直接进入首页', async () => {
         const readyStatus = { ...NOT_READY, ready: true };
         vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(true, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(readyStatus);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
-        const onCompleted = vi.fn();
-        render(<OnboardingView onCompleted={onCompleted} />);
+        render(<View />);
 
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
         // 等状态加载完，按钮才会从「下载」变成「完成」
         fireEvent.click(await screen.findByText('steps.download.finish'));
 
-        expect(await screen.findByText('startUsing')).toBeDefined();
-        fireEvent.click(screen.getByText('startUsing'));
-        expect(onCompleted).toHaveBeenCalled();
+        expect(await screen.findByText('首页')).toBeDefined();
     });
 });

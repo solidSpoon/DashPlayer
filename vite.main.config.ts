@@ -12,9 +12,7 @@ import path from 'node:path';
 export const MAIN_RUNTIME_EXTERNALS: readonly string[] = [
     // 原生模块与不支持打包的运行时依赖（随安装包 `node_modules` 分发）
     'better-sqlite3',
-    // 轻量翻译引擎：transformers.js 内部动态 require onnxruntime 平台二进制，
-    // 不能被打包器处理，必须整体 external 由 node_modules 运行时加载。
-    '@huggingface/transformers',
+    // 本地发音程序运行时加载原生推理库。
     'onnxruntime-node',
     'misaki-js',
     'fflate',

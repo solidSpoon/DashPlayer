@@ -108,3 +108,4 @@ playwright-report/
 .local/
 worktrees/
 .claude/
+/native/tinytranslate/target/

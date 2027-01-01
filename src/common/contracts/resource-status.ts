@@ -13,8 +13,6 @@ export interface ResourceStatusSnapshot {
     tts: FileModelStatus;
     /** 字幕识别模型状态（whisper.cpp GGUF）。 */
     transcription: ModelInstallationStatusVO;
-    /** 轻量翻译模型状态。 */
-    localMt: FileModelStatus;
     /** 各功能当前的回退状态。 */
     fallback: ResourceFallbackSnapshot;
 }

@@ -183,15 +183,6 @@ export const settingsApi = {
     clearSubtitleTranslationCache: () => backendClient.call('ai-trans/clear-subtitle-translation-cache'),
     /** 清除当前词典配置的查询缓存，返回删除条数。 */
     clearDictionaryCache: () => backendClient.call('ai-trans/clear-dictionary-cache'),
-    /** 查询轻量翻译模型（opus-mt）安装状态。 */
-    getLocalMtStatus: () => backendClient.call('local-mt/status'),
-    /** 下载轻量翻译模型（可续传）。 */
-    downloadLocalMt: () => backendClient.call('local-mt/download'),
-    /** 取消轻量翻译模型下载。 */
-    cancelLocalMtDownload: () => backendClient.call('local-mt/cancel-download'),
-    /** 删除轻量翻译模型。 */
-    deleteLocalMt: () => backendClient.call('local-mt/delete'),
-
     /**
      * 下载离线发音模型。
      *
