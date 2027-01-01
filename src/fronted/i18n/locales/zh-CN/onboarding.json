@@ -39,7 +39,7 @@
             "etaSeconds": "剩余约 {{seconds}} 秒",
             "etaMinutes": "剩余约 {{minutes}} 分 {{seconds}} 秒",
             "etaLong": "剩余超过 1 小时",
-            "packSize": "约 {{size}} MB，也可以稍后在设置中下载。"
+            "packSize": "下载约 {{size}} MB，之后无需联网即可使用。"
         },
         "manual": {
             "title": "手动下载",
@@ -49,19 +49,8 @@
             "targetLabel": "保存到",
             "footer": "请保留原文件名。"
         },
-        "done": {
-            "title": "开始使用 DashPlayer",
-            "desc": "在首页打开视频时，有两种方式可以加载字幕。"
-        },
-        "tutorial": {
-            "method1Title": "打开文件夹",
-            "method1Desc": "将同名的视频和字幕放在一起，例如 movie.mp4 和 movie.srt。打开文件夹后会自动匹配。",
-            "method2Title": "打开文件",
-            "method2Desc": "按住 Ctrl 或 Command，同时选中视频和字幕文件，就可以一起打开。"
-        },
         "upgrade": {
             "title": "离线资源有更新"
         }
-    },
-    "startUsing": "开始使用"
+    }
 }

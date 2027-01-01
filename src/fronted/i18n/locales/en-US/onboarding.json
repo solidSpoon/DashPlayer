@@ -39,7 +39,7 @@
             "etaSeconds": "about {{seconds}}s left",
             "etaMinutes": "about {{minutes}}m {{seconds}}s left",
             "etaLong": "over 1 hour left",
-            "packSize": "About {{size}} MB. You can also download later in Settings."
+            "packSize": "Download about {{size}} MB for offline use."
         },
         "manual": {
             "title": "Manual download",
@@ -49,19 +49,8 @@
             "targetLabel": "Save to",
             "footer": "Keep the original filename."
         },
-        "done": {
-            "title": "Welcome to DashPlayer",
-            "desc": "There are two ways to open a video with subtitles."
-        },
-        "tutorial": {
-            "method1Title": "Open a folder",
-            "method1Desc": "Keep matching files like movie.mp4 and movie.srt in the same folder. DashPlayer pairs them automatically.",
-            "method2Title": "Open files",
-            "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
-        },
         "upgrade": {
             "title": "Offline resource update available"
         }
-    },
-    "startUsing": "Start using"
+    }
 }

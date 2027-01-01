@@ -7,13 +7,10 @@ import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
 import {
     CheckCircle2,
-    Clock3,
     X,
     Copy,
     Download,
     ExternalLink,
-    FileVideo,
-    Folder,
     FolderOpen,
     HardDrive,
     Loader2,
@@ -82,12 +79,12 @@ interface BundleEntry {
 }
 
 
-/** 共用首次设置和升级引导，升级完成后直接返回主界面。 */
+/** 共用首次设置和升级引导，完成后直接进入首页。 */
 export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upgrade = false }) => {
     const { t } = useI18nTranslation('onboarding');
 
-    /** 当前屏幕：选择保存位置 → 下载运行环境 →（手动下载）→ 上手技巧。 */
-    const [screen, setScreen] = useState<'storage' | 'download' | 'manual' | 'done'>(upgrade ? 'download' : 'storage');
+    /** 当前屏幕：先选择保存位置，再下载资源。手动下载是第二步的子页面。 */
+    const [screen, setScreen] = useState<'storage' | 'download' | 'manual'>(upgrade ? 'download' : 'storage');
     const [manualKey, setManualKey] = useState<BundleItemKey>('tts');
     const [finishing, setFinishing] = useState(false);
 
@@ -300,7 +297,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         : t('steps.download.downloadingEnv');
 
     /**
-     * 首次设置保存引擎并展示使用技巧，升级只记录版本并返回首页。
+     * 首次设置保存引擎，升级保留已有选择。两种流程都在记录版本后进入首页。
      *
      * 首次设置使用内置英译中，跳过离线资源下载也可直接翻译。
      * 词典固定走内置词库（引擎关闭），超出词库的查询留到设置页再配。
@@ -308,22 +305,19 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const finishOnboarding = async () => {
         setFinishing(true);
         try {
-            if (upgrade) {
-                await markOnboardingCompleted(CURRENT_ONBOARDING_VERSION);
-                onCompleted?.();
-                return;
+            if (!upgrade) {
+                const current = await settingsApi.getEngineSelection();
+                await settingsApi.saveEngineSelection({
+                    ...current,
+                    providers: {
+                        ...current.providers,
+                        subtitleTranslationEngine: 'local-mt',
+                        dictionaryEngine: 'none',
+                    },
+                });
             }
-            const current = await settingsApi.getEngineSelection();
-            await settingsApi.saveEngineSelection({
-                ...current,
-                providers: {
-                    ...current.providers,
-                    subtitleTranslationEngine: 'local-mt',
-                    dictionaryEngine: 'none',
-                },
-            });
             await markOnboardingCompleted(CURRENT_ONBOARDING_VERSION);
-            setScreen('done');
+            onCompleted?.();
         } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
         } finally {
@@ -332,7 +326,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     };
 
     /**
-     * 依次下载资源包里尚未完成的项，全部成功后保存配置并进入完成页。
+     * 依次下载资源包里尚未完成的项，全部成功后保存配置并进入首页。
      *
      * 串行而非并发：同时下载会互相抢带宽，进度也难以理解。
      * 任一项失败即停下（原因展示在主按钮上方），已完成的部分保留。
@@ -395,7 +389,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         }
     };
 
-    const step = screen === 'storage' ? 1 : screen === 'done' ? 3 : 2;
+    const step = screen === 'storage' ? 1 : 2;
     const busy = finishing || downloadingBundle;
     const message = statusError || bundleError;
     const manualEntry = resources.find(entry => entry.key === manualKey);
@@ -406,7 +400,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         storage: 'steps.storage.heroTitle',
         download: upgrade ? 'steps.upgrade.title' : 'steps.download.heroTitle',
         manual: 'steps.manual.title',
-        done: 'steps.done.title',
     }[screen];
     const canGoBack = screen === 'manual' || (screen === 'download' && !upgrade);
 
@@ -422,7 +415,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                             <ArrowLeft />{t('steps.manual.back')}
                         </Button>
                     )}
-                    {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 3</span>}
+                    {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 2</span>}
                 </div>
             )}
             <main className="launch-content flex-1" data-empty="true">
@@ -464,7 +457,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                 </div>
                             </>
                         )}
-                        {screen === 'done' && <p className="mt-2 text-muted-foreground">{t('steps.done.desc')}</p>}
                         {screen === 'manual' && <p className="ui-caption mt-2">{t('steps.manual.desc')}</p>}
                     </div>
                     {screen === 'storage' && (
@@ -483,16 +475,16 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                         </div>
                     )}
                     {screen === 'download' && (
-                        <div className="launch-actions">
-                            <Button className="h-10 min-w-28" variant="secondary" disabled={finishing || (!ttsStatus && !statusError)}
+                        <div className="flex items-center gap-2">
+                            <Button className="h-10 min-w-32 rounded-full" variant={downloadingBundle ? 'secondary' : 'default'} disabled={finishing || (!ttsStatus && !statusError)}
                                 onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
                                 {downloadingBundle ? <X /> : allReady ? <CheckCircle2 /> : <Download />}
                                 {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
                                     : allReady ? t('steps.download.finish') : t(bundleError ? 'steps.download.retry' : 'steps.download.action')}
                             </Button>
                             {(!allReady || downloadingBundle) && (
-                                <Button className="h-10 min-w-28" variant="secondary" disabled={busy} onClick={finishOnboarding}>
-                                    <Clock3 />{t('steps.download.skip')}
+                                <Button className="h-10 rounded-full text-muted-foreground" variant="ghost" disabled={busy} onClick={finishOnboarding}>
+                                    {t('steps.download.skip')}
                                 </Button>
                             )}
                         </div>
@@ -532,24 +524,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                 {files.length > 0 ? files.map(file => file.path).join(', ') : t('steps.manual.footer')}
                             </p>
                         </div>
-                    )}
-                    {screen === 'done' && (
-                        <>
-                            <div className="flex max-w-md flex-col gap-5 text-left">
-                                {[Folder, FileVideo].map((Icon, i) => (
-                                    <section key={i} className="flex items-start gap-3">
-                                        <Icon className="mt-0.5 size-4 shrink-0" />
-                                        <div>
-                                            <h2 className="ui-body font-medium">{t('steps.tutorial.method' + (i + 1) + 'Title')}</h2>
-                                            <p className="ui-caption mt-1">{t('steps.tutorial.method' + (i + 1) + 'Desc')}</p>
-                                        </div>
-                                    </section>
-                                ))}
-                            </div>
-                            <div className="launch-actions">
-                                <Button className="h-10" variant="secondary" onClick={onCompleted}>{t('startUsing')}<ArrowRight /></Button>
-                            </div>
-                        </>
                     )}
                 </div>
                 {screen === 'storage' && (

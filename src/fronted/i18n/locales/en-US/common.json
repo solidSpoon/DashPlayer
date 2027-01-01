@@ -14,7 +14,7 @@
     "earlierRecords": "Earlier",
     "loadMore": "Load more",
     "emptyWatchTitle": "Open your first video or audio file",
-    "emptyWatchDesc": "Choose a file or folder, or paste a video link to download.",
+    "emptyWatchDesc": "Open a folder to match subtitles by filename, or select a video and its subtitles together.",
     "videoExplorer": "Video browser",
     "browseVideos": "Browse and play your videos",
     "videoAddedAt": "Video added {{time}}",

@@ -14,7 +14,7 @@
     "earlierRecords": "更早",
     "loadMore": "加载更多",
     "emptyWatchTitle": "打开第一段音视频",
-    "emptyWatchDesc": "选择文件、文件夹，或粘贴视频链接下载。",
+    "emptyWatchDesc": "打开文件夹会自动匹配同名字幕，也可以同时选中视频和字幕文件。",
     "videoExplorer": "视频浏览",
     "browseVideos": "浏览并播放你的视频",
     "videoAddedAt": "{{time}}添加视频",
