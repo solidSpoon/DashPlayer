@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.8.1](https://github.com/solidSpoon/DashPlayer/compare/v7.8.0...v7.8.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* 修复 Windows 发版时 TinyTranslate 文件检出失败 ([cc86a7b](https://github.com/solidSpoon/DashPlayer/commit/cc86a7b8173b447ae887c578f1b073703ab64adb))
+* 显式拉取 TinyTranslate 文件对象，修复 Windows 发布构建 ([7db589b](https://github.com/solidSpoon/DashPlayer/commit/7db589b978ddb7f67f39d9d5e63827f41aea5924))
+
 ## [7.8.0](https://github.com/solidSpoon/DashPlayer/compare/v7.7.1...v7.8.0) (2027-01-01)
 
 
