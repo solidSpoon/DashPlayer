@@ -11,7 +11,7 @@ const packs = ['core', 'en', 'en_in', 'zh', 'zh_out'];
 const target = path.resolve(root, '../../lib/tinytranslate');
 const binary = process.platform === 'win32' ? 'dash-tinytranslate.exe' : 'dash-tinytranslate';
 
-/** 只取固定版本的源码、许可和英译中权重，避免拉取其他语言的模型。 */
+/** 先读取固定提交的目录树，再显式获取所需文件，检出时无需按需联网。 */
 function prepareSource() {
     mkdirSync(upstream, { recursive: true });
     const marker = path.join(root, '.cache/revision');
@@ -21,7 +21,13 @@ function prepareSource() {
     git('init');
     git('config', 'remote.origin.url', 'https://github.com/dkaraush/tinytranslate.git');
     git('fetch', '--depth=1', '--filter=blob:none', 'origin', revision);
-    git('checkout', revision, '--', 'src', 'Cargo.toml', 'LICENSE', ...packs.map(name => 'models/' + name + '.ttpack.gz'));
+    const paths = ['src', 'Cargo.toml', 'LICENSE', ...packs.map(name => 'models/' + name + '.ttpack.gz')];
+    // 部分构建环境不会在检出时自动补取缺失对象。通过标准输入一次拉取，避免逐文件请求。
+    const objects = execFileSync('git', ['ls-tree', '-r', '--format=%(objectname)', revision, '--', ...paths], { cwd: upstream });
+    execFileSync('git', ['fetch', '--no-tags', '--no-write-fetch-head', '--stdin', 'origin'], {
+        cwd: upstream, input: objects, stdio: ['pipe', 'inherit', 'inherit'],
+    });
+    git('checkout', revision, '--', ...paths);
     for (const name of packs) {
         const bytes = readFileSync(path.join(upstream, 'models', name + '.ttpack.gz'));
         writeFileSync(path.join(root, '.cache', name + '.ttpack'), gunzipSync(bytes));
