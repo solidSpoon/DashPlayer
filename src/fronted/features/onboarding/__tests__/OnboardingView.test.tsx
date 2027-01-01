@@ -34,7 +34,7 @@ vi.mock('@/fronted/components/layout/TitleBar/TitleBar', () => ({
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (key: string) => key,
+        t: (key: string, values?: { size?: number }) => values?.size ? key + ':' + values.size : key,
     }),
 }));
 
@@ -114,11 +114,10 @@ describe('OnboardingView Component', () => {
         };
         render(<View />);
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
-        expect(screen.getByText('steps.download.itemMt')).toBeDefined();
-        expect(screen.getByText('steps.models.transcriptionTitle')).toBeDefined();
-        expect(await screen.findByText('steps.download.ready')).toBeDefined();
-        expect(screen.getByText('steps.download.bundled')).toBeDefined();
-        expect(screen.getByText('steps.models.ttsSize')).toBeDefined();
+        expect(screen.getByText('steps.download.pack')).toBeDefined();
+        expect(await screen.findByText('steps.download.packSize:88')).toBeDefined();
+        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
+        expect(screen.queryByText('steps.models.ttsTitle')).toBeNull();
         const action = screen.getByText('steps.download.action');
         await waitFor(() => expect(action.closest('button')?.disabled).toBe(false));
         fireEvent.click(action);
@@ -136,6 +135,9 @@ describe('OnboardingView Component', () => {
         fireEvent.click(screen.getByText('nextStep'));
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
         expect(screen.getByText('steps.download.action')).toBeDefined();
+        expect(screen.getByText('steps.download.packSize:728')).toBeDefined();
+        expect(screen.queryByText('steps.models.ttsTitle')).toBeNull();
+        expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
         await waitFor(() => {
             expect(settingsApi.getTtsModelStatus).toHaveBeenCalled();
             expect(settingsApi.getWhisperCppModelStatus).toHaveBeenCalled();

@@ -14,9 +14,7 @@ import {
     FileVideo,
     Folder,
     FolderOpen,
-    Volume2,
-    Captions,
-    Languages,
+    Package,
     HardDrive,
     Loader2,
     ArrowLeft,
@@ -71,6 +69,8 @@ interface BundleEntry {
     /** 手动下载教程里展示的名字。 */
     title: string;
     ready: boolean;
+    /** 资源大小估值，单位为兆字节，用于合计下载量及进度。 */
+    sizeMB: number;
     /** 有序候选下载地址（首个为主源，其余为备用镜像）。 */
     urls: readonly string[] | null;
     /** 手动下载后应保存到的路径。 */
@@ -105,12 +105,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const [downloadingBundle, setDownloadingBundle] = useState(false);
     const [activeItem, setActiveItem] = useState<BundleItemKey | null>(null);
     const [activePhase, setActivePhase] = useState<ModelDownloadPhase | null>(null);
-    /** 整体进度按项数均分：已完成项数 + 当前项的完成比例。 */
-    const [packProgress, setPackProgress] = useState({ completed: 0, count: 0 });
+    /** 固定本轮下载总量，避免后台就绪状态刷新导致整体进度跳变。 */
+    const [packProgress, setPackProgress] = useState({ completedMB: 0, totalMB: 0 });
     /** 展示用的进度与网速；由 liveRef 按固定间隔刷新，避免数字频繁跳动。 */
-    const [live, setLive] = useState({ percent: 0, downloaded: 0, total: 0, speed: 0 });
+    const [live, setLive] = useState({ percent: 0, speed: 0 });
     /** 进度事件写入的原始快照。 */
-    const liveRef = React.useRef({ percent: 0, downloaded: 0, total: 0, speed: 0 });
+    const liveRef = React.useRef({ percent: 0, speed: 0 });
     const [bundleError, setBundleError] = useState<string | null>(null);
     /** 用户是否点了取消：用于中断串行队列，并区分"取消"与"失败"。 */
     const cancelRequestedRef = React.useRef(false);
@@ -167,8 +167,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         speedSampleRef.current = { at: now, downloaded };
         liveRef.current = {
             percent: total > 0 ? Math.min(100, Math.floor((downloaded / total) * 100)) : 0,
-            downloaded,
-            total,
             speed,
         };
     }, []);
@@ -254,6 +252,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const resources: BundleEntry[] = [
         {
             key: 'tts',
+            sizeMB: 88,
             title: t('steps.models.ttsTitle'),
             ready: ttsStatus?.ready ?? false,
             urls: ttsStatus?.downloadUrls ?? null,
@@ -264,6 +263,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         {
             // 字幕识别统一走 whisper.cpp（支持核显加速与 CPU 自动回退）。
             key: 'transcription',
+            sizeMB: 640,
             title: t('steps.models.transcriptionTitle'),
             ready: transcriptionStatus?.ready ?? false,
             urls: transcriptionStatus?.downloadUrls ?? null,
@@ -272,18 +272,19 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
             cancel: async () => { await settingsApi.cancelWhisperCppModelDownload(); },
         },
     ];
-    // 两项始终展示，升级只将发音加入下载队列。
+    // 升级只补发音资源，已安装的内容不计入下载量。
     const bundleEntries = upgrade ? resources.filter(entry => entry.key === 'tts') : resources;
     const pendingEntries = bundleEntries.filter((entry) => !entry.ready);
     const allReady = pendingEntries.length === 0;
-    /** 整体进度百分比：已完成项按整项计入，当前项按其自身进度折算。 */
-    const overallPercent = packProgress.count > 0
-        ? Math.min(100, Math.floor(((packProgress.completed + live.percent / 100) / packProgress.count) * 100))
-        : 0;
-    /** 当前这一项的剩余时间文案；网速未知时为 null。 */
+    const pendingMB = pendingEntries.reduce((sum, entry) => sum + entry.sizeMB, 0);
+    const active = bundleEntries.find(entry => entry.key === activeItem);
+    const completedMB = packProgress.completedMB + (active ? active.sizeMB * live.percent / 100 : 0);
+    const overallPercent = packProgress.totalMB > 0
+        ? Math.min(100, Math.floor(completedMB / packProgress.totalMB * 100)) : 0;
+    /** 整包剩余时间包括尚未开始的资源，避免第一项结束时提前倒计时。 */
     const remainingLabel = (() => {
-        if (live.speed <= 0 || live.total <= live.downloaded) return null;
-        const seconds = (live.total - live.downloaded) / live.speed;
+        if (live.speed <= 0 || completedMB >= packProgress.totalMB) return null;
+        const seconds = (packProgress.totalMB - completedMB) * 1024 * 1024 / live.speed;
         // 低速下按秒数推算会得到毫无意义的大数，超过一小时只给个模糊说法
         if (seconds >= 3600) return t('steps.download.etaLong');
         return seconds >= 60
@@ -340,17 +341,18 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         cancelRequestedRef.current = false;
         setBundleError(null);
         setDownloadingBundle(true);
-        setPackProgress({ completed: 0, count: pendingEntries.length });
+        setPackProgress({ completedMB: 0, totalMB: pendingMB });
         try {
             for (const entry of pendingEntries) {
                 setActiveItem(entry.key);
                 setActivePhase(null);
-                liveRef.current = { percent: 0, downloaded: 0, total: 0, speed: 0 };
-                setLive({ percent: 0, downloaded: 0, total: 0, speed: 0 });
+                liveRef.current = { percent: 0, speed: 0 };
+                setLive({ percent: 0, speed: 0 });
                 speedSampleRef.current = null;
                 await entry.run();
                 if (cancelRequestedRef.current) break;
-                setPackProgress((previous) => ({ ...previous, completed: previous.completed + 1 }));
+                setActiveItem(null);
+                setPackProgress((previous) => ({ ...previous, completedMB: previous.completedMB + entry.sizeMB }));
             }
             if (!cancelRequestedRef.current) {
                 await finishOnboarding();
@@ -385,7 +387,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     /** 取消当前项的下载并中断队列。 */
     const cancelBundleDownload = async () => {
         cancelRequestedRef.current = true;
-        const entry = bundleEntries.find((item) => item.key === activeItem);
+        const entry = active;
         if (!entry) return;
         try {
             await entry.cancel();
@@ -396,7 +398,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
 
     const step = screen === 'storage' ? 1 : screen === 'done' ? 3 : 2;
     const busy = finishing || downloadingBundle;
-    const icons = { tts: Volume2, transcription: Captions };
     const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
     const intro = screen === 'storage' || screen === 'download';
     const message = statusError || bundleError;
@@ -467,47 +468,34 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
 
                         {screen === 'download' && (
                             <>
-                                <section className={panel + ' divide-y divide-border/60'}>
-                                    {resources.map(entry => {
-                                        const Icon = icons[entry.key];
-                                        const active = activeItem === entry.key;
-                                        return (
-                                            <div key={entry.key} className="flex h-[74px] items-center gap-3">
-                                                <Icon className="size-5 shrink-0" />
-                                                <div className="min-w-0 flex-1">
-                                                    <h2 className="ui-body truncate font-medium">{entry.title}</h2>
-                                                    <p className="ui-caption truncate">{t('steps.models.' + entry.key + 'Desc')}</p>
+                                <section className={panel + ' flex flex-col items-center justify-center gap-4'}>
+                                    <div className="flex size-14 items-center justify-center rounded-2xl bg-background">
+                                        {allReady && !downloadingBundle
+                                            ? <CheckCircle2 className="size-7 text-emerald-600 dark:text-emerald-400" />
+                                            : <Package className="size-7" />}
+                                    </div>
+                                    <h2 className="ui-body font-medium">{t('steps.download.pack')}</h2>
+                                    <div className="h-10 w-full max-w-sm text-center tabular-nums" aria-live="polite">
+                                        {downloadingBundle ? (
+                                            <>
+                                                <Progress value={overallPercent} className="h-1.5" />
+                                                <div className="ui-meta mt-2 flex justify-between gap-2">
+                                                    <span>{progressLabel} {overallPercent}%</span>
+                                                    <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
                                                 </div>
-                                                <span className="ui-meta flex w-20 shrink-0 items-center justify-end gap-1.5 tabular-nums">
-                                                    {!ttsStatus ? <Loader2 className="size-4 animate-spin" /> : entry.ready ? <><CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />{t('steps.download.ready')}</>
-                                                        : active ? <><Loader2 className="size-4 animate-spin" />{live.percent}%</>
-                                                            : upgrade && entry.key !== 'tts' ? t('steps.download.notInstalled')
-                                                                : t('steps.models.' + entry.key + 'Size')}
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
-                                    <div className="flex h-[74px] items-center gap-3">
-                                        <Languages className="size-5 shrink-0" />
-                                        <div className="min-w-0 flex-1">
-                                            <h2 className="ui-body truncate font-medium">{t('steps.download.itemMt')}</h2>
-                                            <p className="ui-caption truncate">{t('steps.models.mtDesc')}</p>
-                                        </div>
-                                        <span className="ui-meta">{t('steps.download.bundled')}</span>
+                                            </>
+                                        ) : !ttsStatus ? (
+                                            !statusError && <Loader2 className="mx-auto size-4 animate-spin" />
+                                        ) : (
+                                            <span className="ui-caption">{allReady ? t('steps.download.ready')
+                                                : t('steps.download.packSize', { size: pendingMB })}</span>
+                                        )}
                                     </div>
                                 </section>
                                 <div className="mt-4 h-14" aria-live="polite">
                                     {message ? (
                                         <p role="alert" className="h-full overflow-y-auto text-xs break-all text-destructive select-text">{message}</p>
-                                    ) : downloadingBundle ? (
-                                        <>
-                                            <Progress value={overallPercent} className="h-1.5" />
-                                            <div className="ui-meta mt-2 flex justify-between gap-2 tabular-nums">
-                                                <span>{progressLabel}</span>
-                                                <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
-                                            </div>
-                                        </>
-                                    ) : !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
+                                    ) : !downloadingBundle && !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
                                 </div>
                                 <div className="row-start-3 flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-1">

@@ -23,16 +23,11 @@
             "backupSource": "备用下载源",
             "openInBrowser": "打开链接",
             "copyPath": "复制路径",
-            "openFolder": "打开文件夹",
-            "ttsSize": "88 MB",
-            "transcriptionSize": "640 MB",
-            "ttsDesc": "查词时可以听单词和例句的发音",
-            "mtDesc": "将英文字幕翻译为中文",
-            "transcriptionDesc": "把视频里说的话转成字幕"
+            "openFolder": "打开文件夹"
         },
         "download": {
-            "heroTitle": "下载离线资源",
-            "heroDesc": "已就绪的资源不会重复下载。",
+            "heroTitle": "准备离线资源",
+            "heroDesc": "只需下载一次，之后无需联网即可使用。",
             "action": "下载",
             "downloadingEnv": "正在下载…",
             "verifying": "正在校验…",
@@ -43,13 +38,12 @@
             "finish": "完成",
             "retry": "重试",
             "skip": "跳过",
-            "itemMt": "字幕翻译",
-            "bundled": "已内置",
             "etaSeconds": "剩余约 {{seconds}} 秒",
             "etaMinutes": "剩余约 {{minutes}} 分 {{seconds}} 秒",
             "etaLong": "剩余超过 1 小时",
             "later": "也可以跳过，稍后在「设置 → 服务与资源」中下载。",
-            "notInstalled": "未安装"
+            "pack": "离线资源包",
+            "packSize": "需下载约 {{size}} MB"
         },
         "manual": {
             "title": "手动下载",
