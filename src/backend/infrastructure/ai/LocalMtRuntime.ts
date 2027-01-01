@@ -45,7 +45,10 @@ class TranslationProcess {
         return result.value;
     }
 
-    /** 启动期间允许队列取消；发出批次后仅响应强取消，避免错读上一批结果。 */
+    /**
+     * 按输入顺序返回每句推理结果，保留空字符串供业务层判断。
+     * 启动期间允许队列取消，发出批次后仅响应强取消，避免错读上一批结果。
+     */
     async translate(texts: string[], signal: AbortSignal, queueSignal?: AbortSignal): Promise<string[]> {
         /** 中断进程，下一批重新建立管道。 */
         const abort = () => { this.child.kill(); };
@@ -65,9 +68,11 @@ class TranslationProcess {
             this.child.stdin.write(JSON.stringify(texts) + '\n');
             const result: unknown = JSON.parse(await this.read());
             signal.throwIfAborted();
-            if (!Array.isArray(result) || result.length !== texts.length
-                || !result.every(item => typeof item === 'string' && item.trim())) {
-                throw new Error('内置翻译返回的条数不一致或译文为空');
+            if (!Array.isArray(result) || !result.every(item => typeof item === 'string')) {
+                throw new Error('内置翻译未返回字符串数组');
+            }
+            if (result.length !== texts.length) {
+                throw new Error(`内置翻译返回的条数不一致：应为 ${texts.length} 条，实际 ${result.length} 条`);
             }
             return result.map(item => item.trim());
         } catch (error) {

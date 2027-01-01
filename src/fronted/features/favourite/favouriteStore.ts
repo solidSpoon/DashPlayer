@@ -107,7 +107,7 @@ const useFavouriteClip = create(
 );
 
 /**
- * 加载与翻译（去掉 srtTender，直接基于 clip_content 批量翻译）
+ * 切换收藏片段时只请求尚未处理的原文，空译文也算已处理。退出播放后清空本次结果。
  */
 useFavouriteClip.subscribe(
   (s) => s.playInfo?.video.clip_content,
@@ -122,7 +122,7 @@ useFavouriteClip.subscribe(
     const currentHolder = useFavouriteClip.getState().transMap;
     const param = clipContent
       .filter((s) => StrUtil.isNotBlank(s.contentEn))
-      .filter((s) => !currentHolder.get(s.contentEn))
+      .filter((s) => currentHolder.get(s.contentEn) === undefined)
       .map((s) => s.contentEn);
     getRendererLogger('useFavouriteClip').debug('clip content translation param', { param });
 
