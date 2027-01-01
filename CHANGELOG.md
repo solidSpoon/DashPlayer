@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.8.2](https://github.com/solidSpoon/DashPlayer/compare/v7.8.1...v7.8.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* 内置字幕翻译保留同批有效译文，空译文不再触发重试 ([fb596ef](https://github.com/solidSpoon/DashPlayer/commit/fb596ef2f363f673584ffa6a1f8b6be78fd8240f))
+* 内置字幕翻译遇到空译文时保留同批有效结果 ([b626231](https://github.com/solidSpoon/DashPlayer/commit/b626231f87706c9a4155b0635cc075bd6219b2c9))
+
 ## [7.8.1](https://github.com/solidSpoon/DashPlayer/compare/v7.8.0...v7.8.1) (2027-01-01)
 
 
