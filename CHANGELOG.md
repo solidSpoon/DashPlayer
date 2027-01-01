@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [7.8.0](https://github.com/solidSpoon/DashPlayer/compare/v7.7.1...v7.8.0) (2027-01-01)
+
+
+### Features
+
+* 内置 TinyTranslate 替换本地字幕英译中模型 ([bc758fa](https://github.com/solidSpoon/DashPlayer/commit/bc758fa4c72effa1ad8e4d59305f431baad674f7))
+* 内置 TinyTranslate 替换本地字幕英译中模型 ([5c5a776](https://github.com/solidSpoon/DashPlayer/commit/5c5a776b7f325758c73b9d05d6e2d5b93539c8bf))
+
+
+### Bug Fixes
+
+* 初始化各步骤统一复用并排的品牌字母和小星星 ([80cfdad](https://github.com/solidSpoon/DashPlayer/commit/80cfdad07573e39ccfa01fb2c3b1f0370ce036ba))
+* 初始化和升级引导统一展示离线资源包及整体进度 ([bb663c7](https://github.com/solidSpoon/DashPlayer/commit/bb663c789cdc269706afe1246300c76613011e49))
+* 固定引导页欢迎图、标题和操作位置并消除首页加载跳变 ([daf1046](https://github.com/solidSpoon/DashPlayer/commit/daf1046c44ecde1e30308c1ba138e6cafd7a8eb7))
+* 离线资源下载引导复用首页欢迎区样式 ([9782cef](https://github.com/solidSpoon/DashPlayer/commit/9782cef3a2b4ca0d58b73b24fa10d84ba755b70e))
+* 突出资源下载操作并将字幕提示移至空白首页 ([5e98f52](https://github.com/solidSpoon/DashPlayer/commit/5e98f526b785eccff4c2414575cb45dc3f4e744d))
+* 统一首次引导的路径选择、资源下载与字幕提示样式 ([b41537c](https://github.com/solidSpoon/DashPlayer/commit/b41537ca5bea20af0267a77546cafa06f8ceb9c7))
+* 让初始化引导的小星星靠近字母并保持首页角度 ([a59b1f0](https://github.com/solidSpoon/DashPlayer/commit/a59b1f0ea790193ed871a812e83662a44e3e7784))
+
 ## [7.7.1](https://github.com/solidSpoon/DashPlayer/compare/v7.7.0...v7.7.1) (2026-12-31)
 
 
