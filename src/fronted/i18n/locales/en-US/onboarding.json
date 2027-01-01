@@ -13,7 +13,7 @@
             "chooseFolder": "Choose folder",
             "saved": "Location updated",
             "unavailable": "This folder is not available right now — please pick another one.",
-            "note": "These resources take about 1 GB, so pick a location with enough space. You can change this later in Settings → Storage."
+            "note": "These resources take about 730 MB, so pick a location with enough space. You can change this later in Settings → Storage."
         },
         "models": {
             "ttsTitle": "Word & Sentence Pronunciation",
@@ -25,7 +25,6 @@
             "copyPath": "Copy path",
             "openFolder": "Open folder",
             "ttsSize": "88 MB",
-            "mtSize": "296 MB",
             "transcriptionSize": "640 MB",
             "ttsDesc": "Listen to words and example sentences as you look them up",
             "mtDesc": "Translate English subtitles into Chinese",
@@ -45,6 +44,7 @@
             "retry": "Retry",
             "skip": "Skip",
             "itemMt": "Subtitle translation",
+            "bundled": "Built in",
             "etaSeconds": "about {{seconds}}s left",
             "etaMinutes": "about {{minutes}}m {{seconds}}s left",
             "etaLong": "over 1 hour left",

@@ -15,8 +15,8 @@ interface ModelConfig {
     id: string;
     files: readonly ModelFile[];
     sources: readonly ModelSource[];
-    semaphore: 'localMt' | 'tts';
-    progress: 'settings/local-mt-download-progress' | 'settings/tts-model-download-progress';
+    semaphore: 'tts';
+    progress: 'settings/tts-model-download-progress';
 }
 
 const IDLE_UNLOAD_MS = 15 * 60 * 1000;

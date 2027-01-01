@@ -23,9 +23,6 @@ vi.mock('@/fronted/features/settings/settingsApi', () => ({
         downloadWhisperCppModel: vi.fn(),
         cancelTtsModelDownload: vi.fn(),
         cancelWhisperCppModelDownload: vi.fn(),
-        getLocalMtStatus: vi.fn(),
-        downloadLocalMt: vi.fn(),
-        cancelLocalMtDownload: vi.fn(),
         getEngineSelection: vi.fn(),
         saveEngineSelection: vi.fn(),
     },
@@ -56,8 +53,8 @@ const NOT_READY = {
 /** 已下载就绪的模型状态。 */
 const READY = { ...NOT_READY, ready: true };
 
-/** 构造多文件资源的安装状态，区分发音与翻译目录。 */
-function fileStatus(ready: boolean, directory = 'opus-mt-en-zh'): FileModelStatus {
+/** 构造指定目录的发音资源安装状态。 */
+function fileStatus(ready: boolean, directory: string): FileModelStatus {
     return {
         ready,
         phase: 'idle',
@@ -86,7 +83,6 @@ describe('OnboardingView Component', () => {
         });
         vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(false, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(NOT_READY);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(false));
         vi.mocked(settingsApi.getEngineSelection).mockResolvedValue({
             openai: {
                 enableSentenceLearning: false,
@@ -112,7 +108,6 @@ describe('OnboardingView Component', () => {
 
     it('升级时只补发音资源，下载完成直接回首页并保留原有引擎设置', async () => {
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(READY);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
         const View = () => {
             const [done, setDone] = React.useState(false);
             return done ? <h1>首页</h1> : <OnboardingView upgrade onCompleted={() => setDone(true)} />;
@@ -121,7 +116,8 @@ describe('OnboardingView Component', () => {
         expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
         expect(screen.getByText('steps.download.itemMt')).toBeDefined();
         expect(screen.getByText('steps.models.transcriptionTitle')).toBeDefined();
-        expect(await screen.findAllByText('steps.download.ready')).toHaveLength(2);
+        expect(await screen.findByText('steps.download.ready')).toBeDefined();
+        expect(screen.getByText('steps.download.bundled')).toBeDefined();
         expect(screen.getByText('steps.models.ttsSize')).toBeDefined();
         const action = screen.getByText('steps.download.action');
         await waitFor(() => expect(action.closest('button')?.disabled).toBe(false));
@@ -143,16 +139,12 @@ describe('OnboardingView Component', () => {
         await waitFor(() => {
             expect(settingsApi.getTtsModelStatus).toHaveBeenCalled();
             expect(settingsApi.getWhisperCppModelStatus).toHaveBeenCalled();
-            expect(settingsApi.getLocalMtStatus).toHaveBeenCalled();
         });
     });
 
-    it('下载会依次处理三项资源，全部完成后保存配置并切到核显引擎', async () => {
+    it('下载会依次处理发音和字幕识别资源，全部完成后保存配置并切到核显引擎', async () => {
         // 模拟真实时序：下载完成后对应模型状态变为就绪
-        let mtReady = false;
         let whisperReady = false;
-        vi.mocked(settingsApi.getLocalMtStatus).mockImplementation(async () => fileStatus(mtReady));
-        vi.mocked(settingsApi.downloadLocalMt).mockImplementation(async () => { mtReady = true; });
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockImplementation(async () => (whisperReady ? READY : NOT_READY));
         vi.mocked(settingsApi.downloadWhisperCppModel).mockImplementation(async () => {
             whisperReady = true;
@@ -168,7 +160,6 @@ describe('OnboardingView Component', () => {
         await waitFor(() => {
             expect(settingsApi.downloadTtsModel).toHaveBeenCalled();
             expect(settingsApi.downloadWhisperCppModel).toHaveBeenCalled();
-            expect(settingsApi.downloadLocalMt).toHaveBeenCalled();
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
                 expect.objectContaining({
                     providers: expect.objectContaining({
@@ -194,12 +185,11 @@ describe('OnboardingView Component', () => {
         await waitFor(() => {
             expect(screen.getByText('网络中断')).toBeDefined();
         });
-        // 失败后不再继续后面的项，也不进入完成页
-        expect(settingsApi.downloadLocalMt).not.toHaveBeenCalled();
+        // 失败后不进入完成页
         expect(markOnboardingCompleted).not.toHaveBeenCalled();
     });
 
-    it('跳过下载时保存保守配置', async () => {
+    it('跳过下载仍启用内置英译中', async () => {
         render(<OnboardingView />);
         await waitFor(() => expect(screen.getByText('nextStep').closest('button')?.disabled).toBe(false));
         fireEvent.click(screen.getByText('nextStep'));
@@ -210,7 +200,7 @@ describe('OnboardingView Component', () => {
             expect(settingsApi.saveEngineSelection).toHaveBeenCalledWith(
                 expect.objectContaining({
                     providers: expect.objectContaining({
-                        subtitleTranslationEngine: 'none',
+                        subtitleTranslationEngine: 'local-mt',
                         dictionaryEngine: 'none',
                     }),
                 })
@@ -242,7 +232,6 @@ describe('OnboardingView Component', () => {
         const readyStatus = { ...NOT_READY, ready: true };
         vi.mocked(settingsApi.getTtsModelStatus).mockResolvedValue(fileStatus(true, 'voices'));
         vi.mocked(settingsApi.getWhisperCppModelStatus).mockResolvedValue(readyStatus);
-        vi.mocked(settingsApi.getLocalMtStatus).mockResolvedValue(fileStatus(true));
         const onCompleted = vi.fn();
         render(<OnboardingView onCompleted={onCompleted} />);
 

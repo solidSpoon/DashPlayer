@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import logoLight from '../../../../assets/logo-light.png';
 import logoDark from '../../../../assets/logo-dark.png';
-import { LOCAL_MT_MODEL_FILES } from '@/common/contracts/local-mt';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
@@ -32,8 +31,8 @@ import toast from 'react-hot-toast';
 
 export const CURRENT_ONBOARDING_VERSION = '2';
 
-/** 离线资源包内三项资源的标识；数组顺序即下载顺序（先小后大）。 */
-type BundleItemKey = 'tts' | 'transcription' | 'mt';
+/** 离线资源包内两项资源的标识；数组顺序即下载顺序（先小后大）。 */
+type BundleItemKey = 'tts' | 'transcription';
 
 /** 网速的指数滑动平均系数，抑制进度事件抖动。 */
 const SPEED_SMOOTHING = 0.3;
@@ -98,10 +97,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const [statusError, setStatusError] = useState<string | null>(null);
     const [choosingStorage, setChoosingStorage] = useState(false);
 
-    // 资源包内三项资源的状态（识别一项固定检测 whisper.cpp 核显引擎，GPU 优先）
+    // 资源包内两项资源的状态（识别一项固定检测 whisper.cpp 核显引擎，GPU 优先）
     const [ttsStatus, setTtsStatus] = useState<FileModelStatus | null>(null);
     const [transcriptionStatus, setTranscriptionStatus] = useState<ModelInstallationStatusVO | null>(null);
-    const [localMtStatus, setLocalMtStatus] = useState<FileModelStatus | null>(null);
 
     // 下载过程
     const [downloadingBundle, setDownloadingBundle] = useState(false);
@@ -122,9 +120,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     /** 首次与升级都读取完整资源清单，升级只跳过存储位置的检查。 */
     const refreshAllStatuses = React.useCallback(async () => {
         try {
-            const [storage, tts, transcription, mt] = await Promise.all([
+            const [storage, tts, transcription] = await Promise.all([
                 upgrade ? null : settingsApi.getStorageStatus(), settingsApi.getTtsModelStatus(),
-                settingsApi.getWhisperCppModelStatus(), settingsApi.getLocalMtStatus(),
+                settingsApi.getWhisperCppModelStatus(),
             ]);
             if (storage) {
                 setStoragePath(storage.resolvedPath);
@@ -132,7 +130,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
             }
             setTtsStatus(tts);
             setTranscriptionStatus(transcription);
-            setLocalMtStatus(mt);
             setStatusError(null);
         } catch (error) {
             setStatusError(error instanceof Error ? error.message : String(error));
@@ -201,11 +198,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         };
         window.addEventListener('tts-model-download-progress', handleProgress);
         window.addEventListener('whisper-cpp-model-download-progress', handleProgress);
-        window.addEventListener('local-mt-download-progress', handleProgress);
         return () => {
             window.removeEventListener('tts-model-download-progress', handleProgress);
             window.removeEventListener('whisper-cpp-model-download-progress', handleProgress);
-            window.removeEventListener('local-mt-download-progress', handleProgress);
         };
     }, [refreshAllStatuses, trackProgress]);
 
@@ -255,7 +250,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
         }
     };
 
-    /** 资源包内的三项资源；顺序即下载顺序。 */
+    /** 资源包内的两项资源；顺序即下载顺序。 */
     const resources: BundleEntry[] = [
         {
             key: 'tts',
@@ -276,17 +271,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
             run: async () => { await settingsApi.downloadWhisperCppModel(); },
             cancel: async () => { await settingsApi.cancelWhisperCppModelDownload(); },
         },
-        {
-            key: 'mt',
-            title: t('steps.download.itemMt'),
-            ready: localMtStatus?.ready ?? false,
-            urls: localMtStatus?.downloadUrls ?? null,
-            targetPath: localMtStatus?.modelPath ?? null,
-            run: async () => { await settingsApi.downloadLocalMt(); },
-            cancel: async () => { await settingsApi.cancelLocalMtDownload(); },
-        },
     ];
-    // 三项始终展示，升级只将发音加入下载队列。
+    // 两项始终展示，升级只将发音加入下载队列。
     const bundleEntries = upgrade ? resources.filter(entry => entry.key === 'tts') : resources;
     const pendingEntries = bundleEntries.filter((entry) => !entry.ready);
     const allReady = pendingEntries.length === 0;
@@ -315,7 +301,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     /**
      * 首次设置保存引擎并展示使用技巧，升级只记录版本并返回首页。
      *
-     * 字幕翻译只在轻量模型确实就绪时才指向它，否则关闭：避免存下一个指向未下载模型的引擎。
+     * 首次设置使用内置英译中，跳过离线资源下载也可直接翻译。
      * 词典固定走内置词库（引擎关闭），超出词库的查询留到设置页再配。
      */
     const finishOnboarding = async () => {
@@ -326,15 +312,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                 onCompleted?.();
                 return;
             }
-            const [current, localMt] = await Promise.all([
-                settingsApi.getEngineSelection(),
-                settingsApi.getLocalMtStatus(),
-            ]);
+            const current = await settingsApi.getEngineSelection();
             await settingsApi.saveEngineSelection({
                 ...current,
                 providers: {
                     ...current.providers,
-                    subtitleTranslationEngine: localMt.ready ? 'local-mt' : 'none',
+                    subtitleTranslationEngine: 'local-mt',
                     dictionaryEngine: 'none',
                 },
             });
@@ -413,13 +396,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
 
     const step = screen === 'storage' ? 1 : screen === 'done' ? 3 : 2;
     const busy = finishing || downloadingBundle;
-    const icons = { tts: Volume2, transcription: Captions, mt: Languages };
+    const icons = { tts: Volume2, transcription: Captions };
     const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
     const intro = screen === 'storage' || screen === 'download';
     const message = statusError || bundleError;
     const manualEntry = resources.find(entry => entry.key === manualKey);
     const targetPath = manualEntry?.targetPath;
-    const files = manualKey === 'tts' ? TTS_FILES : manualKey === 'mt' ? LOCAL_MT_MODEL_FILES : [];
+    const files = manualKey === 'tts' ? TTS_FILES : [];
 
     return (
         <div className="flex h-screen w-full flex-col bg-background text-foreground select-none">
@@ -504,6 +487,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                             </div>
                                         );
                                     })}
+                                    <div className="flex h-[74px] items-center gap-3">
+                                        <Languages className="size-5 shrink-0" />
+                                        <div className="min-w-0 flex-1">
+                                            <h2 className="ui-body truncate font-medium">{t('steps.download.itemMt')}</h2>
+                                            <p className="ui-caption truncate">{t('steps.models.mtDesc')}</p>
+                                        </div>
+                                        <span className="ui-meta">{t('steps.download.bundled')}</span>
+                                    </div>
                                 </section>
                                 <div className="mt-4 h-14" aria-live="polite">
                                     {message ? (

@@ -28,7 +28,6 @@ import {
     buildSubtitleStorageMode,
     type SubtitleTranslationStorageMode,
 } from '@/backend/services/subtitle-translation/SubtitleTranslationStorageMode';
-import { LOCAL_MT_MODEL_ID } from '@/common/contracts/local-mt';
 import { ConcurrencyCancelledError } from '@/backend/utils/concurrency';
 import {
     resolveSubtitleStyleWithSignature,
@@ -40,6 +39,8 @@ import type {
     TranslationProvider,
 } from '@/common/types/TranslationResult';
 import TimeUtil from '@/common/utils/TimeUtil';
+
+const LOCAL_MT_MODEL_ID = 'tinytranslate-en-zh';
 
 /** 轻量引擎不使用上下文和翻译风格，主动选择和故障回退共用此分区。 */
 const LIGHTWEIGHT_MODE = buildSubtitleStorageMode('local-mt', LOCAL_MT_MODEL_ID, 'zh', '');

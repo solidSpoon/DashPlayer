@@ -440,7 +440,6 @@ const ServiceResourceSetting: React.FC = () => {
                             ])}
                             ttsStatus={resourceStatus?.tts ?? null}
                             transcriptionStatus={resourceStatus?.transcription ?? null}
-                            localMtStatus={resourceStatus?.localMt ?? null}
                             onRefresh={() => { void refreshResourceStatus(); }}
                         />
                         <PiRuntimeCard capabilities={renderCapabilityIcons([CAPABILITY_DOWNLOAD, CAPABILITY_SENTENCE])} />

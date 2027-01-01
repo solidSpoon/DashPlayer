@@ -59,8 +59,7 @@ export interface ConcurrencyProfiles {
  */
 export const defaultConcurrencyProfiles: ConcurrencyProfiles = {
     semaphore: {
-        // 轻量翻译模型在本进程内推理（onnxruntime），会话级并发安全但内存/算力
-        // 收益有限，按串行配额，与安装/删除任务互斥。
+        // 内置翻译进程共用一对管道，同一时间只允许一批请求。
         localMt: { capacity: 1 },
         transcription: { capacity: 1 },
         ffmpeg: { capacity: 5 },

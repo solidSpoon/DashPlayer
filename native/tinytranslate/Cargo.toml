@@ -1,0 +1,13 @@
+[package]
+name = "dash-tinytranslate"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tinytranslate = { path = ".cache/upstream" }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+strip = true
