@@ -11,7 +11,8 @@ const backgroundsOnly = process.argv.includes('--backgrounds-only');
 const installOnly = process.argv.includes('--install-only');
 const studyOnly = process.argv.includes('--study-only');
 const connectionOnly = process.argv.includes('--connection-only');
-if ([backgroundsOnly, installOnly, studyOnly, connectionOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
+const onboardingOnly = process.argv.includes('--onboarding-only');
+if ([backgroundsOnly, installOnly, studyOnly, connectionOnly, onboardingOnly].filter(Boolean).length > 1) throw new Error('请只选择一组要导出的素材');
 const bundle = await build({
     entryPoints: [fileURLToPath(new URL(backgroundsOnly ? './installers.mjs' : './connection.mjs', import.meta.url))],
     bundle: true,
@@ -27,11 +28,11 @@ try {
     await page.evaluate(bundle.outputFiles[0].text);
     const studyModes = ['hello', 'read', 'think'];
     const connectionModes = ['welcome', 'rest', 'waiting', 'error', 'success'];
-    /** 按动作名、帧数和像素高度导出透明素材。连接页使用固定宽高比。安装动画按整周期采样，避免重复末帧。 */
+    /** 按动作名、帧数和像素高度导出透明素材。连接页使用固定宽高比。安装和初始化动画按整周期采样，避免重复末帧。 */
     async function render(mode, count, size = 160) {
         const frames = [];
         for (let i = 0; i < count; i++) {
-            const progress = count === 1 ? 0 : i / (mode === 'install' ? count : count - 1);
+            const progress = count === 1 ? 0 : i / (mode === 'install' || mode === 'onboarding' ? count : count - 1);
             const data = await page.evaluate(
                 ({ mode, progress, size, connection }) => connection
                     ? window.renderConnection(mode, progress) : window.renderStar(mode, progress, size),
@@ -61,6 +62,10 @@ try {
             execFileSync('cwebp', ['-lossless', join(temp, mode + '-sheet.png'), '-o', output]);
             return output;
         }
+        if (mode === 'onboarding') {
+            execFileSync('img2webp', ['-loop', '0', '-lossless', '-d', '60', ...frames, '-o', output]);
+            return output;
+        }
         const blink = mode === 'blink';
         const inputs = frames.flatMap((file, index) => ['-d', blink && index === 0 ? '5500' : '40', file]);
         execFileSync('img2webp', ['-loop', blink ? '0' : '1', '-lossless', ...inputs, '-o', output]);
@@ -72,18 +77,23 @@ try {
         const images = await page.evaluate((url) => window.renderInstallers(url), 'data:image/png;base64,' + icon);
         for (const [name, data] of Object.entries(images)) writeFileSync(new URL(name, assets), Buffer.from(data, 'base64'));
     }
-    if (!backgroundsOnly && !installOnly) {
+    const all = !backgroundsOnly && !installOnly && !studyOnly && !connectionOnly && !onboardingOnly;
+    if (all || onboardingOnly) {
+        copyFileSync(await render('onboarding', 100, 300), join(destination, 'onboarding.webp'));
+        copyFileSync(join(temp, 'onboarding-0.png'), join(destination, 'onboarding.png'));
+    }
+    if (all || connectionOnly || studyOnly) {
         for (const mode of connectionOnly ? connectionModes : studyOnly ? studyModes : [...studyModes, ...connectionModes]) {
             const sheet = await render(mode, 32, 192);
             const prefix = connectionModes.includes(mode) ? 'connection-' : '';
             copyFileSync(sheet, join(destination, prefix + mode + '-frames.webp'));
         }
     }
-    if (!backgroundsOnly && !studyOnly && !connectionOnly) {
+    if (all || installOnly) {
         const installer = await render('install', 56, 480);
         copyFileSync(installer, new URL('../../assets/icons/install.gif', import.meta.url));
     }
-    if (!backgroundsOnly && !installOnly && !studyOnly && !connectionOnly) {
+    if (all) {
         const files = {
             'idle.png': await render('idle', 1, 512),
             'smile.png': await render('smile', 1, 512),

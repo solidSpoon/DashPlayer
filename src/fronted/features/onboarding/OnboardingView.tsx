@@ -5,7 +5,8 @@ import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
 import './OnboardingView.css';
 import '@/fronted/components/layout/LaunchWelcome.css';
-import '@/fronted/components/layout/BrandDuet.css';
+import stillDuet from '../../../../assets/brand/star/onboarding.png';
+import animatedDuet from '../../../../assets/brand/star/onboarding.webp';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
 import {
     CheckCircle2,
@@ -419,9 +420,10 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                 {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 2</span>}
             </div>
             <main className="launch-content onboarding-content flex-1" data-empty="true">
-                <div className="launch-welcome grid h-32 place-items-center" aria-hidden="true">
-                    <div className="onboarding-duet aspect-4/3 w-36" />
-                </div>
+                <picture className="launch-welcome flex h-32 items-center justify-center">
+                    <source media="(prefers-reduced-motion: reduce)" srcSet={stillDuet} />
+                    <img width={144} height={108} src={animatedDuet} alt="" />
+                </picture>
                 <div className="launch-heading w-full max-w-[520px]">
                     <div className="w-full">
                         <h1>{t(title)}</h1>

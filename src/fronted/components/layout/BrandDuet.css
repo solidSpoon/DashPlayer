@@ -5,7 +5,7 @@
     inherits: true;
 }
 
-.sidebar-duet, .onboarding-duet {
+.sidebar-duet {
     position: relative;
     background-image: url('../../../../assets/brand/star/dock-frames.webp');
     background-repeat: no-repeat;
@@ -26,9 +26,8 @@
 }
 
 /* 视线层只覆盖并肩首帧的眼睛。起跳即隐藏，落地后自动恢复。 */
-@media (prefers-reduced-motion: no-preference) {
-    .sidebar-duet[aria-pressed="false"]::after,
-    .onboarding-duet::after {
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    .sidebar-duet[aria-pressed="false"]::after {
         content: "";
         position: absolute;
         left: 65%;
@@ -47,30 +46,6 @@
             calc(round(down, var(--eye-frame) / 8, 1) * 100% / 3);
         animation: duet-blink 7s steps(1) infinite;
     }
-}
-
-/* 初始化始终并肩，视线偶尔移向下方，不读取侧栏合体偏好。 */
-@media (prefers-reduced-motion: no-preference) {
-    .onboarding-duet::after {
-        animation: onboarding-gaze 6s steps(1) infinite;
-    }
-}
-
-@media (hover: none) {
-    .sidebar-duet[aria-pressed="false"]::after { content: none; }
-}
-
-@keyframes onboarding-gaze {
-    0%, 70% { --eye-frame: 12; }
-    18%, 68% { --eye-frame: 16; }
-    20% { --eye-frame: 20; }
-    43% { --eye-frame: 21; }
-    55% { --eye-frame: 22; }
-    66% { --eye-frame: 21; }
-    84%, 86% { --eye-frame: 26; }
-    84.5%, 85.5% { --eye-frame: 27; }
-    85% { --eye-frame: 28; }
-    87% { --eye-frame: 12; }
 }
 
 @keyframes duet-blink {

@@ -463,11 +463,28 @@ function drawInstallerFloor(ctx, size) {
     ctx.restore();
 }
 
+/** 初始化沿用侧栏并肩的大小和角度，视线从字母移向下方，每轮六秒。 */
+function onboardingPose(progress) {
+    const frame = progress * 100;
+    const glance = T.MathUtils.smootherstep(frame, 3, 10) - T.MathUtils.smootherstep(frame, 25, 33);
+    const down = T.MathUtils.smootherstep(frame, 44, 53) - T.MathUtils.smootherstep(frame, 79, 90);
+    const blink = bump(frame, 36, 1.65) + bump(frame, 88, 1.7);
+    pose('blink', 1 - blink / 2);
+    dock(0);
+    // 将左侧星角贴近字母弯钩，按网格最低点对齐字母底边。
+    group.position.set(.855, -.71969, .09);
+    for (const { pupil } of eyes) {
+        pupil.position.x -= .018 + .049 * glance + .024 * down;
+        pupil.position.y += .052 * glance - .055 * down;
+    }
+}
+
 /** 按指定像素高度缩采样透明单帧。桌面帧向两侧扩展视野，其他动作保持正方形。 */
 window.renderStar = function renderStar(mode, progress, size) {
     const installer = mode === 'install';
     const gaze = mode === 'gaze';
-    const docking = mode === 'dock' || gaze;
+    const onboarding = mode === 'onboarding';
+    const docking = mode === 'dock' || gaze || onboarding;
     const aspect = docking ? 4 / 3 : 1;
     // 安装窗口按四倍边长渲染，再缩采样以保留眼睛和嘴角的细节。
     const height = installer ? 1920 : 768;
@@ -494,6 +511,8 @@ window.renderStar = function renderStar(mode, progress, size) {
             pose('blink', (index - 25) / 6);
         }
         dock(0);
+    } else if (onboarding) {
+        onboardingPose(progress);
     } else if (docking) {
         pose(u > .62 && u < .87 ? 'smile' : 'idle', u);
         dock(u);
@@ -523,7 +542,12 @@ window.renderStar = function renderStar(mode, progress, size) {
         ctx.drawImage(canvas, -size * 208 / 240, -size * 132 / 240, size * aspect, size);
         return frame.toDataURL('image/png').split(',')[1];
     }
-    if (paired || docking) drawLetter(ctx, size, u, docking, installer);
+    if (onboarding) {
+        ctx.save();
+        ctx.translate(size * 26 / 300, 0);
+        drawLetter(ctx, size, 0, true, false);
+        ctx.restore();
+    } else if (paired || docking) drawLetter(ctx, size, u, docking, installer);
     if (installer) {
         // 星星的投影仅落在贴纸上，避免在透明背景上产生硬色块。
         ctx.save();
@@ -535,7 +559,7 @@ window.renderStar = function renderStar(mode, progress, size) {
         ctx.restore();
     }
     // 玩偶落稳后淡出，反向播放时在起跳前恢复表情。
-    if (docking) ctx.globalAlpha = 1 - T.MathUtils.smoothstep(u, .77, .94);
+    if (docking && !onboarding) ctx.globalAlpha = 1 - T.MathUtils.smoothstep(u, .77, .94);
     ctx.drawImage(canvas, 0, 0, frame.width, frame.height);
     if (installer) drawInstallerFloor(ctx, size);
     return frame.toDataURL('image/png').split(',')[1];
