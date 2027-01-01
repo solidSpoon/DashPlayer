@@ -108,7 +108,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .launch-heading, .launch-link, .launch-covers > *, .launch-earlier {
+    .launch-layout [data-empty="false"] .launch-heading,
+    .launch-layout [data-empty="false"] .launch-link, .launch-covers > *, .launch-earlier {
         animation: launch-rise .38s cubic-bezier(.2,.75,.25,1) backwards;
     }
     .launch-link { animation-delay: 45ms; }

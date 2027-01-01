@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation as useI18nTranslation } from 'react-i18next';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
+import './OnboardingView.css';
 import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
 import {
@@ -408,29 +409,27 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
             <header className="relative z-20 h-9 shrink-0">
                 <TitleBar className="top-0 left-0 h-9 w-full" />
             </header>
-            {(!upgrade || canGoBack) && (
-                <div className="mx-auto flex h-9 w-full max-w-[580px] shrink-0 items-center justify-between px-4">
-                    {canGoBack && (
-                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen(screen === 'manual' ? 'download' : 'storage')}>
-                            <ArrowLeft />{t('steps.manual.back')}
-                        </Button>
-                    )}
-                    {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 2</span>}
-                </div>
-            )}
-            <main className="launch-content flex-1" data-empty="true">
+            <div className="mx-auto flex h-9 w-full max-w-[580px] shrink-0 items-center justify-between px-4">
+                {canGoBack && (
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen(screen === 'manual' ? 'download' : 'storage')}>
+                        <ArrowLeft />{t('steps.manual.back')}
+                    </Button>
+                )}
+                {!upgrade && <span className="ui-meta ml-auto tabular-nums">{step} / 2</span>}
+            </div>
+            <main className="launch-content onboarding-content flex-1" data-empty="true">
                 <LaunchWelcome />
                 <div className="launch-heading w-full max-w-[520px]">
                     <div className="w-full">
                         <h1>{t(title)}</h1>
                         {screen === 'download' && (
-                            <div className="mt-2 flex h-12 w-full flex-col items-center justify-center tabular-nums" aria-live="polite">
+                            <div className="onboarding-details mt-2 flex w-full flex-col items-center justify-center tabular-nums" aria-live="polite">
                                 {message ? (
                                     <p role="alert" className="max-h-full overflow-y-auto text-sm break-words text-destructive select-text">{message}</p>
                                 ) : downloadingBundle ? (
-                                    <div className="w-full max-w-xs">
+                                    <div className="h-16 w-full max-w-xs pt-2">
                                         <Progress value={overallPercent} className="h-1.5" />
-                                        <div className="ui-meta mt-2 flex justify-between gap-2">
+                                        <div className="ui-meta mt-2 grid gap-0.5">
                                             <span>{progressLabel} {overallPercent}%</span>
                                             <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
                                         </div>
@@ -447,20 +446,20 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                             </div>
                         )}
                         {screen === 'storage' && (
-                            <>
-                                <p className="mt-2 text-muted-foreground">{t('steps.storage.heroDesc')}</p>
-                                <div className="ui-body mx-auto mt-5 flex h-12 max-w-md items-center gap-3 rounded-2xl bg-[var(--pill)] px-4">
+                            <div className="onboarding-details mt-2 flex flex-col justify-between">
+                                <p className="text-muted-foreground">{t('steps.storage.heroDesc')}</p>
+                                <div className="ui-body mx-auto flex h-12 w-full max-w-md shrink-0 items-center gap-3 rounded-2xl bg-[var(--pill)] px-4">
                                     <HardDrive className="size-4 shrink-0 text-muted-foreground" />
                                     <span title={storagePath} className="min-w-0 truncate select-text" dir="auto">
                                         {storagePath || t('steps.storage.pathLoading')}
                                     </span>
                                 </div>
-                            </>
+                            </div>
                         )}
                         {screen === 'manual' && <p className="ui-caption mt-2">{t('steps.manual.desc')}</p>}
                     </div>
                     {screen === 'storage' && (
-                        <div className="launch-actions">
+                        <div className="launch-actions onboarding-actions">
                             <Button className="h-10" variant="secondary" disabled={choosingStorage} onClick={handleChooseStorage}>
                                 {choosingStorage ? <Loader2 className="animate-spin" /> : <FolderOpen />}
                                 {t('steps.storage.chooseFolder')}
@@ -475,8 +474,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                         </div>
                     )}
                     {screen === 'download' && (
-                        <div className="flex items-center gap-2">
-                            <Button className="h-10 min-w-32 rounded-full" variant={downloadingBundle ? 'secondary' : 'default'} disabled={finishing || (!ttsStatus && !statusError)}
+                        <div className="onboarding-actions">
+                            <Button className="h-10 rounded-full" variant={downloadingBundle ? 'secondary' : 'default'} disabled={finishing || (!ttsStatus && !statusError)}
                                 onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
                                 {downloadingBundle ? <X /> : allReady ? <CheckCircle2 /> : <Download />}
                                 {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
@@ -500,7 +499,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                     </Button>
                                 ))}
                             </div>
-                            <section className="flex h-48 flex-col gap-1 overflow-y-auto">
+                            <section className="flex h-36 flex-col gap-1 overflow-y-auto">
                                 {manualEntry.urls?.map((url, index) => (
                                     <div key={url} className="flex shrink-0 items-center gap-2">
                                         <span className="ui-control">{t(index ? 'steps.models.backupSource' : 'steps.manual.addressLabel')}</span>
@@ -527,12 +526,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                     )}
                 </div>
                 {screen === 'storage' && (
-                    <p className="ui-caption h-14 max-w-md overflow-y-auto text-center" role="status">
+                    <p className="ui-caption h-14 max-w-md pt-1.5 overflow-y-auto text-center" role="status">
                         {statusError || (storagePath && !storageAvailable ? t('steps.storage.unavailable') : t('steps.storage.note'))}
                     </p>
                 )}
                 {screen === 'download' && (
-                    <div className="h-12">
+                    <div className="flex h-14 items-start">
                         {(!allReady || downloadingBundle) && (
                             <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground"
                                 disabled={finishing || !ttsStatus} onClick={openManualGuide}>

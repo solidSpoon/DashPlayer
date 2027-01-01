@@ -1,0 +1,24 @@
+/* 以可用窗口高度定位欢迎图，手动下载的长内容只向下延伸。 */
+.launch-content.onboarding-content[data-empty="true"] {
+    justify-content: flex-start;
+}
+
+.onboarding-content::before {
+    content: "";
+    flex: 0 0 max(0px, calc(50% - 225px));
+}
+
+.onboarding-details {
+    height: 6rem;
+}
+
+.onboarding-content .onboarding-actions {
+    display: grid;
+    grid-template-columns: 9rem 6.5rem;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+@media (max-width: 540px) {
+    .onboarding-details { height: 7.5rem; }
+}
