@@ -7,8 +7,7 @@ import { Button } from '@/fronted/components/ui/button';
 import { useWatchHistory } from './useWatchHistory';
 import ProjectListItem from '@/fronted/features/file-browser/components/project-list-item';
 import BrandDuet from '@/fronted/components/layout/BrandDuet';
-import idleStar from '../../../../assets/brand/star/idle.png';
-import blinkingStar from '../../../../assets/brand/star/blink.webp';
+import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
 import './HomePage.css';
 import {
     AudioLines,
@@ -113,12 +112,7 @@ const HomePage = () => {
                     ))}
                 </nav>
                 <main className="launch-content scrollbar-none" data-empty={empty}>
-                    {empty && (
-                        <picture className="launch-welcome">
-                            <source media="(prefers-reduced-motion: reduce)" srcSet={idleStar} />
-                            <img width={128} height={128} src={blinkingStar} alt="" />
-                        </picture>
-                    )}
+                    {empty && <LaunchWelcome />}
                     <div className="launch-heading">
                         <div>
                             <h1>{empty ? tc('emptyWatchTitle') : tc('recentWatch')}</h1>

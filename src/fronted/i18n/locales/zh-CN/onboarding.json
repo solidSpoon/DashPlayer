@@ -27,7 +27,6 @@
         },
         "download": {
             "heroTitle": "准备离线资源",
-            "heroDesc": "只需下载一次，之后无需联网即可使用。",
             "action": "下载",
             "downloadingEnv": "正在下载…",
             "verifying": "正在校验…",
@@ -37,13 +36,11 @@
             "ready": "已就绪",
             "finish": "完成",
             "retry": "重试",
-            "skip": "跳过",
+            "skip": "稍后再说",
             "etaSeconds": "剩余约 {{seconds}} 秒",
             "etaMinutes": "剩余约 {{minutes}} 分 {{seconds}} 秒",
             "etaLong": "剩余超过 1 小时",
-            "later": "也可以跳过，稍后在「设置 → 服务与资源」中下载。",
-            "pack": "离线资源包",
-            "packSize": "需下载约 {{size}} MB"
+            "packSize": "约 {{size}} MB，也可以稍后在设置中下载。"
         },
         "manual": {
             "title": "手动下载",
@@ -64,7 +61,8 @@
             "method2Desc": "按住 Ctrl 或 Command，同时选中视频和字幕文件，就可以一起打开。"
         },
         "upgrade": {
-            "label": "资源更新"
+            "label": "资源更新",
+            "title": "离线资源有更新"
         }
     },
     "startUsing": "开始使用"

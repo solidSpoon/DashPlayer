@@ -1,27 +1,3 @@
-.launch-screen {
-    --ink: #202124;
-    --paper: #fdfdfc;
-    --rail: #f1f1ef;
-    --pill: #f1f1ef;
-    --wash: rgb(255 211 107 / 12%);
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    color: var(--ink);
-    background:
-        radial-gradient(ellipse 290px 310px at 7% 9%, var(--wash), transparent),
-        linear-gradient(105deg, var(--rail), transparent 32%), var(--paper);
-    user-select: none;
-}
-
-.dark .launch-screen {
-    --ink: #ededec;
-    --paper: #18191b;
-    --rail: #101113;
-    --pill: #27282c;
-    --wash: rgb(255 198 79 / 7%);
-}
-
 .launch-layout {
     display: grid;
     grid-template-columns: clamp(228px, 21vw, 280px) minmax(0, 1fr);
@@ -60,44 +36,9 @@
 .launch-nav a:last-child { margin-top: auto; }
 .launch-nav a:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 
-.launch-content {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    padding: 17px clamp(22px, 3.5vw, 54px) 32px clamp(16px, 2vw, 32px);
-}
-
-.launch-heading, .launch-actions, .launch-link {
+.launch-link {
     display: flex;
     align-items: center;
-}
-
-.launch-heading {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 22px;
-}
-
-.launch-heading h1 {
-    font: var(--ui-title);
-    letter-spacing: -.02em;
-}
-
-.launch-actions { gap: 10px; }
-.launch-actions button {
-    width: auto;
-    padding-inline: 17px;
-    border: 0;
-    border-radius: 24px;
-    background: var(--pill);
-    box-shadow: none;
-}
-
-.launch-actions svg { color: inherit; }
-.launch-actions button:hover { background: color-mix(in srgb, var(--ink) 8%, var(--pill)); }
-
-.launch-link {
     gap: 12px;
     padding: 8px 9px 8px 18px;
     margin-bottom: 30px;
@@ -136,7 +77,6 @@
 }
 
 /* 让较早记录占满首屏剩余空间，加载按钮排在首屏下方。 */
-.launch-content > * { flex-shrink: 0; }
 .launch-content:has(.launch-earlier) { padding-bottom: 0; }
 .launch-earlier {
     --more-height: 4rem;
@@ -151,20 +91,6 @@
 .launch-page[data-expanded="true"] { min-height: calc(100% + var(--more-height)); }
 .launch-earlier h2 { font: var(--ui-section); margin-bottom: 8px; }
 
-.launch-content[data-empty="true"] {
-    align-items: center;
-    justify-content: safe center;
-    background: radial-gradient(ellipse 45% 36% at 50% 37%, var(--wash), transparent);
-}
-
-.launch-welcome { flex: none; }
-.launch-content[data-empty="true"] .launch-heading {
-    flex-direction: column;
-    text-align: center;
-    gap: 26px;
-}
-
-.launch-content[data-empty="true"] .launch-actions { justify-content: center; }
 .launch-content[data-empty="true"] .launch-link { width: min(100%, 480px); }
 
 @media (max-width: 940px) {
@@ -179,7 +105,6 @@
     .launch-nav { flex: none; flex-direction: row; align-items: center; padding: 4px 12px; }
     .launch-nav a { white-space: nowrap; }
     .launch-brand { width: 64px; margin: 0; }
-    .launch-actions { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

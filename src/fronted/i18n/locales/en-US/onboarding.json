@@ -27,7 +27,6 @@
         },
         "download": {
             "heroTitle": "Set up offline resources",
-            "heroDesc": "Download once to use these resources offline.",
             "action": "Download",
             "downloadingEnv": "Downloading resources…",
             "verifying": "Verifying…",
@@ -37,13 +36,11 @@
             "ready": "Ready",
             "finish": "Finish",
             "retry": "Retry",
-            "skip": "Skip",
+            "skip": "Not now",
             "etaSeconds": "about {{seconds}}s left",
             "etaMinutes": "about {{minutes}}m {{seconds}}s left",
             "etaLong": "over 1 hour left",
-            "later": "You can also skip this step and download later in Settings → Services & Resources.",
-            "pack": "Offline resource pack",
-            "packSize": "About {{size}} MB to download"
+            "packSize": "About {{size}} MB. You can also download later in Settings."
         },
         "manual": {
             "title": "Manual download",
@@ -64,7 +61,8 @@
             "method2Desc": "Hold Ctrl or Command to select the video and subtitle files together."
         },
         "upgrade": {
-            "label": "Resource update"
+            "label": "Resource update",
+            "title": "Offline resource update available"
         }
     },
     "startUsing": "Start using"

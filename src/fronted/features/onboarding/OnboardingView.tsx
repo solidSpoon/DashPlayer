@@ -5,16 +5,18 @@ import logoLight from '../../../../assets/logo-light.png';
 import logoDark from '../../../../assets/logo-dark.png';
 import { Button } from '@/fronted/components/ui/button';
 import { Progress } from '@/fronted/components/ui/progress';
+import LaunchWelcome from '@/fronted/components/layout/LaunchWelcome';
 import TitleBar from '@/fronted/components/layout/TitleBar/TitleBar';
 import {
     CheckCircle2,
+    Clock3,
+    X,
     Copy,
     Download,
     ExternalLink,
     FileVideo,
     Folder,
     FolderOpen,
-    Package,
     HardDrive,
     Loader2,
     ArrowLeft,
@@ -399,17 +401,88 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
     const step = screen === 'storage' ? 1 : screen === 'done' ? 3 : 2;
     const busy = finishing || downloadingBundle;
     const panel = 'rounded-2xl bg-foreground/[0.04] px-5 dark:bg-white/[0.06]';
-    const intro = screen === 'storage' || screen === 'download';
+    const intro = screen === 'storage';
     const message = statusError || bundleError;
     const manualEntry = resources.find(entry => entry.key === manualKey);
     const targetPath = manualEntry?.targetPath;
     const files = manualKey === 'tts' ? TTS_FILES : [];
 
+    const titleBar = (
+        <header className="relative z-20 h-9 shrink-0">
+            <TitleBar className="top-0 left-0 h-9 w-full" />
+        </header>
+    );
+
+    // 沿用首页欢迎区，下载进度和错误只替换说明，不挤动操作区。
+    if (screen === 'download') {
+        return (
+            <div className="launch-screen">
+                {titleBar}
+                {!upgrade && (
+                    <div className="mx-auto flex w-full max-w-[580px] items-center justify-between px-4">
+                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen('storage')}>
+                            <ArrowLeft />{t('steps.manual.back')}
+                        </Button>
+                        <span className="ui-meta tabular-nums">{step} / 3</span>
+                    </div>
+                )}
+                <main className="launch-content flex-1" data-empty="true">
+                    <LaunchWelcome />
+                    <div className="launch-heading w-full max-w-md">
+                        <div className="w-full">
+                            <h1>{t(upgrade ? 'steps.upgrade.title' : 'steps.download.heroTitle')}</h1>
+                            <div className="mt-2 flex h-12 flex-col items-center justify-center tabular-nums" aria-live="polite">
+                                {message ? (
+                                    <p role="alert" className="max-h-full overflow-y-auto text-sm break-words text-destructive select-text">{message}</p>
+                                ) : downloadingBundle ? (
+                                    <div className="w-full max-w-xs">
+                                        <Progress value={overallPercent} className="h-1.5" />
+                                        <div className="ui-meta mt-2 flex justify-between gap-2">
+                                            <span>{progressLabel} {overallPercent}%</span>
+                                            <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
+                                        </div>
+                                    </div>
+                                ) : !ttsStatus ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                ) : allReady ? (
+                                    <p className="flex items-center gap-2 text-muted-foreground">
+                                        <CheckCircle2 className="size-4" />{t('steps.download.ready')}
+                                    </p>
+                                ) : (
+                                    <p className="text-muted-foreground">{t('steps.download.packSize', { size: pendingMB })}</p>
+                                )}
+                            </div>
+                        </div>
+                        <div className="launch-actions">
+                            <Button className="h-10 min-w-28" variant="secondary" disabled={finishing || (!ttsStatus && !statusError)}
+                                onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
+                                {downloadingBundle ? <X /> : allReady ? <CheckCircle2 /> : <Download />}
+                                {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
+                                    : allReady ? t('steps.download.finish') : t(bundleError ? 'steps.download.retry' : 'steps.download.action')}
+                            </Button>
+                            {(!allReady || downloadingBundle) && (
+                                <Button className="h-10 min-w-28" variant="secondary" disabled={busy} onClick={finishOnboarding}>
+                                    <Clock3 />{t('steps.download.skip')}
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="h-12">
+                        {(!allReady || downloadingBundle) && (
+                            <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground"
+                                disabled={finishing || !ttsStatus} onClick={openManualGuide}>
+                                {t('steps.models.manualGuideTitle')}
+                            </Button>
+                        )}
+                    </div>
+                </main>
+            </div>
+        );
+    }
+
     return (
         <div className="flex h-screen w-full flex-col bg-background text-foreground select-none">
-            <header className="relative z-20 h-9 shrink-0">
-                <TitleBar className="top-0 left-0 h-9 w-full" />
-            </header>
+            {titleBar}
             <main className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-6 pb-8">
                 <div className="mx-auto w-full max-w-[580px] pt-[clamp(16px,calc(45vh-220px),240px)]">
                     <div className="mb-7 flex items-center justify-between gap-3">
@@ -462,62 +535,6 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onCompleted, upg
                                             {t('nextStep')}<ArrowRight className="size-4" />
                                         </Button>
                                     )}
-                                </div>
-                            </>
-                        )}
-
-                        {screen === 'download' && (
-                            <>
-                                <section className={panel + ' flex flex-col items-center justify-center gap-4'}>
-                                    <div className="flex size-14 items-center justify-center rounded-2xl bg-background">
-                                        {allReady && !downloadingBundle
-                                            ? <CheckCircle2 className="size-7 text-emerald-600 dark:text-emerald-400" />
-                                            : <Package className="size-7" />}
-                                    </div>
-                                    <h2 className="ui-body font-medium">{t('steps.download.pack')}</h2>
-                                    <div className="h-10 w-full max-w-sm text-center tabular-nums" aria-live="polite">
-                                        {downloadingBundle ? (
-                                            <>
-                                                <Progress value={overallPercent} className="h-1.5" />
-                                                <div className="ui-meta mt-2 flex justify-between gap-2">
-                                                    <span>{progressLabel} {overallPercent}%</span>
-                                                    <span>{[live.speed > 0 && formatSpeed(live.speed), remainingLabel].filter(Boolean).join(' · ')}</span>
-                                                </div>
-                                            </>
-                                        ) : !ttsStatus ? (
-                                            !statusError && <Loader2 className="mx-auto size-4 animate-spin" />
-                                        ) : (
-                                            <span className="ui-caption">{allReady ? t('steps.download.ready')
-                                                : t('steps.download.packSize', { size: pendingMB })}</span>
-                                        )}
-                                    </div>
-                                </section>
-                                <div className="mt-4 h-14" aria-live="polite">
-                                    {message ? (
-                                        <p role="alert" className="h-full overflow-y-auto text-xs break-all text-destructive select-text">{message}</p>
-                                    ) : !downloadingBundle && !allReady && <p className="ui-caption">{t('steps.download.later')}</p>}
-                                </div>
-                                <div className="row-start-3 flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1">
-                                        {!upgrade && (
-                                            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setScreen('storage')}>
-                                                <ArrowLeft className="size-4" />{t('steps.manual.back')}
-                                            </Button>
-                                        )}
-                                        {!allReady && <Button variant="ghost" size="sm" className="text-muted-foreground"
-                                            disabled={finishing || !ttsStatus} onClick={openManualGuide}>{t('steps.models.manualGuideTitle')}</Button>}
-                                    </div>
-                                    <div className="ml-auto flex items-center gap-2">
-                                        {!allReady && <Button variant="ghost" disabled={busy} onClick={finishOnboarding}>{t('steps.download.skip')}</Button>}
-                                        <Button className="w-32" disabled={finishing || (!ttsStatus && !statusError)}
-                                            variant={downloadingBundle ? 'outline' : 'default'}
-                                            onClick={downloadingBundle ? cancelBundleDownload : statusError ? refreshAllStatuses : allReady ? finishOnboarding : downloadBundle}>
-                                            {downloadingBundle ? t('steps.download.cancel') : statusError ? t('steps.download.retry')
-                                                : allReady ? t('steps.download.finish') : (
-                                                    <><Download className="size-4" />{t(bundleError ? 'steps.download.retry' : 'steps.download.action')}</>
-                                                )}
-                                        </Button>
-                                    </div>
                                 </div>
                             </>
                         )}

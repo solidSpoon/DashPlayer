@@ -113,8 +113,8 @@ describe('OnboardingView Component', () => {
             return done ? <h1>首页</h1> : <OnboardingView upgrade onCompleted={() => setDone(true)} />;
         };
         render(<View />);
-        expect(screen.getByText('steps.download.heroTitle')).toBeDefined();
-        expect(screen.getByText('steps.download.pack')).toBeDefined();
+        expect(screen.getByText('steps.upgrade.title')).toBeDefined();
+        expect(screen.queryByText('steps.manual.back')).toBeNull();
         expect(await screen.findByText('steps.download.packSize:88')).toBeDefined();
         expect(screen.queryByText('steps.models.transcriptionTitle')).toBeNull();
         expect(screen.queryByText('steps.models.ttsTitle')).toBeNull();
@@ -176,7 +176,7 @@ describe('OnboardingView Component', () => {
         expect(await screen.findByText('steps.done.title')).toBeDefined();
     });
 
-    it('任一项下载失败即停下，并把失败原因显示在下载按钮下方', async () => {
+    it('任一项下载失败即停下，并在下载按钮上方提示原因', async () => {
         vi.mocked(settingsApi.downloadWhisperCppModel).mockRejectedValue(new Error('网络中断'));
 
         render(<OnboardingView />);
